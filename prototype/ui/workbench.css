@@ -966,11 +966,19 @@ p { margin-block: 0 12px; }
   cursor: pointer;
 }
 .composer-runtime select[data-composer-field="model"] { min-width: 48px; }
+.composer-runtime select:not([data-composer-field="model"]) { flex-shrink: 0; }
 .composer-runtime select:is(:hover, :focus-visible) { background: var(--hover); }
 .composer-runtime option { background: var(--surface); color: var(--foreground); }
 .composer-runtime select[data-composer-field="permissions"]:has(option[value="full"]:checked) { color: #dbc19b; }
 .composer-runtime .composer-runtime-compact { display: none; place-items: center; width: 28px; }
 @container conversation (max-width: 620px) {
+  .composer-bar:has(.composer-runtime) .jump-latest {
+    display: grid;
+    place-items: center;
+    inline-size: 28px;
+    padding-inline: 0;
+  }
+  .composer-bar:has(.composer-runtime) .jump-latest > span { display: none; }
   .composer-status:not(:empty) ~ .composer-runtime select { display: none; }
   .composer-status:not(:empty) ~ .composer-runtime .composer-runtime-compact { display: grid; }
 }
