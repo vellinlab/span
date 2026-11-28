@@ -977,6 +977,8 @@ p { margin-block: 0 12px; }
 @container conversation (max-width: 456px) {
   .composer { padding-inline: 9px; }
   .composer-bar { position: relative; gap: 4px; }
+  .composer-runtime select { display: none; }
+  .composer-runtime .composer-runtime-compact { display: grid; }
   .composer-bar :is(.connection, .agent-menu .composer-control, .jump-latest) {
     position: relative;
     display: grid;
@@ -1003,10 +1005,6 @@ p { margin-block: 0 12px; }
     max-height: max(40px, 100cqb - 62px);
     overflow: auto;
   }
-}
-@container conversation (max-width: 370px) {
-  .composer-runtime select { display: none; }
-  .composer-runtime .composer-runtime-compact { display: grid; }
 }
 @container conversation (max-width: 255px) {
   .composer { padding-inline: 7px; }

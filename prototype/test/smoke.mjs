@@ -1981,6 +1981,8 @@ try {
     });
     await page.locator('.composer-bar .connection-icon').waitFor();
     await page.locator('.agent-menu-icon').waitFor();
+    const compactRuntime = runtime.getByRole('button', { name: '快速运行设置', exact: true });
+    await compactRuntime.waitFor();
     const splitDraft = '缩放后仍可在文件预览旁输入。';
     await composer.fill(splitDraft);
     assert.ok(await composer.evaluate(input => {
@@ -1989,12 +1991,17 @@ try {
       const main = input.closest('main').getBoundingClientRect();
       const within = bar.getBoundingClientRect();
       return preview.clientWidth >= 250 && Math.abs(preview.getBoundingClientRect().left - main.right) <= 1 &&
-        [...bar.querySelectorAll('button')].every(button => {
-          const bounds = button.getBoundingClientRect();
+        [...bar.querySelectorAll('button, select')].filter(control => control.getClientRects().length).every(control => {
+          const bounds = control.getBoundingClientRect();
           const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-          return bounds.left >= within.left && bounds.right <= within.right + 1 && button.contains(hit);
+          return bounds.left >= within.left && bounds.right <= within.right + 1 && control.contains(hit);
         });
     }));
+    await compactRuntime.press('Enter');
+    await closeSettings.waitFor();
+    await closeSettings.press('Escape');
+    await settings.waitFor({ state: 'detached' });
+    assert.equal(await composer.inputValue(), splitDraft);
     if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-split-view-125.png') });
     await grip.press('End');
     await page.locator('main[inert]').waitFor();
