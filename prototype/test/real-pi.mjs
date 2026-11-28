@@ -668,7 +668,7 @@ export default function (pi) {
   }, longAnswerEnd);
   await resumedLog.evaluate(log => { log.scrollTop = 0; });
   const latest = resumed.page.getByRole('button', { name: '滚到最新消息' });
-  await latest.getByText('最新消息', { exact: true }).waitFor();
+  await latest.waitFor();
   await resumedLog.getByText(initialPrompt, { exact: true }).waitFor();
   await editorAfterRestart.fill(followUpPrompt);
   await editorAfterRestart.press('Alt+Enter');
