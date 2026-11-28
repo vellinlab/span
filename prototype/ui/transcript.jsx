@@ -676,7 +676,11 @@ export const Transcript = memo(function Transcript({
     let readingWidth = columnWidth();
     const rememberPosition = () => {
       if (reflowFrame.current !== undefined) return;
-      positioningAtEnd.current = false;
+      if (positioningAtEnd.current) {
+        positioningAtEnd.current = false;
+        following.current = transcriptIsAtEnd(element);
+        onScrollPosition(!following.current);
+      }
       textAnchor.current = following.current || latest.current?.restore ? undefined : readTextAnchor(element);
     };
     element.addEventListener('scrollend', rememberPosition);
@@ -714,7 +718,7 @@ export const Transcript = memo(function Transcript({
       if (reflowFrame.current !== undefined) cancelAnimationFrame(reflowFrame.current);
       reflowFrame.current = undefined;
     };
-  }, [scroll, virtual]);
+  }, [onScrollPosition, scroll, virtual]);
 
   function handleScrollInput() {
     positioningAtEnd.current = false;

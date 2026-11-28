@@ -2195,7 +2195,13 @@ try {
         return top >= 0 && top <= 20;
       });
       await captureReading('narrow');
-      await page.getByRole('button', { name: '滚到最新消息' }).click();
+      const distanceFromEnd = await transcript.evaluate(element =>
+        element.scrollHeight - element.clientHeight - element.scrollTop);
+      if (distanceFromEnd >= 40) {
+        await page.getByRole('button', { name: '滚到最新消息' }).click();
+      } else {
+        await transcript.evaluate(element => { element.scrollTop = element.scrollHeight; });
+      }
       await page.waitForFunction(() => {
         const timeline = document.querySelector('.timeline');
         return timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop <= 2;
