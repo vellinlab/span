@@ -91,8 +91,8 @@ try {
   if (imageTest) {
     await page.getByRole('button', { name: 'Agent 控件', exact: true }).click();
     await page.getByRole('button', { name: '运行设置', exact: true }).click();
-    const vision = page.locator('option[value="gpt-6.2-sol"]');
-    const model = page.getByRole('combobox').filter({ has: vision });
+    const model = page.getByRole('region', { name: '运行设置', exact: true }).getByRole('combobox', { name: '模型', exact: true });
+    const vision = model.locator('option[value="gpt-6.2-sol"]');
     await vision.waitFor({ state: 'attached' });
     await model.selectOption('gpt-6.2-sol');
     await page.getByRole('button', { name: '关闭面板' }).click();

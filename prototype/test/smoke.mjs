@@ -898,14 +898,27 @@ try {
   const createGoal = agentMenu.getByRole('button', { name: '会话目标', exact: true });
   const usageEntry = agentMenu.getByRole('button', { name: '用量', exact: true });
   const agentsEntry = agentMenu.getByRole('button', { name: '代理与团队', exact: true });
-  const settingsEntry = page.getByRole('button', { name: '运行设置' });
+  const settingsEntry = agentMenu.getByRole('button', { name: '运行设置' });
   const settings = page.getByRole('region', { name: '运行设置' });
   const closeSettings = settings.getByRole('button', { name: '关闭面板' });
   const modelSetting = settings.getByRole('combobox', { name: '模型', exact: true });
+  const runtime = page.locator('.composer-runtime');
+  const quickPermissions = runtime.getByRole('combobox', { name: '权限', exact: true });
+  const quickModel = runtime.getByRole('combobox', { name: '模型', exact: true });
+  const quickEffort = runtime.getByRole('combobox', { name: '思考强度', exact: true });
+  await quickPermissions.selectOption('readOnly');
+  assert.equal(await quickPermissions.inputValue(), 'readOnly');
+  await quickModel.selectOption('');
+  await quickModel.selectOption('fixture');
+  await quickEffort.selectOption('medium');
+  assert.equal(await quickEffort.inputValue(), 'medium');
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-composer-runtime.png') });
+  await quickPermissions.selectOption('');
+  await quickEffort.selectOption('');
   const settingsDraft = '检查设置关闭后，原草稿和选区都保留。';
   await composer.fill(settingsDraft);
   await composer.evaluate(element => element.setSelectionRange(2, 6));
-  assert.equal(await agentToggle.locator('.agent-menu-label:visible, .agent-menu-model:visible').count(), 1);
+  assert.equal(await agentToggle.locator('.agent-menu-label:visible').count(), 1);
   await agentToggle.press('Enter');
   assert.equal(await createGoal.count(), 0, 'The Goal card is the sole entry point while an objective exists.');
   assert.equal(await usageEntry.locator('code').textContent(), '/usage');
@@ -1968,6 +1981,8 @@ try {
     });
     await page.locator('.composer-bar .connection-icon').waitFor();
     await page.locator('.agent-menu-icon').waitFor();
+    const compactRuntime = runtime.getByRole('button', { name: '快速运行设置', exact: true });
+    await compactRuntime.waitFor();
     const splitDraft = '缩放后仍可在文件预览旁输入。';
     await composer.fill(splitDraft);
     assert.ok(await composer.evaluate(input => {
@@ -1976,12 +1991,17 @@ try {
       const main = input.closest('main').getBoundingClientRect();
       const within = bar.getBoundingClientRect();
       return preview.clientWidth >= 250 && Math.abs(preview.getBoundingClientRect().left - main.right) <= 1 &&
-        [...bar.querySelectorAll('button')].every(button => {
-          const bounds = button.getBoundingClientRect();
+        [...bar.querySelectorAll('button, select')].filter(control => control.getClientRects().length).every(control => {
+          const bounds = control.getBoundingClientRect();
           const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-          return bounds.left >= within.left && bounds.right <= within.right + 1 && button.contains(hit);
+          return bounds.left >= within.left && bounds.right <= within.right + 1 && control.contains(hit);
         });
     }));
+    await compactRuntime.press('Enter');
+    await closeSettings.waitFor();
+    await closeSettings.press('Escape');
+    await settings.waitFor({ state: 'detached' });
+    assert.equal(await composer.inputValue(), splitDraft);
     if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-split-view-125.png') });
     await grip.press('End');
     await page.locator('main[inert]').waitFor();
