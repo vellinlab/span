@@ -950,6 +950,7 @@ p { margin-block: 0 12px; }
 .connection i.ready { background: var(--accent); }
 .connection i.connecting, .live i { background: #cbba91; }
 .composer-status { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer-status:not(:empty) { min-width: 6em; }
 .composer-bar .jump-latest { flex: none; color: var(--accent); white-space: nowrap; }
 .composer-runtime { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .composer-runtime select {
@@ -968,7 +969,11 @@ p { margin-block: 0 12px; }
 .composer-runtime select:is(:hover, :focus-visible) { background: var(--hover); }
 .composer-runtime option { background: var(--surface); color: var(--foreground); }
 .composer-runtime select[data-composer-field="permissions"]:has(option[value="full"]:checked) { color: #dbc19b; }
-.composer-runtime .composer-runtime-compact { display: none; }
+.composer-runtime .composer-runtime-compact { display: none; place-items: center; width: 28px; }
+@container conversation (max-width: 620px) {
+  .composer-status:not(:empty) ~ .composer-runtime select { display: none; }
+  .composer-status:not(:empty) ~ .composer-runtime .composer-runtime-compact { display: grid; }
+}
 @container conversation (max-width: 456px) {
   .composer { padding-inline: 9px; }
   .composer-bar { position: relative; gap: 4px; }
@@ -1001,11 +1006,13 @@ p { margin-block: 0 12px; }
 }
 @container conversation (max-width: 370px) {
   .composer-runtime select { display: none; }
-  .composer-runtime .composer-runtime-compact { display: grid; place-items: center; width: 28px; }
+  .composer-runtime .composer-runtime-compact { display: grid; }
 }
 @container conversation (max-width: 255px) {
   .composer { padding-inline: 7px; }
   .composer-bar { gap: 3px; }
+  .composer-bar:has(.composer-status:not(:empty)) { flex-wrap: wrap; }
+  .composer-status:not(:empty) { flex-basis: 100%; order: 1; }
 }
 .send {
   width: 30px;
