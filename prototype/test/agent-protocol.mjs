@@ -720,6 +720,7 @@ test('Codex adapter translates RPC, streams summaries, and routes different inte
       : { data: [{ id: 'custom-section', name: 'Work' }], nextCursor: 'sections-next' },
     'thread/resume': { thread: { id: 'thread' }, initialTurnsPage: { data: [], nextCursor: 'old' } },
     'thread/fork': { thread: { id: 'copy', cwd: '/work' } },
+    'turn/start': { turn: { id: 'run', status: 'inProgress' } },
     'thread/goal/set': { goal: { objective: 'Ship', status: 'active', tokenBudget: 100 } },
     'account/rateLimits/read': { rateLimits: { primary: { usedPercent: 22, windowDurationMins: 60 } } },
   };
@@ -773,6 +774,19 @@ test('Codex adapter translates RPC, streams summaries, and routes different inte
     assert.deepEqual(requests.at(-1)[1].packet.params, { threadId: 'disposable-test-thread' });
     const opened = await agent.sessions.resume(ref, 20);
     assert.equal(opened.history.cursor, 'old');
+    for (const [permissions, approvalPolicy, sandboxPolicy] of [
+      [undefined, undefined, undefined],
+      ['readOnly', 'never', { type: 'readOnly', networkAccess: false }],
+      ['full', 'never', { type: 'dangerFullAccess' }],
+    ]) {
+      await agent.turns.start(ref, [{ kind: 'text', text: 'Review' }], { model: 'alternate', effort: 'high', permissions }, 'input');
+      assert.equal(requests.at(-1)[1].packet.method, 'turn/start');
+      const params = requests.at(-1)[1].packet.params;
+      assert.equal(params.model, 'alternate');
+      assert.equal(params.effort, 'high');
+      assert.equal(params.approvalPolicy, approvalPolicy);
+      assert.deepEqual(params.sandboxPolicy, sandboxPolicy);
+    }
     const copy = await agent.sessions.fork(ref);
     assert.equal(requests.at(-1)[1].packet.method, 'thread/fork');
     assert.equal(requests.at(-1)[1].packet.params.threadId, ref.id);

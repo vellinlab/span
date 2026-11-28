@@ -9,6 +9,7 @@ const pinnedSection = 'Pinned';
 const permissions = [
   { id: 'workspace', label: '工作区', description: '在工作区内写入，额外权限需确认' },
   { id: 'readOnly', label: '只读', description: '只允许读取，不提升权限' },
+  { id: 'full', label: '完全访问', description: '在运行 Agent 的主机上关闭沙箱与审批' },
 ];
 const modes = [{ id: 'default', label: '执行' }, { id: 'plan', label: '规划' }];
 const pageRequest = limit => ({ limit, sortDirection: 'desc', itemsView: 'full' });
@@ -567,6 +568,9 @@ function createCodex(backend, { generation, cwd, location, onEvent }) {
           params.approvalPolicy = 'on-request';
           params.sandboxPolicy = { type: 'workspaceWrite', writableRoots: [], networkAccess: false,
             excludeTmpdirEnvVar: false, excludeSlashTmp: false };
+        } else if (native && options.permissions === 'full') {
+          params.approvalPolicy = 'never';
+          params.sandboxPolicy = { type: 'dangerFullAccess' };
         }
         const result = await request('turn/start', params);
         return normalizeRun(result.turn);

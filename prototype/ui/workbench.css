@@ -951,6 +951,24 @@ p { margin-block: 0 12px; }
 .connection i.connecting, .live i { background: #cbba91; }
 .composer-status { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer-bar .jump-latest { flex: none; color: var(--accent); white-space: nowrap; }
+.composer-runtime { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.composer-runtime select {
+  field-sizing: content;
+  min-width: 0;
+  min-height: 28px;
+  max-width: 126px;
+  padding: 2px 3px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--secondary);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.composer-runtime select[data-composer-field="model"] { min-width: 48px; }
+.composer-runtime select:is(:hover, :focus-visible) { background: var(--hover); }
+.composer-runtime option { background: var(--surface); color: var(--foreground); }
+.composer-runtime select[data-composer-field="permissions"]:has(option[value="full"]:checked) { color: #dbc19b; }
+.composer-runtime .composer-runtime-compact { display: none; }
 @container conversation (max-width: 456px) {
   .composer { padding-inline: 9px; }
   .composer-bar { position: relative; gap: 4px; }
@@ -980,6 +998,10 @@ p { margin-block: 0 12px; }
     max-height: max(40px, 100cqb - 62px);
     overflow: auto;
   }
+}
+@container conversation (max-width: 370px) {
+  .composer-runtime select { display: none; }
+  .composer-runtime .composer-runtime-compact { display: grid; place-items: center; width: 28px; }
 }
 @container conversation (max-width: 255px) {
   .composer { padding-inline: 7px; }
@@ -1213,9 +1235,6 @@ p { margin-block: 0 12px; }
 }
 .agent-menu { position: relative; flex: 0 1 auto; min-width: 0; }
 .agent-menu .composer-control { max-width: min(168px, 25vw); }
-@container conversation (width > 456px) {
-  .agent-menu-label:has(+ .agent-menu-model) { display: none; }
-}
 .agent-menu .composer-control[aria-expanded="true"] { background: var(--hover); }
 .agent-menu [aria-expanded="true"] .agent-menu-chevron { transform: rotate(180deg); }
 .agent-menu-entries {

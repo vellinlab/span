@@ -5,7 +5,7 @@ import {
   Image, Network, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Search, Square, SquarePen, SquareTerminal, X,
 } from 'lucide-react';
 import { agentBackends, sessionKey, sessionTitle } from './agent.js';
-import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, GoalStrip } from './agent-controls.jsx';
+import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, ComposerRuntime, GoalStrip } from './agent-controls.jsx';
 import { memberName } from './agent-members.jsx';
 import { FileReferenceName, ImageReference } from './file-reference-name.jsx';
 import { imageFileName, maxFileReferences } from './file-references.js';
@@ -1226,6 +1226,8 @@ function App() {
                       setShowLatest(false);
                       if (reasoningArchived) closePanel({ restoreFocus: false });
                     }} />}
+                  {connection === 'ready' && <ComposerRuntime api={api} models={work.models}
+                    options={work.options} setOptions={work.setOptions} onSelect={onAgentMenuSelect} />}
                   {connection === 'ready' && <AgentMenu api={api} hasGoal={Boolean(goal)} models={work.models}
                     modelId={work.options.model} modeId={work.options.mode} onSelect={onAgentMenuSelect} />}
                   {running && api?.turns.stop && <button ref={returnComposerFocus} type="button" className="send stop" aria-label="停止"
