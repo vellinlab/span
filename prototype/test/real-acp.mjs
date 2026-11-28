@@ -296,8 +296,9 @@ try {
   await reopened.getByText(continued, { exact: true }).waitFor();
   assert.equal(await reopened.getByText(initial, { exact: true }).count(), 1);
   await page.getByRole('button', { name: '发送', exact: true }).waitFor();
-  const model = page.getByRole('button', { name: 'Agent 控件', exact: true }).getByText('Span ACP', { exact: false });
+  const model = page.locator('.composer-runtime').getByRole('combobox', { name: '模型', exact: true });
   await model.waitFor();
+  await model.locator('option:checked').filter({ hasText: 'Span ACP' }).waitFor({ state: 'attached' });
   await send('/new');
   await page.getByPlaceholder('描述要完成的任务…').waitFor();
   assert.equal(await model.count(), 0);
