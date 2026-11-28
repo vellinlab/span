@@ -1233,7 +1233,7 @@ p { margin-block: 0 12px; }
 @media (forced-colors: active) {
   .command-list button[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
 }
-.agent-menu { position: relative; flex: 0 1 auto; min-width: 0; }
+.agent-menu { position: relative; flex: none; }
 .agent-menu .composer-control { max-width: min(168px, 25vw); }
 .agent-menu .composer-control[aria-expanded="true"] { background: var(--hover); }
 .agent-menu [aria-expanded="true"] .agent-menu-chevron { transform: rotate(180deg); }
