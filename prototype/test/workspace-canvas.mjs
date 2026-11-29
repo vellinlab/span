@@ -160,6 +160,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   }), 'The focused editor has an inset indicator instead of a colored pane edge.');
   if (screenshot) {
     // Capture the client area through Electron to keep the full window at non-default zoom.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
       return image.toPNG().toString('base64');

@@ -968,6 +968,11 @@ p { margin-block: 0 12px; }
   padding-block: 5px 15px;
 }
 .composer-wrap:has(.composer-files) { --draft-files-height: 33px; }
+@container conversation (min-height: 260px) {
+  .composer-wrap:has(> .approval[data-kind="input"]) {
+    --approval-height: clamp(128px, calc(100cqb - 195px - var(--draft-files-height, 0px)), min(45vh, 300px));
+  }
+}
 .conversation-empty .composer-wrap { max-width: 600px; }
 .composer {
   border-radius: 19px;
@@ -1210,6 +1215,22 @@ p { margin-block: 0 12px; }
 .approval-body { display: grid; gap: 7px; min-height: 0; padding: 8px 10px; overflow: auto; overscroll-behavior: contain; }
 .approval-body:empty { display: none; }
 .approval-body:focus-visible { outline-offset: -2px; }
+.interaction-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.interaction-fields { display: grid; align-items: start; gap: 8px 12px; }
+.interaction-field { display: grid; min-width: 0; gap: 3px; font-size: var(--text-ui); line-height: 17px; }
+.interaction-field label { font-weight: 600; }
+.interaction-field :is(input, select) { width: 100%; min-height: 28px; padding-block: 4px; }
+.interaction-field select { text-overflow: ellipsis; }
+@container conversation (min-width: 420px) {
+  .interaction-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .interaction-field:is(:only-child, [data-wide]) { grid-column: 1 / -1; }
+}
 .approval-body textarea {
   display: block;
   width: 100%;
@@ -1243,8 +1264,8 @@ p { margin-block: 0 12px; }
   .approval-context { grid-column: 1 / -1; }
 }
 @container (max-height: 400px) {
-  .approval[data-kind="approval"] :is(header, .approval-actions) { padding-block: 4px; }
-  .approval[data-kind="approval"] .approval-body { gap: 4px; padding-block: 4px; }
+  .approval :is(header, .approval-actions) { padding-block: 4px; }
+  .approval-body { gap: 4px; padding-block: 4px; }
 }
 .error { display: flex; align-items: flex-start; gap: 5px; padding: 7px; }
 .error-message { min-width: 0; flex: 1; padding: 4px; color: #eed1c8; overflow-wrap: anywhere; }
@@ -1744,7 +1765,7 @@ p { margin-block: 0 12px; }
 }
 /* Reclaim space from the composer when the docked terminal leaves a short conversation. */
 @container (max-height: 300px) {
-  .conversation:not(.conversation-empty) .composer-wrap:not(:has(.approval)) {
+  .conversation:not(.conversation-empty) .composer-wrap:not(:has(> .approval[data-kind="approval"])) {
     padding-block: 3px 6px;
     & > .composer { padding-block: 4px; }
     & > .composer .composer-files:not(:focus-within) { max-height: 28px; }

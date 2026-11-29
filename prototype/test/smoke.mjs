@@ -25,8 +25,9 @@ const app = await electron.launch({
   env: { ...process.env, SPAN_PREVIEW_PROFILE: profile, SPAN_PREVIEW_STREAM_GATE: profile },
 });
 
-async function captureZoomedWindow(suffix) {
+async function captureZoomedWindow(page, suffix) {
   if (!screenshot) return;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const png = await app.evaluate(async ({ BrowserWindow }) => {
     const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
     return image.toPNG().toString('base64');
@@ -749,7 +750,7 @@ try {
       && stop.getBoundingClientRect().right <= send.getBoundingClientRect().left
       && send.getBoundingClientRect().right <= bar.getBoundingClientRect().right + 1;
   }), 'The selected model and both actions fit in a running turn at 125% zoom');
-  await captureZoomedWindow('-reasoning-compact-125');
+  await captureZoomedWindow(page, '-reasoning-compact-125');
   await composer.focus();
   assert.equal(await draftHeight(), 46);
   await page.getByRole('button', { name: '主机', exact: true }).focus();
@@ -1338,7 +1339,9 @@ try {
   await approval.getByText('还有 1 项', { exact: true }).waitFor();
   await approval.getByText(process.env.SPAN_TEST_SSH_ALIAS || '本机', { exact: true }).waitFor();
   await approval.getByText('工作目录', { exact: true }).waitFor();
-  await page.getByText('等待审批', { exact: true }).waitFor();
+  const pendingAnnouncement = page.locator('.interaction-announcement');
+  assert.equal(await pendingAnnouncement.innerText(), '等待审批');
+  assert.equal(await page.locator('.composer-status').innerText(), '');
   const afterApproval = await readingPosition();
   assert.equal(afterApproval.text, anchor.text);
   assert.ok(Math.abs(afterApproval.offset - anchor.offset) <= 2,
@@ -1449,7 +1452,46 @@ try {
   const question = page.getByRole('region', { name: 'Agent 请求输入' });
   await question.waitFor();
   assert.ok(await question.evaluate(element => document.activeElement === element));
-  await question.getByRole('combobox', { name: '验证平台' }).selectOption('桌面');
+  assert.equal(await pendingAnnouncement.innerText(), '等待回答');
+  assert.equal(await page.locator('.composer-status').innerText(), '');
+  const platformField = question.getByRole('combobox', { name: '验证平台' });
+  await page.keyboard.press('Tab');
+  assert.ok(await platformField.evaluate(element => document.activeElement === element));
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-question-compact.png') });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
+  const answerLayout = await question.evaluate(element => {
+    const body = element.querySelector('.approval-body');
+    const viewport = body.getBoundingClientRect();
+    const controls = [...element.querySelectorAll('.interaction-field')].map(field => {
+      const control = field.querySelector('select, input').getBoundingClientRect();
+      const label = field.querySelector('label').getBoundingClientRect();
+      return { control, label };
+    });
+    const submit = element.querySelector('button.primary');
+    const { x, y, width, height } = submit.getBoundingClientRect();
+    const conversation = element.closest('.conversation');
+    return {
+      fieldsFit: controls.every(({ control, label }) =>
+        label.bottom <= control.top && label.top >= viewport.top && control.bottom <= viewport.bottom + 1) &&
+        controls[0].control.right < controls[1].control.left && body.scrollHeight === body.clientHeight,
+      canSubmit: submit.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+      history: conversation.querySelector('.timeline').clientHeight,
+      composerFits: conversation.querySelector('.composer').getBoundingClientRect().bottom <=
+        conversation.getBoundingClientRect().bottom,
+    };
+  });
+  assert.ok(answerLayout.fieldsFit && answerLayout.canSubmit && answerLayout.history >= 19 && answerLayout.composerFits,
+    `Answer layout with the terminal open at 125%: ${JSON.stringify(answerLayout)}`);
+  await captureZoomedWindow(page, '-question-compact-125');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
+  await platformField.selectOption('@other');
+  const otherPlatform = question.getByRole('textbox', { name: '验证平台（其他）' });
+  await otherPlatform.fill('其他平台');
+  assert.deepEqual(await otherPlatform.evaluate(element => new FormData(element.form).getAll('platform')), ['其他平台']);
+  await platformField.selectOption('桌面');
+  await otherPlatform.waitFor({ state: 'detached' });
   await question.getByRole('textbox', { name: '验证结果' }).fill('布局正常');
   await question.getByRole('button', { name: '提交回答' }).press('Enter');
   await question.waitFor({ state: 'detached' });
@@ -2142,7 +2184,7 @@ try {
     await closeCompute.press('Escape');
     await compute.waitFor({ state: 'detached' });
     assert.equal(await composer.inputValue(), splitDraft);
-    await captureZoomedWindow('-split-view-125');
+    await captureZoomedWindow(page, '-split-view-125');
     const longModelName = 'Fixture Tool-Using Agent Long Context';
     await runtime.press('Enter');
     await quickModel.press('Enter');

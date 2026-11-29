@@ -73,7 +73,7 @@ fn approval_requests(output: &Output, turn: &str, cwd: &Path) -> io::Result<()> 
         output,
         json!({"id":"fixture-answer","method":"item/tool/requestUserInput",
         "params":{"threadId":THREAD,"turnId":turn,"questions":[
-            {"id":"platform","question":"验证平台","options":[{"label":"桌面","description":"原生窗口"}]},
+            {"id":"platform","question":"验证平台","isOther":true,"options":[{"label":"桌面","description":"原生窗口"}]},
             {"id":"result","question":"验证结果"}
         ]}}),
     )

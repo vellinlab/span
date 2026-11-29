@@ -1,25 +1,29 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { CircleHelp, ShieldCheck } from 'lucide-react';
 import { memberName } from './agent-members.jsx';
 import { PathText } from './file-reference-name.jsx';
 
 function InteractionInput({ field }) {
   const [other, setOther] = useState(false);
+  const id = useId();
+  const help = field.description ? `${id}-description` : undefined;
   const choices = field.options ?? [];
-  const useText = !choices.length || field.secret || other;
-  return <label>{field.label}
-    {field.description && <small>{field.description}</small>}
-    {choices.length > 0 && !field.secret && <select aria-label={field.label} required={field.required && !other}
+  const select = choices.length > 0 && !field.secret;
+  const text = { id: select ? undefined : id, name: field.id, required: field.required,
+    'aria-label': select ? `${field.label}（其他）` : undefined, 'aria-describedby': help, defaultValue: field.prefill };
+  return <div className="interaction-field" data-wide={field.description || field.multiline ? true : undefined}>
+    <label htmlFor={id}>{field.label}</label>
+    {field.description && <small id={help}>{field.description}</small>}
+    {select && <select id={id} aria-describedby={help} required={field.required && !other}
       name={other ? undefined : field.id} onChange={event => setOther(event.target.value === '@other')}>
       <option value="">请选择</option>
       {choices.map(choice => <option key={choice.id} value={choice.id} title={choice.description}>{choice.label}</option>)}
       {field.allowOther && <option value="@other">其他</option>}
     </select>}
-    {useText && (field.multiline && !field.secret
-      ? <textarea name={field.id} required={field.required} defaultValue={field.prefill} rows={2} />
-      : <input name={field.id} required={field.required} type={field.secret ? 'password' : 'text'}
-        defaultValue={field.prefill} />)}
-  </label>;
+    {(!select || other) && (field.multiline && !field.secret
+      ? <textarea {...text} rows={2} />
+      : <input {...text} type={field.secret ? 'password' : 'text'} />)}
+  </div>;
 }
 
 function ApprovalDetails({ request, item }) {
@@ -94,7 +98,9 @@ function InteractionCard({ request, count, respond, item, host, focusTarget, res
     }}>
       <div className="approval-body">
         {request.detail && <p className="approval-reason">{request.detail}</p>}
-        {request.fields.map(field => <InteractionInput key={field.id} field={field} />)}
+        {request.fields.length > 0 && <div className="interaction-fields">
+          {request.fields.map(field => <InteractionInput key={field.id} field={field} />)}
+        </div>}
       </div>
       {actions}
     </form>}
@@ -110,6 +116,11 @@ export function Interactions({ requests, respond, item, host, focusTarget, retur
     restoreFocus.current = false;
     (focusTarget.current ?? returnFocus.current)?.focus({ preventScroll: true });
   }, [key, focusTarget, returnFocus]);
-  return request && <InteractionCard key={key} request={request} count={requests.length} respond={respond} item={item} host={host}
-    focusTarget={focusTarget} restoreFocus={restoreFocus} />;
+  return <>
+    <span className="interaction-announcement" role="status">
+      {request && (request.kind === 'approval' ? '等待审批' : '等待回答')}
+    </span>
+    {request && <InteractionCard key={key} request={request} count={requests.length} respond={respond} item={item} host={host}
+      focusTarget={focusTarget} restoreFocus={restoreFocus} />}
+  </>;
 }
