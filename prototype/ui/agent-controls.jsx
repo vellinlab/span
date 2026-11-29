@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive, ArrowLeft, BookOpen, Brain, ChartNoAxesColumnIncreasing, ChevronDown, CircleGauge, ClipboardCheck, Ellipsis,
-  GitFork, Goal, ListTree, MessageSquare, Pencil, Pin, Plug, SlidersHorizontal, Trash2, Users, X, Zap,
+  GitFork, Goal, ListTree, MessageSquare, Pencil, Pin, Plug, Shield, SlidersHorizontal, Trash2, Users, X, Zap,
 } from 'lucide-react';
 import { ReasoningText } from './reasoning.jsx';
 import { LatestMessageButton } from './transcript-navigation.jsx';
+import { quotaWindow, remainingQuota } from './usage.js';
 
 let inspectorView;
 let inspectorRequest;
@@ -33,7 +34,8 @@ const statuses = {
   active: '进行中', paused: '已暂停', complete: '已完成', blocked: '受阻', waiting: '等待中', limited: '达到用量上限', unknown: '状态未知',
 };
 const goalStatusLabel = (status, activeWithoutTurn) => status === 'active' && activeWithoutTurn ? '已启用' : statuses[status];
-const titles = { settings: '运行设置', goal: '会话目标', reasoning: '任务过程', usage: '用量', agents: '代理与团队', output: '会话信息', diff: '工作区 Git 改动' };
+const computeTitle = '模型、推理与速度';
+const titles = { settings: '运行设置', compute: computeTitle, goal: '会话目标', reasoning: '任务过程', usage: '用量', agents: '代理与团队', output: '会话信息', diff: '工作区 Git 改动' };
 const extensionLabels = { mcp: 'MCP 服务器', skill: '技能', plugin: '插件', connector: '连接器', tool: '工具' };
 const supportsGoalAction = (capability, action) => !capability?.actions || capability.actions.includes(action);
 
@@ -125,39 +127,85 @@ function Selector({ label, choices, value, blank, onChange, composerField }) {
   return composerField ? select : <label className="agent-setting"><span>{label}</span>{select}</label>;
 }
 
-function RuntimeSettings({ api, models, options, setOptions, inComposer = false, onSelect }) {
-  const model = models.find(model => model.id === options.model) ?? models.find(model => model.isDefault);
-  const select = (name, value) => setOptions(current => ({ ...current, [name]: value || undefined }));
-  const permission = api?.permissions?.length > 0 && <Selector label="权限" choices={api.permissions}
-    value={options.permissions} blank="跟随会话" onChange={value => select('permissions', value)}
+function selectedModel(models, id) {
+  return models.find(model => model.id === id) ?? models.find(model => model.isDefault);
+}
+
+function effortLabel(effort) {
+  return effort && (effortNames[effort.id] ?? effort.label);
+}
+
+function PermissionSetting({ api, options, setOptions, inComposer }) {
+  if (!api?.permissions?.length) return null;
+  return <Selector label="权限" choices={api.permissions} value={options.permissions} blank="跟随会话"
+    onChange={value => setOptions(current => ({ ...current, permissions: value || undefined }))}
     composerField={inComposer ? 'permissions' : undefined} />;
-  if (inComposer && !permission && !models.length) return null;
-  const defaultEffort = model?.efforts.find(option => option.id === model.defaultEffort);
-  const effortLabel = defaultEffort && (effortNames[defaultEffort.id] ?? defaultEffort.label);
-  return <div className={inComposer ? 'composer-runtime' : 'settings-grid'}>
-    {inComposer && <button type="button" className="composer-control composer-runtime-compact" aria-label="快速运行设置"
-      title="权限、模型与思考强度" onClick={event => onSelect('settings', event.currentTarget)}>
-      <SlidersHorizontal size={16} aria-hidden="true" />
-    </button>}
-    {inComposer && permission}
+}
+
+export const ComposerPermission = memo(function ComposerPermission(props) {
+  if (!props.api?.permissions?.length) return null;
+  return <div className="composer-permission">
+    <Shield size={15} aria-hidden="true" />
+    <PermissionSetting {...props} inComposer />
+  </div>;
+});
+
+function RuntimeSettings({ api, models, options, setOptions, computeOnly = false }) {
+  const defaultModel = selectedModel(models);
+  const model = selectedModel(models, options.model);
+  const select = (name, value) => setOptions(current => ({ ...current, [name]: value || undefined }));
+  const defaultEffort = effortLabel(model?.efforts.find(option => option.id === model.defaultEffort));
+  const defaultTier = model?.tiers.find(option => option.id === model.defaultTier)?.label;
+  return <div className="settings-grid">
     {models.length > 0 && <Selector label="模型" choices={models} value={options.model}
-      composerField={inComposer ? 'model' : undefined} blank={inComposer && model ? `${model.label}（默认）` : '后端默认'} onChange={value =>
+      blank={defaultModel ? `${defaultModel.label}（默认）` : '后端默认'} onChange={value =>
       setOptions(current => ({ ...current, model: value || undefined, effort: undefined, tier: undefined }))} />}
-    {model?.efforts.length > 0 && <Selector label="思考强度"
-      choices={model.efforts.map(option => ({ ...option, label: effortNames[option.id] ?? option.label }))}
-      composerField={inComposer ? 'effort' : undefined} value={options.effort}
-      blank={inComposer && effortLabel ? `${effortLabel}（默认）` : '模型默认'} onChange={value => select('effort', value)} />}
-    {!inComposer && model?.tiers.length > 0 && <Selector label="速度" choices={[{ id: 'default', label: '标准' },
-      ...model.tiers.filter(tier => tier.id !== 'default')]} value={options.tier} blank="模型默认"
+    {model?.efforts.length > 0 && <Selector label="推理强度"
+      choices={model.efforts.map(option => ({ ...option, label: effortLabel(option) }))}
+      value={options.effort} blank={defaultEffort ? `${defaultEffort}（默认）` : '默认'} onChange={value => select('effort', value)} />}
+    {model?.tiers.length > 0 && <Selector label="速度" choices={[{ id: 'default', label: '标准' },
+      ...model.tiers.filter(tier => tier.id !== 'default')]} value={options.tier} blank={defaultTier ? `${defaultTier}（默认）` : '默认'}
       onChange={value => select('tier', value)} />}
-    {!inComposer && api?.modes?.length > 0 && <Selector label="模式" choices={api.modes} value={options.mode}
+    {!computeOnly && api?.modes?.length > 0 && <Selector label="模式" choices={api.modes} value={options.mode}
       blank="跟随会话" onChange={value => select('mode', value)} />}
-    {!inComposer && permission}
+    {!computeOnly && <PermissionSetting api={api} options={options} setOptions={setOptions} />}
   </div>;
 }
 
-export const ComposerRuntime = memo(function ComposerRuntime(props) {
-  return <RuntimeSettings {...props} inComposer />;
+export const ComposerRuntime = memo(function ComposerRuntime({ models, options, expanded, onSelect }) {
+  if (!models.length) return null;
+  const model = selectedModel(models, options.model);
+  const effort = effortLabel(model?.efforts.find(option => option.id === (options.effort ?? model.defaultEffort)));
+  const tier = model?.tiers.find(option => option.id === (options.tier ?? model.defaultTier));
+  const label = model?.label ?? '后端默认';
+  const description = [label, effort && `推理 ${effort}`, tier?.label].filter(Boolean).join(' · ');
+  return <button type="button" className="composer-control composer-runtime" aria-label={computeTitle}
+    aria-expanded={expanded} aria-controls={expanded ? 'compute-panel' : undefined}
+    aria-description={description} title={description} onClick={event => onSelect('compute', event.currentTarget)}>
+    <SlidersHorizontal className="composer-runtime-icon" size={15} aria-hidden="true" />
+    <span className="composer-model-name">{label}</span>
+    {effort && <span className="composer-effort">推理 {effort}</span>}
+    {tier && <Zap className="composer-fast" size={13} aria-hidden="true" />}
+    <ChevronDown className="composer-runtime-chevron" size={12} aria-hidden="true" />
+  </button>;
+});
+
+export const ComposerQuota = memo(function ComposerQuota({ limits, refreshing, expanded, onSelect }) {
+  const account = limits?.filter(limit => limit.id.startsWith('codex:'));
+  const limit = account?.reduce((lowest, entry) => !lowest || entry.used > lowest.used ? entry : lowest, undefined);
+  const remaining = limit && remainingQuota(limit.used);
+  const description = limit ? `剩余 ${remaining}%${quotaWindow(limit.windowMinutes)}`
+    : refreshing ? '正在读取账号额度' : '暂无账号额度';
+  return <button type="button" className="composer-control composer-quota" aria-label="账号额度"
+    aria-expanded={expanded} aria-controls={expanded ? 'usage-panel' : undefined}
+    aria-description={description} title={description} onClick={event => onSelect('usage', event.currentTarget)}>
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" strokeWidth="1.75" aria-hidden="true">
+      <circle className="quota-track" cx="8" cy="8" r="5.5" />
+      {remaining !== undefined && <circle cx="8" cy="8" r="5.5" pathLength="100" stroke="currentColor"
+        strokeDasharray={`${remaining} 100`} transform="rotate(-90 8 8)" />}
+    </svg>
+    {remaining !== undefined && <span>{remaining}%</span>}
+  </button>;
 });
 
 const GoalPanel = memo(function GoalPanel({ hasGoal, savedObjective, savedBudget, status, reason, capability, action, report, editOnOpen }) {
@@ -333,7 +381,7 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
   const detailsLabel = reasoningPanel ? '任务过程详情' : usagePanel ? '用量明细' : agentsPanel ? '代理与团队明细'
     : panel.kind === 'diff' ? '差异明细'
       : panel.kind === 'output' || panel.kind === 'extensions' ? `${title}正文` : undefined;
-  const id = panel.kind === 'goal' || reasoningPanel ? `${panel.kind}-panel` : undefined;
+  const id = ['goal', 'reasoning', 'compute', 'usage'].includes(panel.kind) ? `${panel.kind}-panel` : undefined;
   const goal = panel.kind === 'goal' ? work.goal : undefined;
   const usage = goal?.tokens == null ? '' : [goal.tokens, goal.budget].filter(value => value != null)
     .map(value => value.toLocaleString('zh-CN')).join(' / ') + ' tokens';
@@ -374,7 +422,8 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
       status={goal?.status} reason={goal?.reason} capability={work.api?.goal} action={onGoalAction}
       report={report} editOnOpen={panel.editGoal} /> : <div className="agent-panel-content" ref={content}
       tabIndex={detailsLabel ? 0 : undefined} role={detailsLabel ? 'group' : undefined} aria-label={detailsLabel}>
-      {panel.kind === 'settings' && <RuntimeSettings api={work.api} models={work.models} options={work.options} setOptions={work.setOptions} />}
+      {(panel.kind === 'settings' || panel.kind === 'compute') && <RuntimeSettings api={work.api} models={work.models}
+        options={work.options} setOptions={work.setOptions} computeOnly={panel.kind === 'compute'} />}
       {reasoningPanel && <ReasoningText rows={reasoning} scroll={content} archived={reasoningArchived} />}
       {panel.kind === 'output' && <pre className="panel-output">{panel.text}</pre>}
       {panel.kind === 'feedback' && <FeedbackPanel key={panel.id} send={panel.send} />}
@@ -455,12 +504,12 @@ export const AgentMenu = memo(function AgentMenu({ api, hasGoal, models, modelId
       if (open && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
     }}
     onKeyDown={onKeyDown}>
-    <button ref={trigger} className="composer-control" type="button" aria-label="Agent 控件" aria-expanded={open}
+    <button ref={trigger} className="composer-control" type="button" aria-label="功能菜单" aria-expanded={open}
       aria-controls={open ? menuId : undefined}
       aria-description={description} title={description}
       onClick={() => setOpen(value => !value)}>
       <Ellipsis className="agent-menu-icon" size={16} aria-hidden="true" />
-      <span className="agent-menu-label">{modeLabel ?? 'Agent'}</span>
+      <span className="agent-menu-label">功能</span>
       <ChevronDown className="agent-menu-chevron" size={12} aria-hidden="true" />
     </button>
     {open && <div ref={menu} id={menuId} role="group" className="agent-menu-entries popup-surface" aria-label="Agent 操作">

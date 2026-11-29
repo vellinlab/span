@@ -200,6 +200,7 @@ export interface AgentAdapter {
     read(ref: SessionRef): Promise<Goal | null>;
     update(ref: SessionRef, action: GoalAction, options?: RunOptions): Promise<Goal | null>;
   };
+  accountQuota?: boolean;
   usage?(ref?: SessionRef): Promise<Usage>;
   interactions?: { respond(id: string, reply: InteractionReply): Promise<void> };
   delegation?: {

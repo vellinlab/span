@@ -92,7 +92,10 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
     busy.current = false;
     pendingPage.current = null;
     pendingSend.current = null;
-    usageRefresh.current = null;
+    if (!agent.current?.accountQuota) {
+      usageRefresh.current = null;
+      setUsageRefreshing(false);
+    }
     rosterRefresh.current = null;
     jumpToLatest.current = true;
     cancelAnimationFrame(frame.current);
@@ -108,7 +111,6 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
     setRequests([]);
     setGoal(null);
     setUsage(previous => ({ limits: previous.limits }));
-    setUsageRefreshing(false);
     setTeams([]);
     setMembers([]);
     setRun(null);
@@ -167,7 +169,13 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
       return;
     }
     if (event.kind === 'quota') {
-      updateUsage({ limits: event.limits });
+      const updates = new Map(event.limits.map(limit => [limit.id, limit]));
+      const pending = usageRefresh.current?.quotaUpdates;
+      if (pending) for (const [id, limit] of updates) pending.set(id, limit);
+      setUsage(previous => ({
+        ...previous,
+        limits: [...new Map([...(previous.limits ?? []).map(limit => [limit.id, limit]), ...updates]).values()],
+      }));
       return;
     }
     if (event.kind === 'connectionInteraction' || event.kind === 'connectionInteractionResolved') {
@@ -389,6 +397,7 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
     const controller = new AbortController();
     let disconnected = false;
     let client;
+    let quotaIdle;
     const location = config.ssh ? { kind: 'ssh', host: config.ssh } : { kind: 'local' };
     const isCurrent = () => !controller.signal.aborted && !disconnected && agent.current === client;
     async function start() {
@@ -434,7 +443,13 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
         await opening;
       } else setConnection('ready');
     }
-    start().catch(error => {
+    start().then(() => {
+      if (isCurrent() && client.accountQuota) {
+        quotaIdle = requestIdleCallback(() => {
+          if (isCurrent()) refreshUsage().catch(() => {});
+        }, { timeout: 1500 });
+      }
+    }).catch(error => {
       if (controller.signal.aborted || disconnected || (client && !isCurrent())) return;
       setConnection('offline');
       report(error);
@@ -442,6 +457,7 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
     });
     return () => {
       controller.abort();
+      if (quotaIdle !== undefined) cancelIdleCallback(quotaIdle);
       if (agent.current === client) {
         agent.current = null;
         rosterRefresh.current = null;
@@ -696,7 +712,7 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
     const client = agent.current;
     if (!client?.usage || usageRefresh.current) return;
     const target = active.current;
-    const request = { received: new Set() };
+    const request = { received: new Set(), quotaUpdates: new Map() };
     usageRefresh.current = request;
     const current = () => client === agent.current && usageRefresh.current === request;
     setUsageRefreshing(true);
@@ -708,6 +724,9 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
       const fields = Object.entries(value).filter(([field]) => (sameSession || field === 'limits') && !request.received.has(field));
       if (fields.length) {
         const snapshot = Object.fromEntries(fields);
+        if (snapshot.limits && request.quotaUpdates.size) {
+          snapshot.limits = [...new Map([...snapshot.limits.map(limit => [limit.id, limit]), ...request.quotaUpdates]).values()];
+        }
         setUsage(previous => ({ ...previous, ...snapshot }));
       }
     } catch (error) {

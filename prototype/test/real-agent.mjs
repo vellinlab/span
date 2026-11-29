@@ -89,7 +89,7 @@ try {
     }
   }
   if (imageTest) {
-    await page.getByRole('button', { name: 'Agent 控件', exact: true }).click();
+    await page.getByRole('button', { name: '功能菜单', exact: true }).click();
     await page.getByRole('button', { name: '运行设置', exact: true }).click();
     const model = page.getByRole('region', { name: '运行设置', exact: true }).getByRole('combobox', { name: '模型', exact: true });
     const vision = model.locator('option[value="gpt-6.2-sol"]');

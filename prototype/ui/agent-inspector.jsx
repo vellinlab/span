@@ -8,24 +8,18 @@ import { PatchView } from './patch-view.jsx';
 import { TextReader } from './text-reader.jsx';
 import { delegatedMembers } from './timeline.js';
 import { DeferredTranscript, prepareTranscript } from './transcript-navigation.jsx';
+import { quotaWindow, remainingQuota } from './usage.js';
 import { observeWindowHidden } from './window-visibility.js';
 
 const number = new Intl.NumberFormat('zh-CN');
 
-function UsageMeter({ label, amount, value, max, children }) {
+function UsageMeter({ label, amount, value, max, nearLimit, children }) {
   const showMeter = value !== undefined && max !== undefined;
-  return <div className="quota" data-near-limit={showMeter && value >= max * 0.9}>
+  return <div className="quota" data-near-limit={nearLimit ?? (showMeter && value >= max * 0.9)}>
     <div className="quota-heading"><span>{label}</span><span className="usage-value">{amount}</span></div>
-    {showMeter && <progress aria-label={label} value={value} max={max} />}
+    {showMeter && <progress aria-label={label} aria-valuetext={amount} value={value} max={max} />}
     {children}
   </div>;
-}
-
-function quotaWindow(minutes) {
-  if (!Number.isFinite(minutes) || minutes <= 0) return '';
-  if (minutes % 1440 === 0) return ` · ${minutes / 1440} 天`;
-  if (minutes % 60 === 0) return ` · ${minutes / 60} 小时`;
-  return ` · ${minutes} 分钟`;
 }
 
 function tokenStats(tokens) {
@@ -39,7 +33,7 @@ function UsageStats({ stats }) {
   return stats.length > 0 && <dl>{stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 
-function UsagePanel({ usage, refreshing }) {
+function UsagePanel({ usage, refreshing, accountQuota }) {
   const { tokens, recentTokens, limits, cost } = usage;
   const contextUsed = Number.isFinite(tokens?.contextUsed) && tokens.contextUsed >= 0 ? tokens.contextUsed : undefined;
   const contextLimit = Number.isFinite(tokens?.contextLimit) && tokens.contextLimit > 0 ? tokens.contextLimit : undefined;
@@ -67,15 +61,19 @@ function UsagePanel({ usage, refreshing }) {
       <h3>账号额度</h3>
       {limits.map(limit => {
         const reset = Number.isFinite(limit.resetsAt) ? new Date(limit.resetsAt * 1000) : null;
+        const remaining = remainingQuota(limit.used);
         return <UsageMeter key={limit.id} label={limit.label + quotaWindow(limit.windowMinutes)}
-          amount={`已用 ${number.format(limit.used)}%`} value={limit.used} max={100}>
+          amount={`剩余 ${number.format(remaining)}%`} value={remaining} max={100} nearLimit={remaining <= 10}>
           {reset && Number.isFinite(reset.valueOf()) && <time dateTime={reset.toISOString()} title={reset.toLocaleString('zh-CN')}>
             {reset.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} 重置
           </time>}
         </UsageMeter>;
       })}
     </section>}
-    {!hasContext && !stats.length && !recent.length && !limits?.length && <p role="status">
+    {accountQuota && !limits?.length && <p role="status">
+      {refreshing ? '正在读取账号额度…' : '当前连接未提供账号额度。'}
+    </p>}
+    {!accountQuota && !hasContext && !stats.length && !recent.length && !limits?.length && <p role="status">
       {refreshing ? '正在读取用量…' : '当前没有可显示的用量。'}
     </p>}
   </div>;
@@ -430,7 +428,7 @@ export default function AgentInspector({ panel, work, close, extensionSearch, ex
   openArtifact, canPreviewArtifact, openImage }) {
   switch (panel.kind) {
     case 'usage':
-      return <UsagePanel usage={work.usage} refreshing={work.usageRefreshing} />;
+      return <UsagePanel usage={work.usage} refreshing={work.usageRefreshing} accountQuota={work.api?.accountQuota} />;
     case 'agents':
       return <AgentsPanel work={work} openSession={openSession} openTrace={openTrace} report={report} />;
     case 'subagent':

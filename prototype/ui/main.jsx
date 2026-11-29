@@ -6,7 +6,8 @@ import {
   Paperclip, Pencil, Pin, Search, Square, SquarePen, SquareTerminal, X,
 } from 'lucide-react';
 import { agentBackends, sessionKey, sessionTitle } from './agent.js';
-import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, ComposerRuntime, GoalStrip } from './agent-controls.jsx';
+import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, ComposerPermission, ComposerQuota,
+  ComposerRuntime, GoalStrip } from './agent-controls.jsx';
 import { canvasDirty, CanvasEditor, CanvasTabs, useCanvas } from './canvas.jsx';
 import { memberName } from './agent-members.jsx';
 import { FileReferenceName, ImageReference } from './file-reference-name.jsx';
@@ -622,6 +623,10 @@ function App() {
   }, []);
 
   function showPanel(kind, trigger = input.current, options = {}) {
+    if (kind === 'compute' && panel?.kind === kind && panelTrigger.current === trigger) {
+      closePanel();
+      return;
+    }
     const id = ++panelScope.current;
     panelTrigger.current = trigger;
     setPanel({ kind, id, focus: Boolean(trigger), ...options });
@@ -1301,6 +1306,7 @@ function App() {
                   {localFiles && <button type="button" className="icon-button composer-attach" aria-label="添加本机文件"
                     title={canSendImages ? '添加本机文件，也可在输入框粘贴截图' : '添加本机文件'}
                     disabled={!canAttach || pastingScreenshot} onClick={addFiles}><Paperclip size={16} /></button>}
+                  {connection === 'ready' && <ComposerPermission api={api} options={work.options} setOptions={work.setOptions} />}
                   <button type="button" className="composer-control connection" aria-label="主机" data-route={route || undefined}
                     aria-description="切换 Agent 与主机"
                     title={[backendName, host, connectionLabel, routeLabels[route], '切换 Agent 与主机'].filter(Boolean).join(' · ')}
@@ -1319,8 +1325,10 @@ function App() {
                       setShowLatest(false);
                       if (reasoningArchived) closePanel({ restoreFocus: false });
                     }} />}
-                  {connection === 'ready' && <ComposerRuntime api={api} models={work.models}
-                    options={work.options} setOptions={work.setOptions} onSelect={onAgentMenuSelect} />}
+                  {connection === 'ready' && api?.accountQuota && <ComposerQuota limits={work.usage.limits}
+                    refreshing={work.usageRefreshing} expanded={panel?.kind === 'usage'} onSelect={onAgentMenuSelect} />}
+                  {connection === 'ready' && <ComposerRuntime models={work.models}
+                    options={work.options} expanded={panel?.kind === 'compute'} onSelect={onAgentMenuSelect} />}
                   {connection === 'ready' && <AgentMenu api={api} hasGoal={Boolean(goal)} models={work.models}
                     modelId={work.options.model} modeId={work.options.mode} onSelect={onAgentMenuSelect} />}
                   {running && api?.turns.stop && <button ref={returnComposerFocus} type="button" className="send stop" aria-label="停止"

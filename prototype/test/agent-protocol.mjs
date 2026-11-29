@@ -779,11 +779,13 @@ test('Codex adapter translates RPC, streams summaries, and routes different inte
       ['readOnly', 'never', { type: 'readOnly', networkAccess: false }],
       ['full', 'never', { type: 'dangerFullAccess' }],
     ]) {
-      await agent.turns.start(ref, [{ kind: 'text', text: 'Review' }], { model: 'alternate', effort: 'high', permissions }, 'input');
+      await agent.turns.start(ref, [{ kind: 'text', text: 'Review' }],
+        { model: 'alternate', effort: 'high', tier: 'priority', permissions }, 'input');
       assert.equal(requests.at(-1)[1].packet.method, 'turn/start');
       const params = requests.at(-1)[1].packet.params;
       assert.equal(params.model, 'alternate');
       assert.equal(params.effort, 'high');
+      assert.equal(params.serviceTierForTurn, 'priority');
       assert.equal(params.approvalPolicy, approvalPolicy);
       assert.deepEqual(params.sandboxPolicy, sandboxPolicy);
     }

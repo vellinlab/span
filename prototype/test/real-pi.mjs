@@ -323,7 +323,7 @@ export default function (pi) {
   await skillPanel.waitFor({ state: 'detached' });
   assert.ok(await composer.evaluate(element => element === document.activeElement));
   await composer.fill('保留技能目录旁的草稿。');
-  const agentMenu = page.getByRole('button', { name: 'Agent 控件', exact: true });
+  const agentMenu = page.getByRole('button', { name: '功能菜单', exact: true });
   await agentMenu.press('Enter');
   await page.getByRole('button', { name: '技能', exact: true }).press('Enter');
   await skillPanel.getByText('span-checklist', { exact: true }).waitFor();
