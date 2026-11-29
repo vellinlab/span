@@ -925,6 +925,8 @@ try {
   await quickSpeed.selectOption('priority');
   assert.equal(await quickEffort.inputValue(), 'medium');
   assert.match(await runtime.getAttribute('aria-description'), /Fixture · 推理 中 · Fast/);
+  assert.ok(await runtime.locator('.composer-model-name').evaluate(label =>
+    label.clientWidth > 0 && label.scrollWidth <= label.clientWidth), 'Narrow windows leave room for the model name');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-composer-runtime.png') });
   await quickPermissions.selectOption('');
   await quickEffort.selectOption('');

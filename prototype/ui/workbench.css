@@ -988,6 +988,8 @@ p { margin-block: 0 12px; }
 .composer-quota { flex: none; min-width: 28px; justify-content: center; font-variant-numeric: tabular-nums; }
 .composer-quota .quota-track { stroke: currentColor; opacity: 0.3; }
 @container conversation (max-width: 620px) {
+  .composer-bar { gap: 5px; }
+  .composer-status:not(:empty) { min-width: 3.5em; }
   .composer-bar:has(.composer-runtime) .jump-latest {
     display: grid;
     place-items: center;
@@ -995,12 +997,41 @@ p { margin-block: 0 12px; }
     padding-inline: 0;
   }
   .composer-bar:has(.composer-runtime) .jump-latest > span { display: none; }
+  .composer-bar:has(.composer-runtime) .connection {
+    position: relative;
+    display: grid;
+    place-items: center;
+    inline-size: 28px;
+    max-inline-size: none;
+    padding: 0;
+    flex: none;
+  }
+  .composer-bar:has(.composer-runtime) .connection-icon { display: block; }
+  .composer-bar:has(.composer-runtime) .connection > :is(span, .connection-chevron) { display: none; }
+  .composer-bar:has(.composer-runtime) .connection i {
+    position: absolute;
+    inset: 4px 3px auto auto;
+    width: 5px;
+    height: 5px;
+    box-shadow: 0 0 0 1px var(--composer);
+  }
   .composer-status:not(:empty) ~ .composer-runtime .composer-effort { display: none; }
+}
+@container conversation (max-width: 520px) {
+  .composer-bar .composer-permission {
+    display: grid;
+    place-items: center;
+    inline-size: 28px;
+    min-height: 28px;
+    flex: none;
+  }
+  .composer-permission select { position: absolute; inset: 0; width: 100%; opacity: 0; }
+  .composer-permission:focus-within { outline: 1px solid var(--accent); border-radius: 5px; }
 }
 @container conversation (max-width: 456px) {
   .composer { padding-inline: 9px; }
   .composer-bar { anchor-name: --composer-toolbar; gap: 4px; }
-  .composer-bar :is(.connection, .agent-menu .composer-control, .jump-latest, .composer-runtime, .composer-permission) {
+  .composer-bar :is(.connection, .agent-menu .composer-control, .jump-latest, .composer-runtime) {
     position: relative;
     display: grid;
     place-items: center;
@@ -1016,9 +1047,7 @@ p { margin-block: 0 12px; }
   .composer-runtime > :not(.composer-runtime-icon) {
     display: none;
   }
-  .composer-permission select { position: absolute; inset: 0; width: 100%; opacity: 0; }
-  .composer-permission:focus-within { outline: 1px solid var(--accent); border-radius: 5px; }
-  .composer-bar .connection i {
+  .composer-bar:not(:has(.composer-runtime)) .connection i {
     position: absolute;
     inset: 4px 3px auto auto;
     width: 5px;
