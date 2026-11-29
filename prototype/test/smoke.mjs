@@ -1751,6 +1751,16 @@ try {
   };
   const progressType = await progressHeading.evaluate(messageType);
   assert.ok(await progressHeading.evaluate(heading => {
+    const row = heading.closest('.message');
+    const next = row.nextElementSibling;
+    if (!next) return false;
+    const guide = getComputedStyle(row, '::before');
+    const nextGuide = getComputedStyle(next, '::before');
+    return row.hasAttribute('data-grouped') && next.hasAttribute('data-grouped') &&
+      guide.borderInlineStartWidth === '1px' && guide.insetInlineStart === nextGuide.insetInlineStart &&
+      Math.abs(row.getBoundingClientRect().bottom - next.getBoundingClientRect().top) <= 1;
+  }), 'Consecutive progress rows share the same guide without adding vertical space.');
+  assert.ok(await progressHeading.evaluate(heading => {
     const prose = heading.closest('.prose');
     const outer = prose.querySelector(':scope > ul');
     const inner = outer.querySelector('li > ul');
@@ -1768,6 +1778,9 @@ try {
   await inspectedImage.getByText('已查看图片', { exact: true }).waitFor();
   assert.ok(await inspectedImage.evaluate(rowIndex) > await groupAnswer.evaluate(rowIndex));
   const answerType = await groupAnswer.evaluate(messageType);
+  for (const item of [groupAnswer, failedCommand]) {
+    assert.ok(await item.evaluate(element => !element.closest('.message').hasAttribute('data-grouped')));
+  }
   assert.equal(answerType.bodySize, 11);
   assert.equal(answerType.lineHeight, 19);
   assert.equal(progressType.bodySize, answerType.bodySize);
@@ -1858,7 +1871,10 @@ try {
   await fileTool.getByText('记录可读。', { exact: true }).waitFor();
   await fileSummary.press('Enter');
   await fileTool.locator('.tool-context').waitFor({ state: 'detached' });
+  await fileSummary.getByRole('img', { name: '已完成', exact: true }).waitFor();
   await transcript.evaluate((element, top) => { element.scrollTop = top; }, routineTop);
+  await firstCommand.getByRole('img', { name: '已完成', exact: true }).waitFor();
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-process-tools.png') });
   await firstCommand.locator('summary').press('Enter');
   await firstCommand.getByText('第 1 条命令的输出。', { exact: true }).waitFor();
   assert.equal(await group.getAttribute('aria-expanded'), 'true');

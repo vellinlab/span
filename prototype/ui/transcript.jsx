@@ -181,14 +181,18 @@ function Card({ icon: Icon, type, title, status, recordedStatus, statusText, sta
   const failed = status === 'failed' && !recordedStatus;
   const CardIcon = failed ? CircleAlert : awaiting === 'approval' ? ShieldAlert : awaiting === 'input' ? CircleHelp : Icon;
   const statusLabel = waitingLabels[awaiting] ?? statusText ?? (status !== 'completed' ? statusLabels[status] : undefined);
+  const completionMark = status === 'completed' && !awaiting && !statusNote && (type === 'command' || type === 'tool');
   const name = path && (attachmentName(path.replace(path.startsWith('/') ? /\/+$/ : /[\\/]+$/, '')) || path);
   const head = <><CardIcon size={15} className="card-icon" aria-hidden="true" />
     <span className="card-title" ref={titleRef} title={title}>{title}</span>
     {name ? <FileReferenceName name={name} path={path} /> : hint && <span className="card-hint" title={hint}>{hint}</span>}
-    {(statusLabel || statusNote) && <span className="card-status" data-status={status} data-recorded={recordedStatus || undefined}>
-      {statusLabel && <span>{statusLabel}</span>}
-      {statusLabel && statusNote && <span aria-hidden="true">·</span>}
-      {statusNote && <span>{statusNote}</span>}
+    {(statusLabel || statusNote) && <span className="card-status" data-status={status} data-recorded={recordedStatus || undefined}
+      data-compact={completionMark || undefined} title={completionMark ? statusLabel : undefined}>
+      {completionMark ? <Check size={13} role="img" aria-label={statusLabel} /> : <>
+        {statusLabel && <span>{statusLabel}</span>}
+        {statusLabel && statusNote && <span aria-hidden="true">·</span>}
+        {statusNote && <span>{statusNote}</span>}
+      </>}
     </span>}</>;
   return <div className="activity" ref={reasoningItem ? trackReasoningFocus : undefined} data-card={type}
     data-failed={failed || undefined} data-awaiting={awaiting}>
@@ -764,6 +768,7 @@ export const Transcript = memo(function Transcript({
           const activePlan = row.kind === 'plan' && Boolean(liveTurnId && row.turnId === liveTurnId);
           const streaming = row.kind === 'message' && !row.final && row.turnId === activeTurnId && Boolean(activeTurnId);
           return <div className="message" key={item.key} data-index={item.index} data-kind={row.kind} data-empty={!show}
+            data-grouped={show && groupDepth > 0 || undefined}
             ref={virtual.measureElement} style={{ transform: `translateY(${item.start}px)`, '--depth': depth }}>
             {show && (row.kind === 'activity-group' || row.kind === 'turn-process' ? <ActivityGroup group={row} open={openGroups.has(row.key)}
               toggle={toggleGroup} releaseAnchor={releaseGroupAnchor} />

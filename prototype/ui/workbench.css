@@ -481,6 +481,14 @@ p { margin-block: 0 12px; }
 .message[data-kind]:not([data-kind="user"]) {
   padding-inline-start: calc(var(--depth, 0) * 15px);
 }
+.message[data-grouped]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 4px;
+  border-inline-start: 1px solid var(--activity-line);
+  pointer-events: none;
+}
 .message[data-empty="true"][data-kind] { padding: 0; }
 .message-tail { position: absolute; inset: auto auto 0 0; width: 1px; height: 1px; pointer-events: none; }
 .agent-commentary { color: color-mix(in srgb, var(--foreground) 84%, var(--muted)); }
@@ -608,8 +616,9 @@ p { margin-block: 0 12px; }
 .activity {
   margin-inline-start: 4px;
   color: var(--secondary);
-  border-left: 1px solid var(--activity-line);
+  border-inline-start: 1px solid var(--activity-line);
 }
+.message[data-grouped] > .activity { border-inline-start-color: transparent; }
 .activity :is(summary, .card-heading) {
   min-width: 0;
   display: flex;
@@ -642,7 +651,12 @@ p { margin-block: 0 12px; }
   text-align: start;
   cursor: pointer;
 }
-.turn-process { margin-inline-start: 0; border-left: 0; }
+.activity > :is(button.card-heading, details > summary):focus-visible {
+  outline-width: 1px;
+  outline-offset: -1px;
+  background: var(--hover);
+}
+.turn-process { margin-inline-start: 0; border-inline-start: 0; }
 .turn-process button.card-heading {
   width: fit-content;
   max-width: 100%;
@@ -657,12 +671,12 @@ p { margin-block: 0 12px; }
 .card-placeholder { width: 13px; flex: none; }
 .card-title, .card-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-title { font-weight: 500; }
-.activity[data-failed="true"] { border-left-color: color-mix(in srgb, var(--failure) 48%, transparent); }
+.activity[data-failed="true"] { border-inline-start-color: color-mix(in srgb, var(--failure) 48%, transparent); }
 .activity[data-failed="true"] > .card-heading > .card-icon,
 .activity[data-failed="true"] > details > summary > .card-icon { color: var(--failure); }
-.activity[data-awaiting="approval"] { border-left-color: #e0c78c72; }
+.activity[data-awaiting="approval"] { border-inline-start-color: #e0c78c72; }
 .activity[data-awaiting="approval"] :is(.card-icon, .card-status) { color: #e0c78c; }
-.activity[data-awaiting="input"] { border-left-color: #c2dbc94a; }
+.activity[data-awaiting="input"] { border-inline-start-color: #c2dbc94a; }
 .activity[data-awaiting="input"] :is(.card-icon, .card-status) { color: var(--accent); }
 .activity[data-card="command"] .card-title { font: var(--text-meta)/20px var(--mono); font-weight: 400; }
 .card-hint { color: var(--muted); }
@@ -688,6 +702,7 @@ p { margin-block: 0 12px; }
 .agent-state[data-status="blocked"] { color: #e0c78c; }
 :is(.card-status, .agent-state)[data-status="failed"] { color: var(--failure); }
 :is(.card-status, .agent-state)[data-status="completed"] { color: var(--accent); }
+.card-status[data-compact] { color: var(--muted); }
 :is(.card-status, .agent-state)[data-recorded="true"] { color: var(--muted); }
 .card-body {
   margin: 2px 0 6px 30px;
