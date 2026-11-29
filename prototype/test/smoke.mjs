@@ -1834,7 +1834,8 @@ try {
   await failureSummary.press('Enter');
   await failedCommand.locator('.tool-output').getByText('缺少待复核的记录。', { exact: true }).waitFor();
   assert.equal(await diagnostic.count(), 0);
-  assert.ok(await failureSummary.evaluate(element => document.activeElement === element));
+  assert.ok(await failureSummary.evaluate(element =>
+    document.activeElement === element && getComputedStyle(element).outlineOffset === '-1px'));
   await failureSummary.press('Enter');
   await diagnostic.waitFor();
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), windowSize);
