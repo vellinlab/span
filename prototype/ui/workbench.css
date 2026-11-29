@@ -954,12 +954,20 @@ p { margin-block: 0 12px; }
 .composer-status { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer-status:not(:empty) { min-width: 6em; }
 .composer-bar .jump-latest { flex: none; color: var(--accent); white-space: nowrap; }
-.composer-runtime { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.composer-runtime select {
+.composer-permission {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  position: relative;
+  min-width: 0;
+  color: var(--secondary);
+}
+.composer-permission svg { flex: none; }
+.composer-permission select {
   field-sizing: content;
   min-width: 0;
   min-height: 28px;
-  max-width: 126px;
+  max-width: 114px;
   padding: 2px 3px;
   border: 1px solid transparent;
   background: transparent;
@@ -967,13 +975,21 @@ p { margin-block: 0 12px; }
   text-overflow: ellipsis;
   cursor: pointer;
 }
-.composer-runtime select[data-composer-field="model"] { min-width: 48px; }
-.composer-runtime select:not([data-composer-field="model"]) { flex-shrink: 0; }
-.composer-runtime select:is(:hover, :focus-visible) { background: var(--hover); }
-.composer-runtime option { background: var(--surface); color: var(--foreground); }
-.composer-runtime select[data-composer-field="permissions"]:has(option[value="full"]:checked) { color: #dbc19b; }
-.composer-runtime .composer-runtime-compact { display: none; place-items: center; width: 28px; }
+.composer-permission select:is(:hover, :focus-visible) { background: var(--hover); }
+.composer-permission option { background: var(--surface); color: var(--foreground); }
+.composer-permission:has(option[value="full"]:checked) :is(select, svg) { color: #dbc19b; }
+.composer-runtime { min-width: 54px; max-width: 45%; }
+.composer-runtime[aria-expanded="true"], .composer-quota[aria-expanded="true"] { background: var(--hover); }
+.composer-runtime svg { flex: none; }
+.composer-runtime .composer-runtime-icon { display: none; }
+.composer-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-effort { flex: none; color: var(--muted); white-space: nowrap; }
+.composer-fast { color: var(--accent); }
+.composer-quota { flex: none; min-width: 28px; justify-content: center; font-variant-numeric: tabular-nums; }
+.composer-quota .quota-track { stroke: currentColor; opacity: 0.3; }
 @container conversation (max-width: 620px) {
+  .composer-bar { gap: 5px; }
+  .composer-status:not(:empty) { min-width: 3.5em; }
   .composer-bar:has(.composer-runtime) .jump-latest {
     display: grid;
     place-items: center;
@@ -981,15 +997,7 @@ p { margin-block: 0 12px; }
     padding-inline: 0;
   }
   .composer-bar:has(.composer-runtime) .jump-latest > span { display: none; }
-  .composer-status:not(:empty) ~ .composer-runtime select { display: none; }
-  .composer-status:not(:empty) ~ .composer-runtime .composer-runtime-compact { display: grid; }
-}
-@container conversation (max-width: 456px) {
-  .composer { padding-inline: 9px; }
-  .composer-bar { position: relative; gap: 4px; }
-  .composer-runtime select { display: none; }
-  .composer-runtime .composer-runtime-compact { display: grid; }
-  .composer-bar :is(.connection, .agent-menu .composer-control, .jump-latest) {
+  .composer-bar:has(.composer-runtime) .connection {
     position: relative;
     display: grid;
     place-items: center;
@@ -998,11 +1006,48 @@ p { margin-block: 0 12px; }
     padding: 0;
     flex: none;
   }
-  .composer-bar :is(.connection-icon, .agent-menu-icon) { display: block; }
-  .composer-bar :is(.connection, .agent-menu .composer-control, .jump-latest) > :is(span, .connection-chevron, .agent-menu-chevron) {
+  .composer-bar:has(.composer-runtime) .connection-icon { display: block; }
+  .composer-bar:has(.composer-runtime) .connection > :is(span, .connection-chevron) { display: none; }
+  .composer-bar:has(.composer-runtime) .connection i {
+    position: absolute;
+    inset: 4px 3px auto auto;
+    width: 5px;
+    height: 5px;
+    box-shadow: 0 0 0 1px var(--composer);
+  }
+  .composer-status:not(:empty) ~ .composer-runtime .composer-effort { display: none; }
+}
+@container conversation (max-width: 520px) {
+  .composer-bar .composer-permission {
+    display: grid;
+    place-items: center;
+    inline-size: 28px;
+    min-height: 28px;
+    flex: none;
+  }
+  .composer-permission select { position: absolute; inset: 0; width: 100%; opacity: 0; }
+  .composer-permission:focus-within { outline: 1px solid var(--accent); border-radius: 5px; }
+}
+@container conversation (max-width: 456px) {
+  .composer { padding-inline: 9px; }
+  .composer-bar { anchor-name: --composer-toolbar; gap: 4px; }
+  .composer-bar :is(.connection, .agent-menu .composer-control, .jump-latest, .composer-runtime) {
+    position: relative;
+    display: grid;
+    place-items: center;
+    inline-size: 28px;
+    min-inline-size: 28px;
+    min-height: 28px;
+    max-inline-size: none;
+    padding: 0;
+    flex: none;
+  }
+  .composer-bar :is(.connection-icon, .agent-menu-icon, .composer-runtime-icon) { display: block; }
+  .composer-bar :is(.connection, .agent-menu .composer-control, .jump-latest) > :is(span, .connection-chevron, .agent-menu-chevron),
+  .composer-runtime > :not(.composer-runtime-icon) {
     display: none;
   }
-  .composer-bar .connection i {
+  .composer-bar:not(:has(.composer-runtime)) .connection i {
     position: absolute;
     inset: 4px 3px auto auto;
     width: 5px;
@@ -1010,16 +1055,32 @@ p { margin-block: 0 12px; }
     box-shadow: 0 0 0 1px var(--composer);
   }
   .composer-bar .agent-menu { position: static; flex: none; }
+  .composer-bar .agent-menu-popover {
+    position: absolute;
+    position-anchor: --composer-toolbar;
+    inset: 4px anchor(right) calc(anchor(top) + 6px) anchor(left);
+    display: flex;
+    align-items: end;
+    justify-content: end;
+    z-index: 2;
+    pointer-events: none;
+  }
   .composer-bar .agent-menu-entries {
+    position: static;
+    min-width: min(142px, 100%);
     max-width: min(232px, 100%);
-    max-height: max(40px, 100cqb - 62px);
+    max-height: 100%;
     overflow: auto;
+    pointer-events: auto;
   }
 }
-@container conversation (max-width: 255px) {
+@container conversation (max-width: 320px) {
+  .composer-quota span { display: none; }
+  .composer-status:not(:empty) { min-width: 0; }
+}
+@container conversation (max-width: 285px) {
   .composer { padding-inline: 7px; }
-  .composer-bar { gap: 3px; }
-  .composer-bar:has(.composer-status:not(:empty)) { flex-wrap: wrap; }
+  .composer-bar { gap: 3px; flex-wrap: wrap; }
   .composer-status:not(:empty) { flex-basis: 100%; order: 1; }
 }
 .send {
@@ -1249,6 +1310,7 @@ p { margin-block: 0 12px; }
   .command-list button[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
 }
 .agent-menu { position: relative; flex: none; }
+.agent-menu-popover { display: contents; }
 .agent-menu .composer-control { max-width: min(168px, 25vw); }
 .agent-menu .composer-control[aria-expanded="true"] { background: var(--hover); }
 .agent-menu [aria-expanded="true"] .agent-menu-chevron { transform: rotate(180deg); }
@@ -1279,6 +1341,7 @@ p { margin-block: 0 12px; }
 .agent-menu-entries button:focus-visible { outline-width: 1px; outline-offset: -1px; }
 .agent-menu-entries button:focus-visible svg { color: var(--accent); }
 .agent-panel { display: flex; flex-direction: column; font-size: var(--text-ui); }
+.agent-panel[data-kind="compute"] { width: min(100%, 310px); }
 .agent-panel:is([data-kind="goal"], [data-kind="reasoning"], [data-kind="diff"], [data-kind="extensions"]) {
   inset-inline: 0 auto;
   width: min(100%, 560px);
@@ -1365,7 +1428,7 @@ p { margin-block: 0 12px; }
 .agent-panel[data-kind="reasoning"][data-archived] .agent-panel-content { overflow-anchor: none; }
 .agent-panel[data-kind="agents"] .agent-panel-content { padding-block: 8px; }
 .agent-panel[data-kind="agents"] .agent-member-row { padding-block: 4px; }
-.agent-panel[data-kind="settings"] .agent-panel-content { padding: 10px 12px 12px; }
+.agent-panel:is([data-kind="settings"], [data-kind="compute"]) .agent-panel-content { padding: 10px 12px 12px; }
 .agent-panel-content[tabindex]:focus-visible { outline-offset: -2px; }
 .agent-panel[data-kind="diff"] .agent-panel-content { padding-block: 8px; }
 .workspace-diff { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }

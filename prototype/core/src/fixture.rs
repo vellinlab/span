@@ -1504,7 +1504,11 @@ pub fn run() -> Result<()> {
                     let context_only = gate.join("usage-context-only").is_file();
                     if live {
                         rates["rateLimits"]["primary"]["usedPercent"] = json!(67);
-                        notice(&output, "account/rateLimits/updated", rates.clone())?;
+                        notice(
+                            &output,
+                            "account/rateLimits/updated",
+                            json!({"rateLimits":rates["rateLimits"]}),
+                        )?;
                         rates["rateLimits"]["primary"]["usedPercent"] = json!(31);
                     }
                     if (live || context_only)
