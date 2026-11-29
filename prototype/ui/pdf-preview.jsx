@@ -3,6 +3,13 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { AnnotationMode, getDocument, PDFWorker } from 'pdfjs-dist';
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline';
 
+class PdfResources {
+  async fetch({ kind, filename }) {
+    const bytes = await window.span.pdfResource(kind, filename);
+    return new Uint8Array(bytes);
+  }
+}
+
 export default function PdfPreview({ data, pageNumber, setPageNumber }) {
   const [document, setDocument] = useState(null);
   const [error, setError] = useState('');
@@ -28,6 +35,7 @@ export default function PdfPreview({ data, pageNumber, setPageNumber }) {
       task = getDocument({
         data: data.slice(), worker, isEvalSupported: false, useWasm: false,
         useSystemFonts: true, enableXfa: false, maxImageSize: 16_000_000,
+        useWorkerFetch: false, BinaryDataFactory: PdfResources,
       });
       task.promise.then(pdf => {
         if (active) setDocument(pdf);
@@ -40,8 +48,13 @@ export default function PdfPreview({ data, pageNumber, setPageNumber }) {
     return () => {
       active = false;
       const release = () => { worker?.destroy(); port?.terminate(); };
-      if (task) task.destroy().then(release, release);
-      else release();
+      if (!task) {
+        release();
+        return;
+      }
+      const deadline = setTimeout(release, 1000);
+      const finish = () => { clearTimeout(deadline); release(); };
+      task.destroy().then(finish, finish);
     };
   }, [data]);
 

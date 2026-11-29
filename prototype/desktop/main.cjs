@@ -1,6 +1,6 @@
 const { app, BrowserWindow, ClipboardItem, clipboard, dialog, ipcMain, shell } = require('electron');
 const { spawn } = require('node:child_process');
-const { mkdir, mkdtemp, realpath, rm, writeFile } = require('node:fs/promises');
+const { mkdir, mkdtemp, readFile, realpath, rm, writeFile } = require('node:fs/promises');
 const { createInterface } = require('node:readline');
 const path = require('node:path');
 const { acpChildHistory, prepareAcpHttp } = require('./acp-http.cjs');
@@ -205,6 +205,17 @@ ipcMain.handle('span:request', async (event, method, params) => {
 
 ipcMain.on('span:canvas-drafts', (event, count) => {
   if (trusted(event) && Number.isSafeInteger(count) && count >= 0) dirtyCanvas = count;
+});
+
+ipcMain.handle('span:pdf-resource', async (event, kind, name) => {
+  if (!trusted(event) || typeof name !== 'string' || name.length > 100) throw new Error('无效的 PDF 资源。');
+  if (kind === 'cMapUrl' && /^[a-z0-9_-]+\.bcmap$/i.test(name)) {
+    return readFile(path.join(root, 'dist', 'pdf', 'cmaps', name));
+  }
+  if (kind === 'standardFontDataUrl' && /^[a-z0-9_-]+\.(?:ttf|pfb)$/i.test(name)) {
+    return readFile(path.join(root, 'dist', 'pdf', 'standard_fonts', name));
+  }
+  throw new Error('无效的 PDF 资源。');
 });
 
 ipcMain.handle('span:workspace', (event, choose) => {

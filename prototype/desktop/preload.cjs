@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('span', {
   workspace: (choose = false) => ipcRenderer.invoke('span:workspace', choose),
   workspaceIdentity: directory => ipcRenderer.invoke('span:workspace-identity', directory),
   canvasDrafts: count => ipcRenderer.send('span:canvas-drafts', count),
+  pdfResource: (kind, name) => ipcRenderer.invoke('span:pdf-resource', kind, name),
   chooseFiles: () => ipcRenderer.invoke('span:choose-files'),
   stageScreenshot: bytes => ipcRenderer.invoke('span:stage-screenshot', bytes),
   discardScreenshot: file => ipcRenderer.invoke('span:discard-screenshot', file),

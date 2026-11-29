@@ -9,7 +9,7 @@ const markdownPath = /\.(?:md|markdown)$/i;
 const binaryPath = /\.(?:pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|webp|svg|zip|gz|exe)$/i;
 
 export function canvasDirty(tab) {
-  return tab.draft !== normalizeLines(tab.original ?? '');
+  return !tab.readOnly && tab.draft !== normalizeLines(tab.original ?? '');
 }
 
 export function useCanvas(refreshDirectory) {
@@ -27,18 +27,18 @@ export function useCanvas(refreshDirectory) {
   const update = useCallback((id, patch) => {
     setTabs(tabs => tabs.map(tab => tab.id === id ? { ...tab, ...patch } : tab));
   }, []);
-  const add = useCallback((workspace, file) => {
+  const add = useCallback((workspace, file, readOnly = false) => {
     const open = file && lookup(file.root, file.path);
-    if (open) return open;
-    if (currentTabs.current.length >= tabLimit) return null;
-    const original = file?.data ?? null;
+    if (open && (!open.readOnly || readOnly)) return open;
+    if (!open && currentTabs.current.length >= tabLimit) return null;
+    const original = readOnly ? null : file?.data ?? null;
     const tab = {
-      id: crypto.randomUUID(), workspace, root: file?.root ?? workspace,
+      id: open?.id ?? crypto.randomUUID(), workspace, root: file?.root ?? workspace,
       path: file?.path ?? '', name: file?.path ?? '未命名.md',
-      original, draft: normalizeLines(original ?? ''), mode: 'edit',
+      readOnly, original, draft: normalizeLines(original ?? ''), mode: 'edit',
     };
-    positions.current.set(tab.id, {});
-    setTabs(tabs => [...tabs, tab]);
+    positions.current.set(tab.id, readOnly ? { view: file.view } : {});
+    setTabs(tabs => open ? tabs.map(value => value.id === open.id ? tab : value) : [...tabs, tab]);
     return tab;
   }, [lookup]);
   const remove = useCallback(id => {
@@ -46,6 +46,7 @@ export function useCanvas(refreshDirectory) {
     setClosePrompt(null);
     setTabs(tabs => tabs.filter(tab => tab.id !== id));
   }, []);
+  const position = useCallback(id => positions.current.get(id), []);
 
   async function save(tab, destination = tab.path || tab.name) {
     if (!tab || pending.current.has(tab.id)) return;
@@ -72,13 +73,12 @@ export function useCanvas(refreshDirectory) {
     }
   }
 
-  return { tabs, add, lookup, update, remove, save, closePrompt, setClosePrompt,
-    position: id => positions.current.get(id) };
+  return { tabs, add, lookup, update, remove, save, closePrompt, setClosePrompt, position };
 }
 
 export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, create, previewName }) {
   return <div className="canvas-tabs">
-    <div className="canvas-tab-list" role="group" aria-label="已打开的画布">
+    <div className="canvas-tab-list" role="group" aria-label="右侧标签">
       {tabs.map(tab => {
         const name = tab.name.split('/').at(-1);
         return <button type="button" key={tab.id} title={tab.path || tab.name}

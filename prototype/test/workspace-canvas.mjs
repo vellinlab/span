@@ -74,6 +74,13 @@ export async function verifyWorkspaceCanvas(page, sidebar, preview, workspace, s
   ]);
   await sidebar.getByRole('button', { name: '上一级', exact: true }).press('Enter');
   const open = name => sidebar.getByRole('button', { name, exact: true }).press('Enter');
+  assert.ok(await page.evaluate(async () => {
+    const [cmap, font] = await Promise.all([
+      window.span.pdfResource('cMapUrl', 'UniGB-UCS2-H.bcmap'),
+      window.span.pdfResource('standardFontDataUrl', 'FoxitSymbol.pfb'),
+    ]);
+    return cmap.byteLength > 1024 && font.byteLength > 1024;
+  }));
   await open('报告.pdf');
   const firstPage = preview.locator('canvas[aria-label="PDF 第 1 页"]');
   await firstPage.waitFor();
@@ -85,6 +92,9 @@ export async function verifyWorkspaceCanvas(page, sidebar, preview, workspace, s
   await secondPage.waitFor();
   const second = await pixel(secondPage);
   assert.ok(second[1] > second[0] + 80, `Expected the second PDF page's green fill, got ${second}`);
+  const pin = preview.getByRole('button', { name: '固定预览', exact: true });
+  const canvasTabs = preview.getByRole('group', { name: '右侧标签', exact: true });
+  await pin.click();
   await open('说明.docx');
   await preview.locator('.word-preview strong').filter({ hasText: /^画布文档验收$/ }).waitFor();
   await preview.getByRole('cell', { name: 'Word 表格', exact: true }).waitFor();
@@ -95,11 +105,18 @@ export async function verifyWorkspaceCanvas(page, sidebar, preview, workspace, s
   await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
   await preview.getByRole('cell', { name: '42', exact: true }).waitFor();
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-excel-preview.png') });
+  await pin.click();
+  await canvasTabs.getByRole('button', { name: '报告.pdf', exact: true }).click();
+  await secondPage.waitFor();
+  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
+  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
 
   await open('runner.js');
   const keyword = preview.locator('.code-file .hljs-keyword').filter({ hasText: /^const$/ });
   await keyword.waitFor();
   assert.ok(await keyword.evaluate(node => getComputedStyle(node).color !== getComputedStyle(node.parentElement).color));
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-code-highlight.png') });
   await preview.getByRole('button', { name: '在画布中编辑', exact: true }).click();
   const editor = preview.getByRole('textbox', { name: '画布内容', exact: true });
   await editor.waitFor();
@@ -109,7 +126,6 @@ export async function verifyWorkspaceCanvas(page, sidebar, preview, workspace, s
   await editor.press('Control+s');
   await preview.getByText('已保存', { exact: true }).waitFor();
   assert.equal(await readFile(join(workspace, 'runner.js'), 'utf8'), edited.replaceAll('\n', '\r\n'));
-  const canvasTabs = preview.getByRole('group', { name: '已打开的画布', exact: true });
   await preview.getByRole('button', { name: '新建画布', exact: true }).click();
   await preview.getByRole('textbox', { name: '文件名', exact: true }).fill('验收文稿.md');
   await editor.fill('# 工作区画布\n\n并排编辑时保留会话。\n');

@@ -186,7 +186,7 @@ export const FileMarkdownContent = memo(function FileMarkdownContent({ text, par
       appendSnapshot(fragment, rendered.nodes);
       element.append(fragment);
     }
-    onBodyReady(element);
+    onBodyReady?.(element);
   }, [rendered, onBodyReady]);
   if (released) return parked ? null : <p className="preview-resuming" role="status">正在恢复预览…</p>;
   return rendered && <div className="prose" ref={attach}
