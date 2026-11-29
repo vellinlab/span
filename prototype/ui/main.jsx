@@ -1106,6 +1106,7 @@ function App() {
     ? `${cwd.replace(/[/\\]$/, '')}\\${directory.replaceAll('/', '\\')}`
     : `${cwd.replace(/\/$/, '')}/${directory}` : cwd;
   const parentDirectory = directory.slice(0, Math.max(0, directorySeparator));
+  const parentDirectoryTitle = parentDirectory ? parentDirectory.slice(parentDirectory.lastIndexOf('/') + 1) : directoryName(cwd);
   const previewPath = activeCanvas?.name || preview?.path;
   const previewSeparator = previewPath?.lastIndexOf('/') ?? -1;
   const previewName = previewPath?.slice(previewSeparator + 1);
@@ -1218,14 +1219,12 @@ function App() {
           </div>}
           <button className="primary" disabled={running || !config}>连接{target.trim() ? ' SSH' : '本机'}</button>
         </form>}
-        {tab === 'files' && <>
-          <div className="file-directory" ref={directoryLabel} tabIndex={-1} title={config?.ssh ? undefined : directoryPath}>
-            {config?.ssh ? '仅支持预览本地文件' : directoryTitle}
-          </div>
-          {!config?.ssh && <WorkspaceFiles key={directoryPath} entries={entries} cwd={cwd} directory={directory} parent={parentDirectory}
+        {tab === 'files' && (config?.ssh
+          ? <div className="file-directory file-directory-status" ref={directoryLabel} tabIndex={-1}>仅支持预览本地文件</div>
+          : <WorkspaceFiles key={directoryPath} entries={entries} cwd={cwd} directory={directory} parent={parentDirectory}
+            directoryTitle={directoryTitle} directoryPath={directoryPath} parentTitle={parentDirectoryTitle} labelRef={directoryLabel}
             preview={activeCanvas ? { ...preview, root: activeCanvas.root, path: activeCanvas.path } : preview}
-            openDirectory={openDirectory} openFile={readPreview} />}
-        </>}
+            openDirectory={openDirectory} openFile={readPreview} />)}
         <div className="sidebar-footer">
           <nav className="sidebar-tools" aria-label="工作台面板">
             <button aria-label="会话" aria-pressed={tab === 'sessions'} onClick={() => selectSidebarTab('sessions')}>
