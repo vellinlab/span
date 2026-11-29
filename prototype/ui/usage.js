@@ -15,3 +15,8 @@ export function contextWindow(tokens) {
   const usedPercent = used !== undefined && limit !== undefined ? 100 * used / limit : undefined;
   return { used, limit, usedPercent };
 }
+
+export function mostUsedPlanLimit(limits = []) {
+  return limits.reduce((highest, limit) => limit.scope !== 'specific' && (!highest || limit.used > highest.used)
+    ? limit : highest, undefined);
+}

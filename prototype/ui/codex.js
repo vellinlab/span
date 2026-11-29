@@ -647,9 +647,10 @@ function createCodex(backend, { generation, cwd, location, onEvent }) {
           return normalizeGoal((await request('thread/goal/set', params)).goal);
         },
       },
-      accountQuota: true,
-      async usage() {
-        return { limits: normalizeLimits(await request('account/rateLimits/read', null)) };
+      accountQuota: {
+        async read() {
+          return normalizeLimits(await request('account/rateLimits/read', null));
+        },
       },
       delegation: { observe: true, watchTranscript: watchChildTranscript, resumeMemberSession: true },
     }),

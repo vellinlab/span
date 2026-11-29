@@ -92,7 +92,7 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
     busy.current = false;
     pendingPage.current = null;
     pendingSend.current = null;
-    if (!agent.current?.accountQuota) {
+    if (!agent.current?.accountQuota?.read) {
       usageRefresh.current = null;
       setUsageRefreshing(false);
     }
@@ -444,9 +444,9 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
       } else setConnection('ready');
     }
     start().then(() => {
-      if (isCurrent() && client.accountQuota) {
+      if (isCurrent() && client.accountQuota?.read) {
         quotaIdle = requestIdleCallback(() => {
-          if (isCurrent()) refreshUsage().catch(() => {});
+          if (isCurrent()) refreshUsage('account').catch(() => {});
         }, { timeout: 1500 });
       }
     }).catch(error => {
@@ -708,18 +708,24 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
     return value;
   }
 
-  async function refreshUsage() {
+  async function refreshUsage(scope) {
     const client = agent.current;
-    if (!client?.usage || usageRefresh.current) return;
+    const readSession = scope !== 'account' && client?.usage;
+    const readAccount = client?.accountQuota?.read;
+    if ((!readSession && !readAccount) || usageRefresh.current) return;
     const target = active.current;
     const request = { received: new Set(), quotaUpdates: new Map() };
     usageRefresh.current = request;
     const current = () => client === agent.current && usageRefresh.current === request;
     setUsageRefreshing(true);
     try {
-      const value = await client.usage(target?.ref);
+      const [sessionUsage, limits] = await Promise.all([
+        readSession ? client.usage(target?.ref) : undefined,
+        readAccount ? client.accountQuota.read() : undefined,
+      ]);
       if (!current()) return;
       const sameSession = target?.key === active.current?.key;
+      const value = { ...sessionUsage, ...(limits && { limits }) };
       // Notifications supersede the requested snapshot only for the fields they update.
       const fields = Object.entries(value).filter(([field]) => (sameSession || field === 'limits') && !request.received.has(field));
       if (fields.length) {

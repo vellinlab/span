@@ -632,7 +632,7 @@ function App() {
     panelTrigger.current = trigger;
     setPanel({ kind, id, focus: Boolean(trigger), ...options });
     setSuggesting(false);
-    if (kind === 'usage' && options.usageScope !== 'context') work.refreshUsage().catch(report);
+    if (kind === 'usage' && options.usageScope !== 'context') work.refreshUsage(options.usageScope).catch(report);
   }
 
   function toggleReasoningPanel(trigger) {
@@ -1232,7 +1232,7 @@ function App() {
               <SquarePen size={16} aria-hidden="true" /><span className="sidebar-tool-label">会话</span></button>
             <button aria-label="文件" aria-pressed={tab === 'files'} onClick={() => selectSidebarTab('files')}>
               <Folder size={16} aria-hidden="true" /><span className="sidebar-tool-label">文件</span></button>
-            {connection === 'ready' && api?.accountQuota && <SidebarQuota limits={work.usage.limits}
+            {connection === 'ready' && api?.accountQuota && <SidebarQuota provider={backendName} limits={work.usage.limits}
               refreshing={work.usageRefreshing} expanded={accountPanel} onSelect={onAgentMenuSelect} />}
           </nav>
           {accountPanel && <AgentPanel panel={panel} work={work} onClose={closePanel} report={report} />}

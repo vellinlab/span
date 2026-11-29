@@ -74,7 +74,8 @@ function UsagePanel({ usage, refreshing, accountQuota, scope }) {
       })}
     </section>}
     {showAccount && !limits?.length && <p role="status">
-      {refreshing ? '正在读取账号额度…' : '当前连接未提供账号额度。'}
+      {accountQuota && !accountQuota.read ? '等待后端上报订阅额度。'
+        : refreshing ? '正在读取账号额度…' : '当前连接未提供账号额度。'}
     </p>}
     {!showAccount && !hasContext && !stats.length && !recent.length && <p role="status">
       {scope === 'context' ? '当前会话未提供上下文用量。' : refreshing ? '正在读取用量…' : '当前没有可显示的用量。'}

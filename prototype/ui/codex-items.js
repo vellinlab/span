@@ -139,6 +139,7 @@ export function normalizeLimits(params) {
     const window = bucket[key];
     if (!Number.isFinite(window?.usedPercent)) return [];
     return [{ id: id + ':' + key, label: bucket.limitName ?? (id === 'codex' ? 'Codex' : id),
-      used: window.usedPercent, windowMinutes: window.windowDurationMins, resetsAt: window.resetsAt }];
+      used: window.usedPercent, windowMinutes: window.windowDurationMins, resetsAt: window.resetsAt,
+      ...(id !== 'codex' && { scope: 'specific' }) }];
   }));
 }

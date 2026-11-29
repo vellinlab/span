@@ -16,6 +16,7 @@ import { indexOutput, indexText, LINES_PER_PAGE, readOutputRange, readTextPage }
 import { activityFailurePreview, applyTimeline, delegatedMembers, groupedTimelineLayout, hasReasoningSection, historyRows,
   itemKey, mergeHistory, sameTranscriptRows, timelineLayout, turnReasoning, turnReasoningRows, visibleRow } from '../ui/timeline.js';
 import { workspacePathKey } from '../ui/workspace-path.js';
+import { mostUsedPlanLimit } from '../ui/usage.js';
 
 const local = { kind: 'local' };
 const remote = { kind: 'ssh', host: 'dev' };
@@ -811,7 +812,7 @@ test('Codex adapter translates RPC, streams summaries, and routes different inte
     });
     await agent.goal.update(ref, { kind: 'resume' });
     assert.deepEqual(requests.at(-1)[1].packet.params, { threadId: ref.id, origin: 'user', status: 'active' });
-    assert.equal((await agent.usage()).limits[0].used, 22);
+    assert.equal((await agent.accountQuota.read())[0].used, 22);
     responses['mcpServerStatus/list'] = params => {
       assert.equal(params.threadId, ref.id);
       assert.equal(params.limit, 20);
@@ -1364,6 +1365,54 @@ test('late fragments leave the completed transcript and its layout unchanged', (
   assert.equal(updated[0], rows[0]);
   assert.equal(updated[1], rows[1]);
   assert.equal(timelineLayout(rows), layout);
+});
+
+test('Claude ACP normalizes subscription windows separately from session context', async t => {
+  const generation = 46;
+  const events = [];
+  let receive;
+  const emit = data => receive({ event: 'agent', generation, data });
+  globalThis.window = { span: {
+    onEvent(callback) { receive = callback; return () => {}; },
+    async request(method, { packet } = {}) {
+      if (method === 'agent.start') receive({ event: 'agent-route', generation, data: 'stdio' });
+      if (packet?.method === 'initialize') emit({ id: packet.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+      if (packet?.method === 'session/new') emit({ id: packet.id, result: { sessionId: 'claude-usage' } });
+    },
+  } };
+  const agent = await createAgent('claude', { generation, location: local, cwd: '/work', onEvent: event => events.push(event) });
+  t.after(() => { agent.close(); delete globalThis.window; });
+  await agent.open();
+  const { session: { ref } } = await agent.sessions.start();
+  assert.ok(agent.accountQuota);
+  assert.equal(agent.accountQuota.read, undefined);
+
+  function report(rateLimit, sessionId = ref.id) {
+    emit({ method: 'session/update', params: { sessionId, update: {
+      sessionUpdate: 'usage_update', used: 270, size: 1000, _meta: { '_claude/rateLimit': rateLimit },
+    } } });
+  }
+
+  const snapshot = { status: 'allowed', unifiedWindows: {
+    five_hour: { utilization: 0.24, resetsAt: 1700000000 },
+    seven_day: { utilization: 0.65 },
+    seven_day_opus: { utilization: 0.88 },
+  } };
+  report(snapshot, 'another-session');
+  assert.equal(events.some(event => event.kind === 'quota'), false);
+  report(snapshot);
+  const limits = events.findLast(event => event.kind === 'quota').limits;
+  assert.deepEqual(limits.map(({ id, used, windowMinutes, scope }) => [id, used, windowMinutes, scope]), [
+    ['five_hour', 24, 300, undefined], ['seven_day', 65, 10080, undefined], ['seven_day_opus', 88, 10080, 'specific'],
+  ]);
+  assert.equal(limits[0].resetsAt, 1700000000);
+  assert.equal(mostUsedPlanLimit(limits).id, 'seven_day');
+  assert.deepEqual(await agent.usage(ref), { tokens: { contextUsed: 270, contextLimit: 1000 } });
+  report({ status: 'allowed_warning', utilization: 0.9, resetsAt: 1700000000 });
+  assert.equal(events.findLast(event => event.kind === 'quota').limits[0].used, 90);
+  const quotaCount = events.filter(event => event.kind === 'quota').length;
+  report({ status: 'allowed' });
+  assert.equal(events.filter(event => event.kind === 'quota').length, quotaCount);
 });
 
 test('Claude ACP separates the native Goal snapshot from the lifetime of its turns', async t => {

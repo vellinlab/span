@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { ReasoningText } from './reasoning.jsx';
 import { LatestMessageButton } from './transcript-navigation.jsx';
-import { quotaWindow, remainingQuota } from './usage.js';
+import { mostUsedPlanLimit, quotaWindow, remainingQuota } from './usage.js';
 
 let inspectorView;
 let inspectorRequest;
@@ -52,7 +52,7 @@ export function commonAgentCommands(api, models, options) {
       ...[['edit', '编辑当前目标'], ['pause', '暂停目标'], ['resume', '继续目标'], ['clear', '清除目标']]
         .filter(([action]) => supportsGoalAction(api.goal, action)).map(([action, text]) => ['/goal ' + action, text]),
     ] : []),
-    ...(api.usage ? [['/usage', '查看 Agent 用量']] : []),
+    ...(api.usage || api.accountQuota ? [['/usage', '查看 Agent 用量']] : []),
     ...(api.delegation ? [['/agents', '查看子代理与团队']] : []),
     ...(models.length ? [['/model', '选择下一轮的模型']] : []),
     ...(model?.efforts.length ? [['/reasoning', '选择思考强度']] : []),
@@ -349,14 +349,13 @@ function UsageRingButton({ label, scope, className, remaining, description, show
   </button>;
 }
 
-export const SidebarQuota = memo(function SidebarQuota({ limits, refreshing, expanded, onSelect }) {
-  const account = limits?.filter(limit => limit.id.startsWith('codex:'));
-  const limit = account?.reduce((lowest, entry) => !lowest || entry.used > lowest.used ? entry : lowest, undefined);
+export const SidebarQuota = memo(function SidebarQuota({ provider, limits, refreshing, expanded, onSelect }) {
+  const limit = mostUsedPlanLimit(limits);
   const remaining = limit && remainingQuota(limit.used);
   const description = limit ? `剩余 ${remaining}%${quotaWindow(limit.windowMinutes)}`
     : refreshing ? '正在读取订阅额度' : '暂无订阅额度';
   return <UsageRingButton label="订阅额度" scope="account" className="sidebar-quota" remaining={remaining}
-    description={description} showPercent expanded={expanded} onSelect={onSelect} />;
+    description={`${provider} · ${description}`} showPercent expanded={expanded} onSelect={onSelect} />;
 });
 
 export const ComposerContext = memo(function ComposerContext({ usedPercent, expanded, onSelect }) {
@@ -567,8 +566,10 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
       </small>}
       {usage && <small className="panel-meta" title={usage}>{usage}</small>}
       {reasoningArchived && <small className="panel-meta">已归档</small>}
-      {usagePanel && panel.usageScope !== 'context' && <button type="button" className="panel-link usage-refresh" aria-disabled={work.usageRefreshing}
-        onClick={() => { if (!work.usageRefreshing) work.refreshUsage().catch(report); }}>
+      {usagePanel && (panel.usageScope === 'account' ? work.api?.accountQuota?.read
+        : panel.usageScope !== 'context' && (work.api?.usage || work.api?.accountQuota?.read)) &&
+        <button type="button" className="panel-link usage-refresh" aria-disabled={work.usageRefreshing}
+          onClick={() => { if (!work.usageRefreshing) work.refreshUsage(panel.usageScope).catch(report); }}>
         {work.usageRefreshing ? '刷新中…' : '刷新用量'}
       </button>}
       {memberSession && <button type="button" className="panel-link" disabled={!canResumeMember}
@@ -619,7 +620,7 @@ export const AgentMenu = memo(function AgentMenu({ api, hasGoal, models, modelId
   const entries = [
     ...(models.length || api?.modes?.length || api?.permissions?.length ? [['settings', SlidersHorizontal, titles.settings]] : []),
     ...(api?.goal && !hasGoal ? [['goal', Goal, titles.goal, '/goal']] : []),
-    ...(api?.usage ? [['usage', ChartNoAxesColumnIncreasing, titles.usage, '/usage']] : []),
+    ...(api?.usage || api?.accountQuota ? [['usage', ChartNoAxesColumnIncreasing, titles.usage, '/usage']] : []),
     ...(api?.delegation ? [['agents', Users, titles.agents, '/agents']] : []),
     ...(api?.extensions?.kinds.includes('skill') ? [['skill', BookOpen, extensionLabels.skill, '/skills']] : []),
   ];
