@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { strToU8, zipSync } from 'fflate';
+
+const packageRels = 'http://schemas.openxmlformats.org/package/2006/relationships';
+const documentRels = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const types = 'http://schemas.openxmlformats.org/package/2006/content-types';
+const spreadsheet = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+function officeFile(document, parts) {
+  const file = {
+    '[Content_Types].xml': `<Types xmlns="${types}"><Default Extension="xml" ContentType="application/xml"/>
+      <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>`,
+    '_rels/.rels': `<Relationships xmlns="${packageRels}"><Relationship Id="rId1" Type="${documentRels}/officeDocument"
+      Target="${document}"/></Relationships>`,
+    ...parts,
+  };
+  return zipSync(Object.fromEntries(Object.entries(file).map(([name, contents]) => [name, strToU8(contents)])));
+}
+
+function testPdf() {
+  const stream = color => {
+    const code = `${color} rg 0 0 240 300 re f\n`;
+    return `<< /Length ${code.length} >>\nstream\n${code}endstream`;
+  };
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 300] /Resources <<>> /Contents 5 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 300] /Resources <<>> /Contents 6 0 R >>',
+    stream('0.8 0.1 0.2'), stream('0.1 0.8 0.2'),
+  ];
+  let file = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = file.length;
+    file += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return String(offset).padStart(10, '0') + ' 00000 n ';
+  });
+  const xref = file.length;
+  return file + `xref\n0 7\n0000000000 65535 f \n${offsets.join('\n')}\ntrailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+}
+
+export async function verifyWorkspaceCanvas(page, sidebar, preview, workspace, screenshot) {
+  const script = 'const value = 7;\nconsole.log(value);\n';
+  const wordFile = officeFile('word/document.xml', {
+    'word/document.xml': `<w:document xmlns:w="${word}" xmlns:r="${documentRels}"><w:body>
+      <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>画布文档验收</w:t></w:r></w:p>
+      <w:p><w:hyperlink r:id="external"><w:r><w:t>外部链接</w:t></w:r></w:hyperlink></w:p>
+      <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Word 表格</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+    </w:body></w:document>`,
+    'word/_rels/document.xml.rels': `<Relationships xmlns="${packageRels}">
+      <Relationship Id="external" Type="${documentRels}/hyperlink" Target="https://example.com/preview" TargetMode="External"/>
+    </Relationships>`,
+  });
+  const sheetData = text => `<worksheet xmlns="${spreadsheet}"><sheetData><row r="1">
+    <c r="A1" t="inlineStr"><is><t>${text}</t></is></c><c r="B1"><v>42</v></c>
+    </row></sheetData></worksheet>`;
+  const sheetFile = officeFile('xl/workbook.xml', {
+    'xl/workbook.xml': `<workbook xmlns="${spreadsheet}" xmlns:r="${documentRels}"><sheets>
+      <sheet name="配置" sheetId="1" r:id="rId1"/><sheet name="结果" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${packageRels}">
+      <Relationship Id="rId1" Type="${documentRels}/worksheet" Target="worksheets/sheet1.xml"/>
+      <Relationship Id="rId2" Type="${documentRels}/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`,
+    'xl/worksheets/sheet1.xml': sheetData('表格验收'),
+    'xl/worksheets/sheet2.xml': sheetData('第二张工作表'),
+  });
+  await Promise.all([
+    writeFile(join(workspace, 'runner.js'), script.replaceAll('\n', '\r\n')),
+    writeFile(join(workspace, '报告.pdf'), testPdf()),
+    writeFile(join(workspace, '说明.docx'), wordFile),
+    writeFile(join(workspace, '数据.xlsx'), sheetFile),
+  ]);
+  await sidebar.getByRole('button', { name: '上一级', exact: true }).press('Enter');
+  const open = name => sidebar.getByRole('button', { name, exact: true }).press('Enter');
+  await open('报告.pdf');
+  const firstPage = preview.locator('canvas[aria-label="PDF 第 1 页"]');
+  await firstPage.waitFor();
+  const pixel = el => el.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(2, 2, 1, 1).data));
+  const first = await pixel(firstPage);
+  assert.ok(first[0] > first[1] + 80);
+  await preview.getByRole('button', { name: 'PDF 下一页', exact: true }).click();
+  const secondPage = preview.locator('canvas[aria-label="PDF 第 2 页"]');
+  await secondPage.waitFor();
+  const second = await pixel(secondPage);
+  assert.ok(second[1] > second[0] + 80);
+  await open('说明.docx');
+  await preview.locator('.word-preview strong').filter({ hasText: /^画布文档验收$/ }).waitFor();
+  await preview.getByRole('cell', { name: 'Word 表格', exact: true }).waitFor();
+  assert.equal(await preview.getByRole('link').count(), 0);
+  await open('数据.xlsx');
+  await preview.getByRole('cell', { name: '表格验收', exact: true }).waitFor();
+  await preview.getByRole('combobox', { name: '工作表', exact: true }).selectOption({ label: '结果' });
+  await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
+  await preview.getByRole('cell', { name: '42', exact: true }).waitFor();
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-excel-preview.png') });
+
+  await open('runner.js');
+  await preview.locator('.code-file .hljs-keyword').filter({ hasText: /^const$/ }).waitFor();
+  await preview.getByRole('button', { name: '在画布中编辑', exact: true }).click();
+  const editor = preview.getByRole('textbox', { name: '画布内容', exact: true });
+  await editor.waitFor();
+  assert.equal(await editor.inputValue(), script);
+  const edited = script.replace('7', '19');
+  await editor.fill(edited);
+  await editor.press('Control+s');
+  await preview.getByText('已保存', { exact: true }).waitFor();
+  assert.equal(await readFile(join(workspace, 'runner.js'), 'utf8'), edited.replaceAll('\n', '\r\n'));
+  const canvasTabs = preview.getByRole('group', { name: '已打开的画布', exact: true });
+  await preview.getByRole('button', { name: '新建画布', exact: true }).click();
+  await preview.getByRole('textbox', { name: '文件名', exact: true }).fill('验收文稿.md');
+  await editor.fill('# 工作区画布\n\n并排编辑时保留会话。\n');
+  await canvasTabs.getByRole('button', { name: 'runner.js', exact: true }).click();
+  assert.equal(await editor.inputValue(), edited);
+  await canvasTabs.getByRole('button', { name: '验收文稿.md', exact: true }).click();
+  assert.match(await editor.inputValue(), /并排编辑时保留会话/);
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas.png') });
+  await preview.getByRole('button', { name: '查看效果', exact: true }).click();
+  await preview.getByRole('heading', { name: '工作区画布', exact: true }).waitFor();
+  await preview.getByRole('button', { name: '保存', exact: true }).click();
+  await preview.getByText('已保存', { exact: true }).waitFor();
+  await sidebar.getByRole('button', { name: '验收文稿.md', exact: true }).waitFor();
+  assert.match(await readFile(join(workspace, '验收文稿.md'), 'utf8'), /^# 工作区画布/);
+  await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
+  await editor.fill(edited + '// canvas\n');
+  const external = '// externally changed\r\n';
+  await writeFile(join(workspace, 'runner.js'), external);
+  await editor.press('Control+s');
+  await preview.getByRole('alert').filter({ hasText: '文件已被外部修改' }).waitFor();
+  assert.equal(await readFile(join(workspace, 'runner.js'), 'utf8'), external);
+  await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
+  await preview.getByRole('button', { name: '继续编辑', exact: true }).click();
+  await preview.getByRole('button', { name: '另存副本', exact: true }).click();
+  await preview.getByRole('textbox', { name: '文件名', exact: true }).fill('runner-copy.js');
+  await preview.getByRole('button', { name: '保存', exact: true }).click();
+  await preview.getByText('已保存', { exact: true }).waitFor();
+  assert.match(await readFile(join(workspace, 'runner-copy.js'), 'utf8'), /\/\/ canvas\r\n$/);
+  await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
+  await preview.waitFor({ state: 'detached' });
+  console.log('Verified native workspace previews for PDF, DOCX, XLSX and highlighted code, plus editable Canvas tabs, save, and external file conflicts.');
+}

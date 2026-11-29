@@ -5,6 +5,7 @@ const { createInterface } = require('node:readline');
 const path = require('node:path');
 const { acpChildHistory, prepareAcpHttp } = require('./acp-http.cjs');
 const { kiloGoal } = require('./kilo-goals.cjs');
+const { saveWorkspaceText } = require('./workspace-save.cjs');
 
 const root = path.resolve(__dirname, '..');
 const binary = process.platform === 'win32' ? 'span-workbench-core.exe' : 'span-workbench-core';
@@ -12,7 +13,7 @@ const demo = process.argv.includes('--demo');
 const allowed = new Set([
   'agent.start', 'agent.send', 'agent.close', 'agent.kiloGoal', 'agent.acpChildHistory',
   'terminal.start', 'terminal.write', 'terminal.resize', 'terminal.ack', 'terminal.close',
-  'files.list', 'files.preview',
+  'files.list', 'files.preview', 'files.save',
 ]);
 const terminalEvents = new Set(['terminal', 'terminal-error', 'terminal-closed']);
 const maxClipboardLength = 64 * 1024 * 1024;
@@ -71,7 +72,18 @@ let closing = false;
 let sequence = 0;
 let terminalGeneration = null;
 let clipboardRevision = 0;
+let dirtyCanvas = 0;
+let confirmedClose = false;
 const pending = new Map();
+
+function confirmCanvasClose() {
+  if (!dirtyCanvas || confirmedClose || !window || window.isDestroyed()) return true;
+  confirmedClose = dialog.showMessageBoxSync(window, {
+    type: 'warning', message: '画布中还有未保存的修改。',
+    buttons: ['继续编辑', '放弃修改并退出'], defaultId: 0, cancelId: 0, noLink: true,
+  }) === 1;
+  return confirmedClose;
+}
 
 function request(method, params) {
   if (!core || core.exitCode !== null || core.stdin.destroyed) {
@@ -146,6 +158,7 @@ function closeTerminal() {
 
 ipcMain.handle('span:request', async (event, method, params) => {
   if (!trusted(event) || !allowed.has(method)) throw new Error('无效的工作台请求。');
+  if (method === 'files.save') return saveWorkspaceText(params ?? {});
   if (method === 'agent.start') {
     const start = { generation: params?.generation };
     agentStart = start;
@@ -188,6 +201,10 @@ ipcMain.handle('span:request', async (event, method, params) => {
   }
   if (method === 'terminal.close' && params?.generation === terminalGeneration) terminalGeneration = null;
   return request(method, params);
+});
+
+ipcMain.on('span:canvas-drafts', (event, count) => {
+  if (trusted(event) && Number.isSafeInteger(count) && count >= 0) dirtyCanvas = count;
 });
 
 ipcMain.handle('span:workspace', (event, choose) => {
@@ -324,6 +341,9 @@ app.whenReady().then(() => {
     },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.on('close', event => {
+    if (!confirmCanvasClose()) event.preventDefault();
+  });
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('did-start-navigation', event => {
     if (event.isMainFrame && !event.isSameDocument) closeTerminal();
@@ -349,6 +369,10 @@ app.on('will-quit', event => {
   Promise.allSettled([...stagedScreenshots].map(discardScreenshot)).then(() => app.quit());
 });
 app.on('before-quit', event => {
+  if (!confirmCanvasClose()) {
+    event.preventDefault();
+    return;
+  }
   if (closing || !core || core.exitCode !== null || core.stdin.destroyed) return;
   event.preventDefault();
   closing = true;

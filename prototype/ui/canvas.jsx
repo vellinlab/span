@@ -1,0 +1,138 @@
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { Eye, Pencil, Plus, Save } from 'lucide-react';
+import { FileMarkdown } from './markdown.jsx';
+import { TextFile } from './text-file.jsx';
+
+const tabLimit = 8;
+const normalizeLines = text => text.replace(/\r\n?/g, '\n');
+const markdownPath = /\.(?:md|markdown)$/i;
+const binaryPath = /\.(?:pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|webp|svg|zip|gz|exe)$/i;
+
+export function canvasDirty(tab) {
+  return tab.draft !== normalizeLines(tab.original ?? '');
+}
+
+export function useCanvas(refreshDirectory) {
+  const [tabs, setTabs] = useState([]);
+  const currentTabs = useRef(tabs);
+  currentTabs.current = tabs;
+  const pending = useRef(new Set());
+  const [closePrompt, setClosePrompt] = useState(null);
+  const dirty = tabs.filter(canvasDirty).length;
+  useEffect(() => { window.span.canvasDrafts?.(dirty); }, [dirty]);
+
+  const lookup = useCallback((root, path) =>
+    currentTabs.current.find(tab => tab.root === root && tab.path === path), []);
+  const update = useCallback((id, patch) => {
+    setTabs(tabs => tabs.map(tab => tab.id === id ? { ...tab, ...patch } : tab));
+  }, []);
+  const add = useCallback((workspace, file) => {
+    const open = file && lookup(file.root, file.path);
+    if (open) return open;
+    if (currentTabs.current.length >= tabLimit) return null;
+    const original = file?.data ?? null;
+    const tab = {
+      id: crypto.randomUUID(), workspace, root: file?.root ?? workspace,
+      path: file?.path ?? '', name: file?.path ?? '未命名.md',
+      original, draft: normalizeLines(original ?? ''), mode: 'edit',
+    };
+    setTabs(tabs => [...tabs, tab]);
+    return tab;
+  }, [lookup]);
+  const remove = useCallback(id => {
+    setClosePrompt(null);
+    setTabs(tabs => tabs.filter(tab => tab.id !== id));
+  }, []);
+
+  async function save(tab, destination = tab.path || tab.name) {
+    if (!tab || pending.current.has(tab.id)) return;
+    const path = destination.trim().replaceAll('\\', '/');
+    const same = path === tab.path;
+    if (!path || binaryPath.test(path)) {
+      update(tab.id, { error: '请选择 Markdown、代码或其他纯文本文件名。' });
+      return;
+    }
+    const original = same ? tab.original : null;
+    const crlf = tab.original?.includes('\r\n') && !/(?<!\r)\n/.test(tab.original);
+    const data = crlf ? tab.draft.replaceAll('\n', '\r\n') : tab.draft;
+    pending.current.add(tab.id);
+    update(tab.id, { saving: true, saved: false, error: null });
+    try {
+      await window.span.request('files.save', { cwd: tab.root, path, original, text: data });
+      update(tab.id, { path, name: path, original: data, saved: true, copy: false });
+      if (!same) refreshDirectory();
+    } catch (error) {
+      update(tab.id, { error: error.message });
+    } finally {
+      pending.current.delete(tab.id);
+      update(tab.id, { saving: false });
+    }
+  }
+
+  return { tabs, add, lookup, update, remove, save, closePrompt, setClosePrompt };
+}
+
+export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, create, previewName }) {
+  return <div className="canvas-tabs">
+    <div className="canvas-tab-list" role="group" aria-label="已打开的画布">
+      {tabs.map(tab => {
+        const name = tab.name.split('/').at(-1);
+        return <button type="button" key={tab.id} title={tab.path || tab.name}
+          aria-label={name} aria-pressed={tab.id === active} onClick={() => select(tab)}>
+          <span>{name}</span>{canvasDirty(tab) && <i title="未保存" />}
+        </button>;
+      })}
+      {!active && previewName && <span className="canvas-preview-tab">{previewName}</span>}
+    </div>
+    <button type="button" className="icon-button" aria-label="新建画布" title="新建画布" onClick={create}>
+      <Plus size={15} aria-hidden="true" />
+    </button>
+  </div>;
+});
+
+export function CanvasEditor({ tab, update, save, closing, cancelClose, discard }) {
+  const editor = useRef(null);
+  const filename = useRef(null);
+  const edit = tab.mode === 'edit';
+  const dirty = canvasDirty(tab);
+  const chooseName = !tab.path || tab.copy;
+  const name = tab.copy ? tab.copyName : tab.name;
+  const saveDraft = () => save(tab, chooseName ? name : tab.path);
+
+  return <section className="canvas-editor" aria-label="编辑画布" onKeyDown={event => {
+    if (event.nativeEvent.isComposing || event.altKey || event.shiftKey ||
+        !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
+    event.preventDefault();
+    saveDraft();
+  }}>
+    <div className="canvas-toolbar">
+      <button type="button" className="icon-button" aria-label={edit ? '查看效果' : '继续编辑'}
+        title={edit ? '查看效果' : '继续编辑'} onClick={() => {
+          update(tab.id, { mode: edit ? 'preview' : 'edit' });
+          if (!edit) requestAnimationFrame(() => editor.current?.focus());
+        }}>{edit ? <Eye size={15} /> : <Pencil size={15} />}</button>
+      {chooseName ? <input ref={filename} aria-label="文件名" value={name} placeholder="文件名或工作区相对路径"
+        onChange={event => update(tab.id, { [tab.copy ? 'copyName' : 'name']: event.target.value, error: null })}
+        onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) saveDraft(); }} />
+        : <span role="status">{tab.saving ? '正在保存…' : dirty ? '未保存' : tab.saved ? '已保存' : ''}</span>}
+      {tab.path && <button type="button" className="canvas-copy" disabled={tab.saving}
+        onClick={() => {
+          update(tab.id, { copy: !tab.copy, copyName: tab.path.replace(/(\.[^/.]+)?$/, ' 副本$1') });
+          if (!tab.copy) requestAnimationFrame(() => filename.current?.select());
+        }}>{tab.copy ? '取消另存' : '另存副本'}</button>}
+      <button type="button" className="canvas-save" title="保存 (Ctrl+S)" onClick={saveDraft}
+        disabled={tab.saving || (!chooseName && !dirty)}><Save size={14} aria-hidden="true" />保存</button>
+    </div>
+    {tab.error && <p className="canvas-error" role="alert">{tab.error}</p>}
+    {closing && <div className="canvas-confirm" role="alert">
+      <span>放弃此画布的未保存修改？</span>
+      <button type="button" onClick={cancelClose}>继续编辑</button>
+      <button type="button" onClick={discard}>放弃修改</button>
+    </div>}
+    {edit ? <textarea ref={editor} aria-label="画布内容" spellCheck={false} value={tab.draft}
+      onChange={event => update(tab.id, { draft: event.target.value, saved: false })} />
+      : <div className="canvas-rendered" tabIndex={0}>
+        {markdownPath.test(name) ? <FileMarkdown text={tab.draft} /> : <TextFile path={name} text={tab.draft} />}
+      </div>}
+  </section>;
+}
