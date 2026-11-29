@@ -2,10 +2,11 @@ import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, u
 import { createRoot } from 'react-dom/client';
 import {
   ArrowUp, ChevronDown, FileText, Folder, FolderOpen,
-  Image, Network, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Search, Square, SquarePen, SquareTerminal, X,
+  Image, Network, PanelLeftClose, PanelLeftOpen, PanelRight, PanelsTopLeft, Paperclip, Pencil, Pin, Search, Square, SquarePen, SquareTerminal, X,
 } from 'lucide-react';
 import { agentBackends, sessionKey, sessionTitle } from './agent.js';
 import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, ComposerRuntime, GoalStrip } from './agent-controls.jsx';
+import { canvasDirty, CanvasEditor, CanvasTabs, useCanvas } from './canvas.jsx';
 import { memberName } from './agent-members.jsx';
 import { FileReferenceName, ImageReference } from './file-reference-name.jsx';
 import { imageFileName, maxFileReferences } from './file-references.js';
@@ -17,6 +18,7 @@ import { SessionActions } from './session-actions.jsx';
 import { SessionCatalog } from './session-catalog.jsx';
 import { useCatalogSearch } from './use-catalog-search.js';
 import { Sidebar } from './sidebar.jsx';
+import { TextFile } from './text-file.jsx';
 import { DeferredTranscript, LatestMessageButton, prepareTranscript, transcriptIsAtEnd } from './transcript-navigation.jsx';
 import { turnReasoning, turnReasoningRows } from './timeline.js';
 import { useAgent } from './use-agent.js';
@@ -26,6 +28,9 @@ import { directoryName, windowsPath } from './workspace-path.js';
 import './workbench.css';
 
 const TerminalPanel = lazy(() => import('./terminal.jsx').then(module => ({ default: module.TerminalPanel })));
+const PdfPreview = lazy(() => import('./pdf-preview.jsx'));
+const OfficePreview = lazy(() => import('./office-preview.jsx'));
+const documentKinds = new Set(['pdf', 'docx', 'xlsx']);
 const connectionLabels = { ready: '已连接', connecting: '正在连接', offline: '连接断开' };
 const routeLabels = { shared: '共享后台', stdio: '独立进程', fixture: '演示数据', remote: '远程服务' };
 const extensionCommands = { '/mcp': 'mcp', '/skills': 'skill', '/plugins': 'plugin', '/apps': 'connector', '/tools': 'tool' };
@@ -109,6 +114,13 @@ function App() {
   const [directory, setDirectory] = useState('');
   const [entries, setEntries] = useState([]);
   const [preview, setPreview] = useState(null);
+  const [directoryRevision, setDirectoryRevision] = useState(0);
+  const refreshDirectory = useCallback(() => setDirectoryRevision(value => value + 1), []);
+  const canvas = useCanvas(refreshDirectory);
+  const activeCanvas = canvas.tabs.find(tab => tab.id === preview?.canvasId);
+  const previewTabId = activeCanvas?.id ?? preview?.pinnedId;
+  const tabPosition = canvas.position;
+  const workspaceCanvases = useMemo(() => canvas.tabs.filter(tab => tab.workspace === config?.cwd), [canvas.tabs, config?.cwd]);
   const workspaceArea = useRef(null);
   const [previewOverlay, setPreviewOverlay] = useState(false);
   useLayoutEffect(() => {
@@ -266,7 +278,7 @@ function App() {
       if (active) report(error);
     });
     return () => { active = false; };
-  }, [tab, config, directory, report]);
+  }, [tab, config, directory, directoryRevision, report]);
 
   useLayoutEffect(() => {
     if (!directoryFocus.current) return;
@@ -325,6 +337,14 @@ function App() {
     if (body && !preview?.parked && preview?.position) restorePreviewPosition(body.parentElement, preview.position);
   }, [preview?.parked, preview?.position]);
 
+  const documentScope = preview?.scope;
+  const updateDocumentView = useCallback(patch => setPreview(current =>
+    current?.scope === documentScope ? { ...current, view: { ...current.view, ...patch } } : current), [documentScope]);
+  useLayoutEffect(() => {
+    const saved = tabPosition(preview?.pinnedId);
+    if (saved) saved.view = preview.view;
+  }, [preview?.pinnedId, preview?.view, tabPosition]);
+
   useLayoutEffect(() => {
     const focus = previewFocus.current;
     previewFocus.current = null;
@@ -347,35 +367,59 @@ function App() {
       if (previewRegion.current?.contains(document.activeElement)) {
         interactionRegion.current?.focus({ preventScroll: true });
       }
+    } else if (focus === 'canvas') {
+      const editor = previewRegion.current?.querySelector('.canvas-editor textarea, .canvas-rendered');
+      editor?.focus({ preventScroll: true });
     } else if (focus === 'content' || (readingOverlay && !previewRegion.current?.contains(document.activeElement) &&
       !document.activeElement?.matches('.sidebar-grip'))) {
       if (focus === 'content' && preview.kind !== 'markdown' && preview.position && previewReader.current) {
         restorePreviewPosition(previewReader.current, preview.position);
       }
-      const target = preview.attachment ? '.preview-close' : '.preview-content';
+      const target = preview.attachment ? '.preview-close' : preview.canvasId && readingOverlay
+        ? '.canvas-editor textarea, .canvas-rendered' : '.preview-content';
       previewRegion.current?.querySelector(target)?.focus({ preventScroll: true });
     }
   }, [hasSession, parkPreview, preview, previewBlocked, readingOverlay]);
 
-  const loadPreview = useCallback(async (read, path, { attachment = false, root, focus = false } = {}) => {
+  const loadPreview = useCallback(async (read, path, { attachment = false, root, focus = false, pinned } = {}) => {
     const scope = ++previewScope.current;
     const trigger = document.activeElement === document.body ? null : document.activeElement;
     try {
       const result = await read();
       if (result && scope === previewScope.current) {
         const { kind, data, mime } = result;
-        const content = kind === 'image' ? { blob: new Blob([Uint8Array.fromBase64(data)], { type: mime }) } : { data };
+        const content = kind === 'image' ? { blob: new Blob([Uint8Array.fromBase64(data)], { type: mime }) }
+          : { data: documentKinds.has(kind) ? Uint8Array.fromBase64(data) : data };
         previewTrigger.current = trigger;
-        if (attachment || (focus && document.activeElement === trigger)) previewFocus.current = 'content';
-        setPreview({ kind, ...content, path, scope, attachment, root });
+        if (attachment || (focus && (document.activeElement === trigger || document.activeElement === document.body))) {
+          previewFocus.current = 'content';
+        }
+        const saved = tabPosition(pinned);
+        setPreview({ kind, ...content, path, scope, attachment, root, pinnedId: pinned, view: saved?.view, position: saved?.reading });
       }
     } catch (error) {
       if (scope === previewScope.current) report(error);
     }
-  }, [report]);
+  }, [report, tabPosition]);
 
-  const readPreview = useCallback((cwd, path, focus = false) =>
-    loadPreview(() => window.span.request('files.preview', { cwd, path }), path, { root: cwd, focus }), [loadPreview]);
+  const showCanvas = useCallback(tab => {
+    const trigger = document.activeElement;
+    if (trigger !== document.body && !previewRegion.current?.contains(trigger)) previewTrigger.current = trigger;
+    previewFocus.current = 'canvas';
+    setPreview({ kind: 'canvas', canvasId: tab.id, scope: ++previewScope.current });
+  }, []);
+
+  const lookupCanvas = canvas.lookup;
+  const readPreview = useCallback((cwd, path, focus = false) => {
+    const tab = lookupCanvas(cwd, path);
+    if (tab && !tab.readOnly) showCanvas(tab);
+    else loadPreview(() => window.span.request('files.preview', { cwd, path }), path, { root: cwd, focus, pinned: tab?.id });
+  }, [lookupCanvas, showCanvas, loadPreview]);
+  const selectCanvasTab = useCallback(tab => {
+    if (tab.id === previewTabId && !preview?.parked) return;
+    if (tab.readOnly) readPreview(tab.root, tab.path, true);
+    else showCanvas(tab);
+  }, [previewTabId, preview?.parked, readPreview, showCanvas]);
 
   const previewCwd = session?.cwd || config?.cwd;
   const localArtifactCwd = config?.ssh ? undefined : previewCwd;
@@ -383,7 +427,7 @@ function App() {
     if (!localArtifactCwd || !file.path) return false;
     const path = workspaceRelativePath(localArtifactCwd, file.path);
     if (!path || path.split('/').includes('..')) return false;
-    if (imageFileName(path)) return true;
+    if (imageFileName(path) || /\.(?:pdf|docx|xlsx)$/i.test(path)) return true;
     if (file.kind === 'image') return false;
     const mime = file.mime?.split(';', 1)[0].trim().toLowerCase();
     if (mime && mime !== 'application/octet-stream') {
@@ -613,12 +657,52 @@ function App() {
     setPreview(null);
   }
 
-  function closePreview() {
-    dismissPreview('trigger');
+  function closePreview(discard = false) {
+    if (activeCanvas?.saving) return;
+    if (activeCanvas && canvasDirty(activeCanvas) && !discard) {
+      canvas.setClosePrompt(activeCanvas.id);
+      return;
+    }
+    if (previewTabId) canvas.remove(previewTabId);
+    const next = workspaceCanvases.findLast(tab => tab.id !== previewTabId);
+    if (next) {
+      if (next.readOnly) setPreview(null);
+      selectCanvasTab(next);
+    } else dismissPreview('trigger');
+  }
+
+  function pinPreview() {
+    const tab = canvas.add(config.cwd, preview, true);
+    if (!tab) {
+      report(new Error('已打开 8 个右侧标签，请先关闭一个。'));
+      return;
+    }
+    const reader = previewReader.current;
+    const saved = tabPosition(tab.id);
+    if (reader && saved) saved.reading = previewPosition(reader);
+    setPreview({ ...preview, pinnedId: tab.id });
+  }
+
+  function editCanvas(file) {
+    if (!config || config.ssh) return;
+    const tab = canvas.add(config.cwd, file);
+    if (tab) showCanvas(tab);
+    else report(new Error('已打开 8 个右侧标签，请先关闭一个。'));
+  }
+
+  function openCanvas() {
+    if (activeCanvas) {
+      if (preview.parked) togglePreview();
+      else previewRegion.current?.querySelector('.canvas-editor textarea, .canvas-rendered')?.focus();
+      return;
+    }
+    const current = workspaceCanvases.at(-1);
+    if (current) selectCanvasTab(current);
+    else editCanvas();
   }
 
   function togglePreview() {
-    previewFocus.current = preview.parked ? 'content' : 'conversation';
+    previewFocus.current = preview.parked ? preview.canvasId ? 'canvas' : 'content' : 'conversation';
     if (preview.parked) setPreview({ ...preview, parked: false });
     else parkPreview(preview);
   }
@@ -1014,9 +1098,11 @@ function App() {
     ? `${cwd.replace(/[/\\]$/, '')}\\${directory.replaceAll('/', '\\')}`
     : `${cwd.replace(/\/$/, '')}/${directory}` : cwd;
   const parentDirectory = directory.slice(0, Math.max(0, directorySeparator));
-  const previewSeparator = preview?.path.lastIndexOf('/') ?? -1;
-  const previewName = preview?.path.slice(previewSeparator + 1);
-  const previewDirectory = previewSeparator >= 0 ? preview.path.slice(0, previewSeparator) : null;
+  const previewPath = activeCanvas?.name || preview?.path;
+  const previewSeparator = previewPath?.lastIndexOf('/') ?? -1;
+  const previewName = previewPath?.slice(previewSeparator + 1);
+  const previewDirectory = previewSeparator >= 0 ? previewPath.slice(0, previewSeparator) : null;
+  const editablePreview = preview?.root && (preview.kind === 'markdown' || preview.kind === 'text');
   const host = config?.ssh || '本机';
   const backendName = agentBackends.find(item => item.id === config?.backend)?.label ?? 'Codex';
   const workspace = directoryName(session?.cwd) || (config?.ssh ? host : directoryName(cwd)) || '工作区';
@@ -1065,6 +1151,10 @@ function App() {
           title={previewBlocked ? '处理请求后可继续预览' : previewToggleLabel}
           disabled={previewBlocked} onClick={togglePreview}>
           <PanelRight size={16} aria-hidden="true" /><span>{previewToggleLabel}</span>
+        </button>}
+        {config && !config.ssh && <button type="button" className="icon-button canvas-toggle" aria-label="打开画布"
+          aria-controls="file-preview" aria-pressed={Boolean(previewTabId && !preview.parked)} title="打开画布" onClick={openCanvas}>
+          <PanelsTopLeft size={16} aria-hidden="true" /><span>画布</span>
         </button>}
         <button ref={terminalToggle} className="icon-button terminal-toggle" aria-label="切换终端" aria-keyshortcuts="Control+Shift+J"
           title={`${terminalVisible ? '收起终端' : terminal === 'closed' ? '打开终端' : '展开终端'} (Ctrl+Shift+J)`}
@@ -1122,7 +1212,8 @@ function App() {
             {config?.ssh ? '仅支持预览本地文件' : directoryTitle}
           </div>
           {!config?.ssh && <WorkspaceFiles key={directoryPath} entries={entries} cwd={cwd} directory={directory} parent={parentDirectory}
-            preview={preview} openDirectory={openDirectory} openFile={readPreview} />}
+            preview={activeCanvas ? { ...preview, root: activeCanvas.root, path: activeCanvas.path } : preview}
+            openDirectory={openDirectory} openFile={readPreview} />}
         </>}
         <nav className="sidebar-tools" aria-label="工作台面板">
           <button aria-pressed={tab === 'sessions'} onClick={() => selectSidebarTab('sessions')}><SquarePen size={16} />会话</button>
@@ -1254,21 +1345,44 @@ function App() {
               closePreview();
             }
           }}>
+          {workspaceCanvases.length > 0 && <CanvasTabs tabs={workspaceCanvases} active={previewTabId}
+            previewName={previewName} select={selectCanvasTab} create={() => editCanvas()} />}
           <header>
             {preview.kind === 'image' ? <Image size={16} aria-hidden="true" /> : <FileText size={16} aria-hidden="true" />}
             <div className="preview-location">
-              <strong><FileReferenceName name={previewName} path={preview.path} /></strong>
+              <strong><FileReferenceName name={previewName || '未命名画布'} path={previewPath ?? ''} /></strong>
               {previewDirectory && <span className="preview-directory" title={previewDirectory}>{previewDirectory}</span>}
             </div>
-            <button className="icon-button right preview-close" aria-label="关闭预览" title="关闭预览" onClick={closePreview}><X size={16} /></button>
+            <div className="preview-actions">
+              {preview.root && !preview.pinnedId && <button type="button" className="icon-button preview-pin" aria-label="固定预览"
+                title="固定预览" onClick={pinPreview}><Pin size={15} aria-hidden="true" /></button>}
+              {editablePreview && <button type="button" className="icon-button preview-edit" aria-label="在画布中编辑"
+                title="在画布中编辑" onClick={() => editCanvas(preview)}><Pencil size={15} /></button>}
+              <button type="button" className="icon-button preview-close" aria-label={activeCanvas ? '关闭画布' : '关闭预览'}
+                title={activeCanvas ? '关闭画布' : '关闭预览'} onClick={() => closePreview()}><X size={16} /></button>
+            </div>
           </header>
-          <div className="preview-content" key={preview.scope} ref={previewReader} data-kind={preview.kind} tabIndex={0}>
-            {preview.kind === 'image' ? preview.imageError ? <p role="status">无法显示这张图片。</p>
+          <div className="preview-content" key={preview.scope} ref={previewReader} data-kind={preview.kind} tabIndex={0}
+            onScroll={preview.pinnedId ? event => {
+              const saved = tabPosition(preview.pinnedId);
+              if (saved) saved.reading = { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft };
+            } : undefined}>
+            {activeCanvas ? <CanvasEditor tab={activeCanvas} position={canvas.position(activeCanvas.id)}
+              update={canvas.update} save={canvas.save}
+              closing={canvas.closePrompt === activeCanvas.id} cancelClose={() => canvas.setClosePrompt(null)}
+              discard={() => closePreview(true)} />
+              : preview.kind === 'image' ? preview.imageError ? <p role="status">无法显示这张图片。</p>
               : !preview.parked && <PreviewImage name={preview.path} blob={preview.blob} onError={() => {
                 setPreview(current => current?.scope === preview.scope ? { ...current, blob: undefined, imageError: true } : current);
               }} />
               : preview.kind === 'markdown' ? <FileMarkdown text={preview.data} parked={Boolean(preview.parked)}
-                preserveSelection={preview.preserveSelection} onBodyReady={restoreMarkdownPosition} /> : <pre>{preview.data}</pre>}
+                preserveSelection={preview.preserveSelection} onBodyReady={restoreMarkdownPosition} />
+              : documentKinds.has(preview.kind) ? !preview.parked && <Suspense fallback={<p role="status">正在打开文档…</p>}>
+                {preview.kind === 'pdf' ? <PdfPreview data={preview.data} pageNumber={preview.view?.page ?? 1}
+                  setPageNumber={page => updateDocumentView({ page })} />
+                  : <OfficePreview kind={preview.kind} data={preview.data} view={preview.view ?? {}}
+                    update={updateDocumentView} onReady={restoreMarkdownPosition} />}
+              </Suspense> : <TextFile path={preview.path} text={preview.data} />}
           </div>
         </aside>}
       </div>

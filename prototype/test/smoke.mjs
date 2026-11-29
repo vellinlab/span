@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { pasteNativeImage, samplePng } from './clipboard-image.mjs';
 import { burstMarker, terminalBurst } from './terminal-fixture.mjs';
+import { verifyWorkspaceCanvas } from './workspace-canvas.mjs';
 
 const [binary, screenshot, renderer] = process.argv.slice(2);
 const exerciseWebgl = renderer === 'webgl';
@@ -2459,6 +2460,12 @@ try {
   await lastFile.press('Home');
   assert.ok(await upDirectory.evaluate(button => button === document.activeElement));
   console.log('Verified viewport file mounting, keyboard navigation past unmounted rows, and preview focus in a 2,000-file directory.');
+
+  try {
+    await verifyWorkspaceCanvas(page, sidebar, preview, reviewWorkspace, screenshot);
+  } finally {
+    await page.evaluate(() => window.span.canvasDrafts(0));
+  }
 
   if (!process.env.SPAN_TEST_SSH_ALIAS) {
     const artifactName = '工作台键盘导航与窄窗验收最终版.png';
