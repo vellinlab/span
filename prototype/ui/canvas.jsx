@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Eye, Pencil, Plus, Save } from 'lucide-react';
 import { FileMarkdown } from './markdown.jsx';
 import { TextFile } from './text-file.jsx';
@@ -17,6 +17,7 @@ export function useCanvas(refreshDirectory) {
   const currentTabs = useRef(tabs);
   currentTabs.current = tabs;
   const pending = useRef(new Set());
+  const positions = useRef(new Map());
   const [closePrompt, setClosePrompt] = useState(null);
   const dirty = tabs.filter(canvasDirty).length;
   useEffect(() => { window.span.canvasDrafts?.(dirty); }, [dirty]);
@@ -36,17 +37,19 @@ export function useCanvas(refreshDirectory) {
       path: file?.path ?? '', name: file?.path ?? '未命名.md',
       original, draft: normalizeLines(original ?? ''), mode: 'edit',
     };
+    positions.current.set(tab.id, {});
     setTabs(tabs => [...tabs, tab]);
     return tab;
   }, [lookup]);
   const remove = useCallback(id => {
+    positions.current.delete(id);
     setClosePrompt(null);
     setTabs(tabs => tabs.filter(tab => tab.id !== id));
   }, []);
 
   async function save(tab, destination = tab.path || tab.name) {
     if (!tab || pending.current.has(tab.id)) return;
-    const path = destination.trim().replaceAll('\\', '/');
+    const path = destination === tab.path ? destination : destination.trim().replaceAll('\\', '/');
     const same = path === tab.path;
     if (!path || binaryPath.test(path)) {
       update(tab.id, { error: '请选择 Markdown、代码或其他纯文本文件名。' });
@@ -69,7 +72,8 @@ export function useCanvas(refreshDirectory) {
     }
   }
 
-  return { tabs, add, lookup, update, remove, save, closePrompt, setClosePrompt };
+  return { tabs, add, lookup, update, remove, save, closePrompt, setClosePrompt,
+    position: id => positions.current.get(id) };
 }
 
 export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, create, previewName }) {
@@ -90,7 +94,7 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, creat
   </div>;
 });
 
-export function CanvasEditor({ tab, update, save, closing, cancelClose, discard }) {
+export function CanvasEditor({ tab, position, update, save, closing, cancelClose, discard }) {
   const editor = useRef(null);
   const filename = useRef(null);
   const edit = tab.mode === 'edit';
@@ -98,6 +102,18 @@ export function CanvasEditor({ tab, update, save, closing, cancelClose, discard 
   const chooseName = !tab.path || tab.copy;
   const name = tab.copy ? tab.copyName : tab.name;
   const saveDraft = () => save(tab, chooseName ? name : tab.path);
+  useLayoutEffect(() => {
+    const textarea = editor.current;
+    const { start, end, direction, top, left } = position;
+    if (!textarea || start === undefined) return;
+    textarea.setSelectionRange(start, end, direction);
+    textarea.scrollTo({ top, left });
+  }, [edit, position]);
+  function rememberSelection(event) {
+    const input = event.currentTarget;
+    Object.assign(position, { start: input.selectionStart, end: input.selectionEnd,
+      direction: input.selectionDirection, top: input.scrollTop, left: input.scrollLeft });
+  }
 
   return <section className="canvas-editor" aria-label="编辑画布" onKeyDown={event => {
     if (event.nativeEvent.isComposing || event.altKey || event.shiftKey ||
@@ -130,7 +146,11 @@ export function CanvasEditor({ tab, update, save, closing, cancelClose, discard 
       <button type="button" onClick={discard}>放弃修改</button>
     </div>}
     {edit ? <textarea ref={editor} aria-label="画布内容" spellCheck={false} value={tab.draft}
-      onChange={event => update(tab.id, { draft: event.target.value, saved: false })} />
+      onSelect={rememberSelection} onScroll={rememberSelection}
+      onChange={event => {
+        rememberSelection(event);
+        update(tab.id, { draft: event.target.value, saved: false });
+      }} />
       : <div className="canvas-rendered" tabIndex={0}>
         {markdownPath.test(name) ? <FileMarkdown text={tab.draft} /> : <TextFile path={name} text={tab.draft} />}
       </div>}

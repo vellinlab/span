@@ -663,6 +663,11 @@ function App() {
   }
 
   function openCanvas() {
+    if (activeCanvas) {
+      if (preview.parked) togglePreview();
+      else previewRegion.current?.querySelector('.canvas-editor textarea, .canvas-rendered')?.focus();
+      return;
+    }
     const current = workspaceCanvases.at(-1);
     if (current) showCanvas(current);
     else editCanvas();
@@ -1328,7 +1333,8 @@ function App() {
             </div>
           </header>
           <div className="preview-content" key={preview.scope} ref={previewReader} data-kind={preview.kind} tabIndex={0}>
-            {activeCanvas ? <CanvasEditor tab={activeCanvas} update={canvas.update} save={canvas.save}
+            {activeCanvas ? <CanvasEditor tab={activeCanvas} position={canvas.position(activeCanvas.id)}
+              update={canvas.update} save={canvas.save}
               closing={canvas.closePrompt === activeCanvas.id} cancelClose={() => canvas.setClosePrompt(null)}
               discard={() => closePreview(true)} />
               : preview.kind === 'image' ? preview.imageError ? <p role="status">无法显示这张图片。</p>

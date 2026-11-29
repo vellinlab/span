@@ -79,12 +79,12 @@ export async function verifyWorkspaceCanvas(page, sidebar, preview, workspace, s
   await firstPage.waitFor();
   const pixel = el => el.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(2, 2, 1, 1).data));
   const first = await pixel(firstPage);
-  assert.ok(first[0] > first[1] + 80);
+  assert.ok(first[0] > first[1] + 80, `Expected the first PDF page's red fill, got ${first}`);
   await preview.getByRole('button', { name: 'PDF 下一页', exact: true }).click();
   const secondPage = preview.locator('canvas[aria-label="PDF 第 2 页"]');
   await secondPage.waitFor();
   const second = await pixel(secondPage);
-  assert.ok(second[1] > second[0] + 80);
+  assert.ok(second[1] > second[0] + 80, `Expected the second PDF page's green fill, got ${second}`);
   await open('说明.docx');
   await preview.locator('.word-preview strong').filter({ hasText: /^画布文档验收$/ }).waitFor();
   await preview.getByRole('cell', { name: 'Word 表格', exact: true }).waitFor();
@@ -97,7 +97,9 @@ export async function verifyWorkspaceCanvas(page, sidebar, preview, workspace, s
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-excel-preview.png') });
 
   await open('runner.js');
-  await preview.locator('.code-file .hljs-keyword').filter({ hasText: /^const$/ }).waitFor();
+  const keyword = preview.locator('.code-file .hljs-keyword').filter({ hasText: /^const$/ });
+  await keyword.waitFor();
+  assert.ok(await keyword.evaluate(node => getComputedStyle(node).color !== getComputedStyle(node.parentElement).color));
   await preview.getByRole('button', { name: '在画布中编辑', exact: true }).click();
   const editor = preview.getByRole('textbox', { name: '画布内容', exact: true });
   await editor.waitFor();

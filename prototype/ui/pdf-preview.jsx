@@ -6,7 +6,7 @@ import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline';
 export default function PdfPreview({ data, pageNumber, setPageNumber }) {
   const [document, setDocument] = useState(null);
   const [error, setError] = useState('');
-  const [rendered, setRendered] = useState(false);
+  const [paintedPage, setPaintedPage] = useState(0);
   const [width, setWidth] = useState(0);
   const frame = useRef(null);
   const canvas = useRef(null);
@@ -50,7 +50,7 @@ export default function PdfPreview({ data, pageNumber, setPageNumber }) {
     let active = true;
     let renderTask;
     let page;
-    setRendered(false);
+    setPaintedPage(0);
     setError('');
     document.getPage(pageNumber).then(result => {
       page = result;
@@ -67,7 +67,7 @@ export default function PdfPreview({ data, pageNumber, setPageNumber }) {
         annotationMode: AnnotationMode.DISABLE });
       return renderTask.promise;
     }).then(() => {
-      if (active) setRendered(true);
+      if (active) setPaintedPage(pageNumber);
     }).catch(() => {
       if (active) setError('无法显示此页。');
     }).finally(() => page?.cleanup());
@@ -77,6 +77,7 @@ export default function PdfPreview({ data, pageNumber, setPageNumber }) {
     };
   }, [document, pageNumber, width]);
 
+  const rendered = paintedPage === pageNumber;
   return <div className="pdf-preview">
     {document && <div className="document-toolbar">
       <button type="button" className="icon-button" aria-label="PDF 上一页" disabled={pageNumber <= 1}
