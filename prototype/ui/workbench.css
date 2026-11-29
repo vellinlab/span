@@ -191,7 +191,7 @@ p { margin-block: 0 12px; }
   font-size: var(--text-ui);
   line-height: 20px;
 }
-.sidebar-grip {
+:is(.sidebar-grip, .preview-grip) {
   position: absolute;
   inset: 0 -4px 0 auto;
   width: 9px;
@@ -200,19 +200,20 @@ p { margin-block: 0 12px; }
   touch-action: none;
   user-select: none;
 }
-.sidebar-grip:is(:hover, :focus-visible, [data-dragging="true"])::after {
+.preview-grip { inset-inline: -5px auto; }
+:is(.sidebar-grip, .preview-grip):is(:hover, :focus-visible, [data-dragging="true"])::after {
   content: "";
   position: absolute;
   inset: 0 4px;
   border-inline-start: 1px solid var(--accent);
 }
-.sidebar-grip:focus-visible { outline: none; }
-.sidebar-grip:focus-visible::after {
+:is(.sidebar-grip, .preview-grip):focus-visible { outline: none; }
+:is(.sidebar-grip, .preview-grip):focus-visible::after {
   inset-inline: 3px;
   border-inline-start-width: 3px;
 }
 @media (forced-colors: active) {
-  .sidebar-grip:focus-visible::after { border-inline-start-color: Highlight; }
+  :is(.sidebar-grip, .preview-grip):focus-visible::after { border-inline-start-color: Highlight; }
 }
 .sidebar nav button, .side-list button {
   display: flex;
@@ -395,7 +396,8 @@ p { margin-block: 0 12px; }
   scrollbar-gutter: stable both-edges;
 }
 /* A virtual row can contain many paragraphs. Keep the visible text anchored while the sidebar rewraps it. */
-.sidebar:has(.sidebar-grip:is(:focus-visible, [data-dragging="true"])) ~ .workspace-area .timeline[data-reading-history] {
+.sidebar:has(.sidebar-grip:is(:focus-visible, [data-dragging="true"])) ~ .workspace-area .timeline[data-reading-history],
+.workspace-area:has(.preview-grip:is(:focus-visible, [data-dragging="true"])) .timeline[data-reading-history] {
   overflow-anchor: auto;
 }
 .timeline::-webkit-scrollbar { width: var(--scrollbar-width); }
@@ -1621,13 +1623,17 @@ summary.extension-heading { cursor: pointer; }
 .terminal-canvas { flex: 1; min-height: 0; overflow: hidden; padding: 5px 8px 3px; }
 .terminal-error { color: #eed1c8; padding: 4px 9px; }
 .preview {
-  flex: 0 0 clamp(252px, 40%, 450px);
+  position: relative;
+  flex: 0 0 clamp(var(--preview-min), var(--preview-width, 49%), calc(100% - var(--conversation-min)));
+  container: file-preview / inline-size;
+  --preview-gutter: clamp(14px, 4cqi, 36px);
   min-width: 0;
   border-left: 1px solid var(--line);
 }
 .preview[hidden] { display: none; }
 .preview-content:focus-visible { outline-width: 1px; outline-offset: -1px; }
-.preview-content { flex: 1; overflow: auto; padding: 14px; scrollbar-width: thin; }
+.preview-content { flex: 1; overflow: auto; padding: 16px var(--preview-gutter); scrollbar-width: thin; }
+:is(.preview-content, .canvas-rendered) > .prose { max-inline-size: 800px; margin-inline: auto; }
 .preview-content > .prose :is(h1, h2, h3, h4, h5, h6) { margin-block: 14px 6px; }
 .preview-content > .prose h1 { font-size: 16px; }
 .preview-content > .prose > :first-child { margin-block-start: 0; }
@@ -1684,9 +1690,9 @@ summary.extension-heading { cursor: pointer; }
 .canvas-toolbar [role="status"] { color: var(--muted); }
 .canvas-toolbar .canvas-save, .canvas-toolbar .canvas-copy, .canvas-confirm button { flex: none; padding: 4px 6px; }
 .canvas-toolbar .canvas-save { display: flex; align-items: center; gap: 4px; background: var(--selected); color: var(--accent); }
-.canvas-editor textarea, .canvas-rendered { flex: 1; min-height: 0; padding: 13px 14px; overflow: auto; }
+.canvas-editor textarea, .canvas-rendered { flex: 1; min-height: 0; padding: 16px var(--preview-gutter); overflow: auto; }
 .canvas-editor textarea { resize: none; border: 0; background: transparent; font: 12px/20px var(--mono); }
-.canvas-editor textarea:focus-visible { outline-offset: -1px; }
+.canvas-editor textarea:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .canvas-error { margin: 0; padding: 7px 12px; color: #ecb0a2; font-size: var(--text-ui); }
 .canvas-confirm { flex-wrap: wrap; background: var(--panel); }
 .canvas-confirm span { margin-inline-end: auto; }

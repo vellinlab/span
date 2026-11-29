@@ -2369,6 +2369,48 @@ try {
   await checkPreviewHeader();
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-file-location-wide.png') });
 
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 840));
+  await page.waitForFunction(() => innerWidth === 1440 && innerHeight === 840);
+  await page.waitForFunction(() => {
+    const preview = document.querySelector('#file-preview');
+    const width = preview.parentElement.clientWidth;
+    return preview.clientWidth >= 550 && Math.abs(preview.offsetWidth / width - 0.49) < 0.01;
+  });
+  if (screenshot) {
+    await page.screenshot({ path: screenshot.replace(/\.png$/, '-roomier-preview.png') });
+    const oldSplit = await page.addStyleTag({ content: '.preview { flex-basis: clamp(252px, 40%, 450px); }' });
+    await page.screenshot({ path: screenshot.replace(/\.png$/, '-roomier-preview-before.png') });
+    await oldSplit.evaluate(element => element.remove());
+  }
+  const previewGrip = preview.getByRole('separator', { name: '调整预览宽度', exact: true });
+  const splitWidth = await preview.evaluate(element => element.offsetWidth);
+  const divider = await previewGrip.boundingBox();
+  const dividerX = divider.x + divider.width / 2;
+  const dividerY = divider.y + divider.height / 2;
+  await page.mouse.move(dividerX, dividerY);
+  await page.mouse.down();
+  await page.mouse.move(dividerX - 72, dividerY, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, splitWidth + 72);
+  assert.ok(await page.evaluate(() => Number(localStorage.getItem('span.preview.share')) > 0.49));
+  await previewGrip.press('End');
+  await page.waitForFunction(() => document.querySelector('main').offsetWidth === 368);
+  await previewGrip.dblclick();
+  await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, splitWidth);
+  const layoutDraft = '展开文件预览时保留这条草稿。';
+  await composer.fill(layoutDraft);
+  await preview.getByRole('button', { name: '展开预览', exact: true }).click();
+  await page.locator('main[inert]').waitFor();
+  assert.ok(await preview.evaluate(element => element.offsetWidth === element.parentElement.clientWidth));
+  await preview.getByRole('button', { name: '恢复并排', exact: true }).click();
+  await page.locator('main:not([inert])').waitFor();
+  assert.equal(await composer.inputValue(), layoutDraft);
+  assert.equal(await preview.evaluate(element => element.offsetWidth), splitWidth);
+  await composer.fill('');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1240, 840));
+  await page.waitForFunction(() => innerWidth === 1240 && innerHeight === 840);
+  console.log('Verified the wider preview, pointer and keyboard resizing, and draft preservation across expanded and split layouts.');
+
   const holdNotesPreview = async () => {
     await app.evaluate(({ BrowserWindow }) => {
       const { ipc } = BrowserWindow.getAllWindows()[0].webContents;
