@@ -78,19 +78,31 @@ export function useCanvas(refreshDirectory) {
 }
 
 export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previewName, previewPath }) {
+  const list = useRef(null);
   const current = useRef(null);
   const selection = active ?? previewPath;
+  const count = tabs.length;
   useLayoutEffect(() => {
-    current.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
-  }, [selection]);
-  return <div className="canvas-tab-list" role="group" aria-label="右侧标签">
+    const strip = list.current;
+    const reveal = tab => tab?.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+    reveal(current.current);
+    const resize = new ResizeObserver(() => {
+      const focused = document.activeElement;
+      reveal(focused?.parentElement === strip ? focused : current.current);
+    });
+    resize.observe(strip);
+    for (const tab of strip.children) resize.observe(tab);
+    return () => resize.disconnect();
+  }, [selection, count]);
+  return <div ref={list} className="canvas-tab-list" role="group" aria-label="右侧标签">
     {tabs.map(tab => {
       const name = tab.name.split('/').at(-1) || '未命名画布';
       const path = tab.path || tab.name;
       const selected = tab.id === active;
+      const dirty = canvasDirty(tab);
       return <button type="button" key={tab.id} title={path} ref={selected ? current : null}
-        aria-label={name} aria-pressed={selected} onClick={() => select(tab)}>
-        <FileReferenceName name={name} path={path} />{canvasDirty(tab) && <i title="未保存" />}
+        aria-label={name} aria-description={dirty ? '未保存' : undefined} aria-pressed={selected} onClick={() => select(tab)}>
+        <FileReferenceName name={name} path={path} />{dirty && <i title="未保存" aria-hidden="true" />}
       </button>;
     })}
     {!active && previewName && <span className="canvas-preview-tab" ref={current} aria-current="true">
