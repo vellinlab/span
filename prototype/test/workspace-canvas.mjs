@@ -154,7 +154,14 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.waitForFunction(width => Math.abs(innerWidth - width / 1.25) <= 2, standardWidth);
   assert.ok(await singleHeader(), 'Canvas keeps its tab and actions reachable at 125% zoom.');
   assert.ok(await editor.evaluate(element => document.activeElement === element));
-  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas-125.png') });
+  if (screenshot) {
+    // Capture the client area through Electron to keep the full window at non-default zoom.
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
+      return image.toPNG().toString('base64');
+    });
+    await writeFile(screenshot.replace(/\.png$/, '-workspace-canvas-125.png'), Buffer.from(png, 'base64'));
+  }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
   await preview.getByRole('button', { name: '查看效果', exact: true }).click();
