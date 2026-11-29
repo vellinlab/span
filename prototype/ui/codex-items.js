@@ -134,8 +134,8 @@ const planNames = new Map([['free', 'Free'], ['go', 'Go'], ['plus', 'Plus'], ['p
 const weeklyProPlans = new Set(['prolite', 'pro', 'promax']);
 
 export function codexQuotaPlan(params) {
-  const plan = params.rateLimitsByLimitId?.codex?.planType ?? params.rateLimits?.planType;
-  return plan === 'unknown' ? undefined : plan;
+  return [params.rateLimitsByLimitId?.codex?.planType, params.rateLimits?.planType]
+    .find(plan => plan && plan !== 'unknown');
 }
 
 export function normalizeCodexQuota(params, planType = codexQuotaPlan(params)) {

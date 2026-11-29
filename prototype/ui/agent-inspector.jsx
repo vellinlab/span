@@ -8,16 +8,22 @@ import { PatchView } from './patch-view.jsx';
 import { TextReader } from './text-reader.jsx';
 import { delegatedMembers } from './timeline.js';
 import { DeferredTranscript, prepareTranscript } from './transcript-navigation.jsx';
-import { contextWindow, quotaPeriod, quotaWindow, remainingQuota } from './usage.js';
+import { contextWindow, quotaPeriod, remainingQuota } from './usage.js';
 import { observeWindowHidden } from './window-visibility.js';
 
 const number = new Intl.NumberFormat('zh-CN');
 
-function UsageMeter({ label, amount, value, max, nearLimit, children }) {
+function UsageMeter({ label, period, amount, value, max, nearLimit, children }) {
   const showMeter = value !== undefined && max !== undefined;
+  const fullLabel = period ? `${label} · ${period}` : label;
   return <div className="quota" data-near-limit={nearLimit ?? (showMeter && value >= max * 0.9)}>
-    <div className="quota-heading"><span>{label}</span><span className="usage-value">{amount}</span></div>
-    {showMeter && <progress aria-label={label} aria-valuetext={amount} value={value} max={max} />}
+    <div className="quota-heading">
+      <span className="quota-label" title={fullLabel}>
+        <span className="quota-name">{label}</span>{period && <span className="quota-period">· {period}</span>}
+      </span>
+      <span className="usage-value">{amount}</span>
+    </div>
+    {showMeter && <progress aria-label={fullLabel} aria-valuetext={amount} value={value} max={max} />}
     {children}
   </div>;
 }
@@ -61,14 +67,15 @@ function UsagePanel({ usage, refreshing, accountQuota, scope }) {
       <h3>最近一次用量</h3>
       <UsageStats stats={recent} />
     </section>}
-    {showAccount && limits?.length > 0 && <section className="usage-group" aria-label="账号额度">
+    {showAccount && limits?.length > 0 && <section className="usage-group account-quota" aria-label="账号额度">
       {scope !== 'account' && <h3>{account?.plan ? `账号额度 · ${account.plan}` : '账号额度'}</h3>}
       {limits.map(limit => {
         const reset = Number.isFinite(limit.resetsAt) ? new Date(limit.resetsAt * 1000) : null;
         const remaining = remainingQuota(limit.used);
-        const label = scope === 'account' ? (limit.windowMinutes === 10080 ? '每周' : quotaPeriod(limit.windowMinutes) || '当前周期')
-          : limit.label + quotaWindow(limit.windowMinutes);
-        return <UsageMeter key={limit.id} label={label}
+        const period = limit.windowMinutes === 10080 ? '每周' : quotaPeriod(limit.windowMinutes);
+        const specific = limit.scope === 'specific';
+        return <UsageMeter key={limit.id} label={specific ? limit.label : period || limit.label}
+          period={specific ? period : undefined}
           amount={`剩余 ${number.format(remaining)}%`} value={remaining} max={100} nearLimit={remaining <= 10}>
           {reset && Number.isFinite(reset.valueOf()) && <time dateTime={reset.toISOString()} title={reset.toLocaleString('zh-CN')}>
             {reset.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} 重置

@@ -135,6 +135,7 @@ function createCodex(backend, { generation, cwd, location, onEvent }) {
   const reviewPageEdges = new Map();
   let pinnedSectionId;
   let quotaPlan;
+  let quotaPlanRevision = 0;
   const ref = id => ({ backend, location, id });
   const session = (thread, overrides = { cwd: undefined }) => ({
     ref: ref(thread.id), cwd: thread.cwd ?? overrides.cwd, title: thread.name,
@@ -284,7 +285,11 @@ function createCodex(backend, { generation, cwd, location, onEvent }) {
     }
 
     if (method === 'account/rateLimits/updated') {
-      quotaPlan = codexQuotaPlan(params) ?? quotaPlan;
+      const plan = codexQuotaPlan(params);
+      if (plan) {
+        quotaPlan = plan;
+        quotaPlanRevision++;
+      }
       onEvent({ kind: 'quota', quota: normalizeCodexQuota(params, quotaPlan) });
       return;
     }
@@ -651,14 +656,17 @@ function createCodex(backend, { generation, cwd, location, onEvent }) {
       },
       accountQuota: {
         async read() {
-          const previousPlan = quotaPlan;
+          const revision = quotaPlanRevision;
           const snapshot = await request('account/rateLimits/read', null);
           let plan = codexQuotaPlan(snapshot);
-          if (!plan && !quotaPlan && snapshot.rateLimits) {
+          if (!plan && (snapshot.rateLimits || Object.keys(snapshot.rateLimitsByLimitId ?? {}).length)) {
             const account = await request('account/read', { refreshToken: false }).catch(() => null);
-            plan = account?.account?.planType;
+            const accountPlan = account?.account?.planType;
+            if (accountPlan !== 'unknown') plan = accountPlan;
           }
-          if (quotaPlan !== previousPlan && plan && quotaPlan !== plan) return normalizeCodexQuota({}, quotaPlan);
+          if (revision !== quotaPlanRevision && plan && quotaPlan !== plan) {
+            return normalizeCodexQuota({}, quotaPlan);
+          }
           quotaPlan = plan ?? quotaPlan;
           return normalizeCodexQuota(snapshot, quotaPlan);
         },
