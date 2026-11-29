@@ -1235,7 +1235,7 @@ function App() {
             {connection === 'ready' && api?.accountQuota && <SidebarQuota provider={backendName} account={work.usage.account}
               refreshing={work.usageRefreshing} expanded={accountPanel} onSelect={onAgentMenuSelect} />}
           </nav>
-          {accountPanel && <AgentPanel panel={panel} work={work} onClose={closePanel} report={report} />}
+          {accountPanel && <AgentPanel panel={panel} work={work} provider={backendName} onClose={closePanel} report={report} />}
         </div>
       </Sidebar>}
       <div ref={workspaceArea} className="workspace-area" style={splitLimits} data-preview-overlay={previewOverlay || undefined}>

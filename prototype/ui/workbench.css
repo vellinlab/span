@@ -1831,7 +1831,12 @@ p { margin-block: 0 12px; }
 .usage-panel :is(dl, dd, p), .agent-groups p { margin: 0; }
 .agent-panel[data-kind="usage"] header { gap: 4px; }
 #usage-account-panel > header .panel-meta { margin-inline: 3px 0; }
+#usage-account-panel > header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #usage-account-panel > header:not(:has(.usage-refresh-icon)) .icon-button { margin-inline-start: auto; }
+#usage-account-panel { width: min(224px, 100vw - 24px); }
+#usage-account-panel .agent-panel-content { padding: 9px 13px 11px; }
+#usage-account-panel .account-quota { gap: 8px; }
+#usage-account-panel .quota progress { height: 4px; }
 .usage-refresh { margin-inline-start: auto; min-inline-size: 68px; padding-block: 2px; text-align: center; }
 .usage-refresh-icon { margin-inline-start: auto; }
 :is(.usage-refresh, .usage-refresh-icon)[aria-disabled="true"] { cursor: default; }

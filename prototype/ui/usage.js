@@ -1,5 +1,6 @@
 export function quotaPeriod(minutes) {
   if (!Number.isFinite(minutes) || minutes <= 0) return '';
+  if (minutes === 10080) return '每周';
   if (minutes % 1440 === 0) return `${minutes / 1440} 天`;
   if (minutes % 60 === 0) return `${minutes / 60} 小时`;
   return `${minutes} 分钟`;

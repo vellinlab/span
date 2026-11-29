@@ -134,6 +134,7 @@ function createCodex(backend, { generation, cwd, location, onEvent }) {
   const reviews = new Map();
   const reviewPageEdges = new Map();
   let pinnedSectionId;
+  let quotaAccountPlan;
   let quotaPlan;
   let quotaPlanRevision = 0;
   const ref = id => ({ backend, location, id });
@@ -285,7 +286,7 @@ function createCodex(backend, { generation, cwd, location, onEvent }) {
     }
 
     if (method === 'account/rateLimits/updated') {
-      const plan = codexQuotaPlan(params);
+      const plan = quotaAccountPlan ?? codexQuotaPlan(params);
       if (plan) {
         quotaPlan = plan;
         quotaPlanRevision++;
@@ -657,14 +658,14 @@ function createCodex(backend, { generation, cwd, location, onEvent }) {
       accountQuota: {
         async read() {
           const revision = quotaPlanRevision;
-          const snapshot = await request('account/rateLimits/read', null);
-          let plan = codexQuotaPlan(snapshot);
-          if (!plan && (snapshot.rateLimits || Object.keys(snapshot.rateLimitsByLimitId ?? {}).length)) {
-            const account = await request('account/read', { refreshToken: false }).catch(() => null);
-            const accountPlan = account?.account?.planType;
-            if (accountPlan !== 'unknown') plan = accountPlan;
-          }
-          if (revision !== quotaPlanRevision && plan && quotaPlan !== plan) {
+          const [snapshot, identity] = await Promise.all([
+            request('account/rateLimits/read', null),
+            request('account/read', { refreshToken: false }).catch(() => null),
+          ]);
+          const accountPlan = identity?.account?.planType;
+          if (identity) quotaAccountPlan = accountPlan === 'unknown' ? undefined : accountPlan ?? undefined;
+          const plan = quotaAccountPlan ?? codexQuotaPlan(snapshot);
+          if (!quotaAccountPlan && revision !== quotaPlanRevision && plan && quotaPlan !== plan) {
             return normalizeCodexQuota({}, quotaPlan);
           }
           quotaPlan = plan ?? quotaPlan;
