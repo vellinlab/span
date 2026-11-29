@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Eye, Pencil, Save } from 'lucide-react';
+import { Copy, Eye, Pencil, Save, X } from 'lucide-react';
 import { FileReferenceName } from './file-reference-name.jsx';
 import { FileMarkdown } from './markdown.jsx';
 import { TextFile } from './text-file.jsx';
@@ -108,6 +108,11 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
   const name = tab.copy ? tab.copyName : tab.name;
   const markdown = markdownPath.test(name);
   const saveDraft = () => save(tab, chooseName ? name : tab.path);
+  function selectMode(mode) {
+    if (tab.mode === mode) return;
+    update(tab.id, { mode });
+    if (mode === 'edit') requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
+  }
   useLayoutEffect(() => {
     const textarea = editor.current;
     const { start, end, direction, top, left } = position;
@@ -129,22 +134,28 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
     saveDraft();
   }}>
     <div className="canvas-toolbar">
-      {chooseName ? <input ref={filename} aria-label="文件名" value={name} placeholder="文件名或工作区相对路径"
+      <div className="canvas-mode-switch" role="group" aria-label="画布视图">
+        <button type="button" aria-label="编辑" title="编辑" aria-pressed={edit} onClick={() => selectMode('edit')}>
+          <Pencil size={13} aria-hidden="true" /><span>编辑</span>
+        </button>
+        <button type="button" aria-label="预览" title="预览" aria-pressed={!edit} onClick={() => selectMode('preview')}>
+          <Eye size={14} aria-hidden="true" /><span>预览</span>
+        </button>
+      </div>
+      {chooseName ? <input ref={filename} aria-label="文件名" value={name} title={name} placeholder="文件名或工作区相对路径"
         onChange={event => update(tab.id, { [tab.copy ? 'copyName' : 'name']: event.target.value, error: null })}
         onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) saveDraft(); }} />
         : <span role="status">{tab.saving ? '正在保存…' : dirty ? '未保存' : tab.saved ? '已保存' : ''}</span>}
-      <button type="button" className="icon-button" aria-label={edit ? '查看效果' : '继续编辑'}
-        title={edit ? '查看效果' : '继续编辑'} onClick={() => {
-          update(tab.id, { mode: edit ? 'preview' : 'edit' });
-          if (!edit) requestAnimationFrame(() => editor.current?.focus());
-        }}>{edit ? <Eye size={15} /> : <Pencil size={15} />}</button>
-      {tab.path && <button type="button" className="canvas-copy" disabled={tab.saving}
-        onClick={() => {
-          update(tab.id, { copy: !tab.copy, copyName: tab.path.replace(/(\.[^/.]+)?$/, ' 副本$1') });
-          if (!tab.copy) requestAnimationFrame(() => filename.current?.select());
-        }}>{tab.copy ? '取消另存' : '另存副本'}</button>}
-      <button type="button" className="canvas-save" title="保存 (Ctrl+S)" onClick={saveDraft}
-        disabled={tab.saving || (!chooseName && !dirty)}><Save size={14} aria-hidden="true" />保存</button>
+      <div className="canvas-actions">
+        {tab.path && <button type="button" className="icon-button canvas-copy" disabled={tab.saving}
+          aria-label={tab.copy ? '取消另存' : '另存副本'} title={tab.copy ? '取消另存' : '另存副本'}
+          onClick={() => {
+            update(tab.id, { copy: !tab.copy, copyName: tab.path.replace(/(\.[^/.]+)?$/, ' 副本$1') });
+            if (!tab.copy) requestAnimationFrame(() => filename.current?.select());
+          }}>{tab.copy ? <X size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>}
+        <button type="button" className="canvas-save" title="保存 (Ctrl+S)" onClick={saveDraft}
+          disabled={tab.saving || (!chooseName && !dirty)}><Save size={14} aria-hidden="true" />保存</button>
+      </div>
     </div>
     {tab.error && <p className="canvas-error" role="alert">{tab.error}</p>}
     {closing && <div className="canvas-confirm" role="alert">
