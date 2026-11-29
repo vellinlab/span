@@ -2605,7 +2605,7 @@ try {
   console.log('Verified viewport file mounting, keyboard navigation past unmounted rows, and preview focus in a 2,000-file directory.');
 
   try {
-    await verifyWorkspaceCanvas(page, sidebar, preview, reviewWorkspace, screenshot);
+    await verifyWorkspaceCanvas(app, page, sidebar, preview, reviewWorkspace, screenshot);
   } finally {
     await page.evaluate(() => window.span.canvasDrafts(0));
   }

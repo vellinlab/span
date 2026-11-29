@@ -42,7 +42,7 @@ function testPdf() {
   return file + `xref\n0 7\n0000000000 65535 f \n${offsets.join('\n')}\ntrailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
 }
 
-export async function verifyWorkspaceCanvas(page, sidebar, preview, workspace, screenshot) {
+export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspace, screenshot) {
   const script = 'const value = 7;\nconsole.log(value);\n';
   const wordFile = officeFile('word/document.xml', {
     'word/document.xml': `<w:document xmlns:w="${word}" xmlns:r="${documentRels}"><w:body>
@@ -133,7 +133,30 @@ export async function verifyWorkspaceCanvas(page, sidebar, preview, workspace, s
   assert.equal(await editor.inputValue(), edited);
   await canvasTabs.getByRole('button', { name: '验收文稿.md', exact: true }).click();
   assert.match(await editor.inputValue(), /并排编辑时保留会话/);
+  const singleHeader = () => canvasTabs.evaluate(tabs => {
+    const header = tabs.closest('.preview > header');
+    const active = tabs.querySelector('[aria-pressed="true"]');
+    if (!header || !active || header.querySelector('.preview-location')) return false;
+    const bounds = header.getBoundingClientRect();
+    const controls = header.querySelectorAll('.preview-actions button');
+    const activeBox = active.getBoundingClientRect();
+    const listBox = tabs.getBoundingClientRect();
+    return bounds.height <= 40 && activeBox.left >= listBox.left - 1 && activeBox.right <= listBox.right + 1 &&
+      [...controls].every(button => {
+        const { x, y, width, height, right } = button.getBoundingClientRect();
+        return right <= bounds.right && button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      });
+  });
+  assert.ok(await singleHeader(), 'The selected tab and preview actions share a single row.');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas.png') });
+  const standardWidth = await page.evaluate(() => innerWidth);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(width => Math.abs(innerWidth - width / 1.25) <= 2, standardWidth);
+  assert.ok(await singleHeader(), 'Canvas keeps its tab and actions reachable at 125% zoom.');
+  assert.ok(await editor.evaluate(element => document.activeElement === element));
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas-125.png') });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
   await preview.getByRole('button', { name: '查看效果', exact: true }).click();
   await preview.getByRole('heading', { name: '工作区画布', exact: true }).waitFor();
   await preview.getByRole('button', { name: '保存', exact: true }).click();
