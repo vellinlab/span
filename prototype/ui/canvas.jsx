@@ -79,9 +79,10 @@ export function useCanvas(refreshDirectory) {
 
 export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previewName, previewPath }) {
   const current = useRef(null);
+  const selection = active ?? previewPath;
   useLayoutEffect(() => {
     current.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
-  }, [active, previewPath]);
+  }, [selection]);
   return <div className="canvas-tab-list" role="group" aria-label="右侧标签">
     {tabs.map(tab => {
       const name = tab.name.split('/').at(-1) || '未命名画布';
