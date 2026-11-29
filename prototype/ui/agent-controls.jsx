@@ -329,7 +329,7 @@ export const ComposerRuntime = memo(function ComposerRuntime({ models, options, 
     aria-description={description} title={description} onClick={event => onSelect('compute', event.currentTarget)}>
     <SlidersHorizontal className="composer-runtime-icon" size={15} aria-hidden="true" />
     <span className="composer-model-name">{label}</span>
-    {effort && <span className="composer-effort">推理 {effort}</span>}
+    {effort && <span className="composer-effort"><span className="composer-effort-prefix">推理 </span>{effort}</span>}
     {tier && <Zap className="composer-fast" size={13} aria-hidden="true" />}
     <ChevronDown className="composer-runtime-chevron" size={12} aria-hidden="true" />
   </button>;

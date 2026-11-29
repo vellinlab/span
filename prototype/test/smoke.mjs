@@ -25,6 +25,15 @@ const app = await electron.launch({
   env: { ...process.env, SPAN_PREVIEW_PROFILE: profile, SPAN_PREVIEW_STREAM_GATE: profile },
 });
 
+async function captureZoomedWindow(suffix) {
+  if (!screenshot) return;
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
+    return image.toPNG().toString('base64');
+  });
+  await writeFile(screenshot.replace(/\.png$/, suffix + '.png'), Buffer.from(png, 'base64'));
+}
+
 async function checkAlignment(page) {
   const { reading, composer, brand, sidebar, controls, send, pageWidth } = await page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
@@ -732,13 +741,15 @@ try {
       && bounds.right <= innerWidth && close.width > 0 && close.right <= bounds.right
       && send.width > 0 && send.right <= innerWidth;
   }), 'Keep room for the conversation and the process details with the terminal open at 125%.');
-  if (screenshot) {
-    const png = await app.evaluate(async ({ BrowserWindow }) => {
-      const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
-      return image.toPNG().toString('base64');
-    });
-    await writeFile(screenshot.replace(/\.png$/, '-reasoning-compact-125.png'), Buffer.from(png, 'base64'));
-  }
+  assert.ok(await page.locator('.composer-bar').evaluate(bar => {
+    const name = bar.querySelector('.composer-model-name');
+    const stop = bar.querySelector('.stop');
+    const send = bar.querySelector('button[type="submit"]');
+    return name.clientWidth > 0 && name.scrollWidth <= name.clientWidth && stop && send
+      && stop.getBoundingClientRect().right <= send.getBoundingClientRect().left
+      && send.getBoundingClientRect().right <= bar.getBoundingClientRect().right + 1;
+  }), 'The selected model and both actions fit in a running turn at 125% zoom');
+  await captureZoomedWindow('-reasoning-compact-125');
   await composer.focus();
   assert.equal(await draftHeight(), 46);
   await page.getByRole('button', { name: '主机', exact: true }).focus();
@@ -2098,7 +2109,11 @@ try {
     });
     await page.locator('.composer-bar .connection-icon').waitFor();
     await page.locator('.agent-menu-icon').waitFor();
-    await runtime.locator('.composer-runtime-icon').waitFor();
+    const splitModel = runtime.locator('.composer-model-name');
+    await splitModel.waitFor();
+    assert.equal(await splitModel.textContent(), 'Fixture');
+    assert.ok(await splitModel.evaluate(name => name.scrollWidth <= name.clientWidth));
+    assert.equal(await runtime.locator('.composer-effort').innerText(), '中');
     const splitDraft = '缩放后仍可在文件预览旁输入。';
     await composer.fill(splitDraft);
     assert.ok(await composer.evaluate(input => {
@@ -2127,7 +2142,25 @@ try {
     await closeCompute.press('Escape');
     await compute.waitFor({ state: 'detached' });
     assert.equal(await composer.inputValue(), splitDraft);
-    if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-split-view-125.png') });
+    await captureZoomedWindow('-split-view-125');
+    const longModelName = 'Fixture Tool-Using Agent Long Context';
+    await runtime.press('Enter');
+    await quickModel.press('Enter');
+    await modelChoices.getByRole('option', { name: longModelName, exact: true }).click();
+    await closeCompute.press('Escape');
+    await compute.waitFor({ state: 'detached' });
+    assert.ok(await splitModel.evaluate(name => name.clientWidth > 24 && name.scrollWidth > name.clientWidth));
+    assert.ok(await runtime.locator('.composer-effort').evaluate(effort => effort.clientWidth > 0
+      && effort.scrollWidth > effort.clientWidth && effort.getBoundingClientRect().right <= effort.parentElement.getBoundingClientRect().right));
+    assert.equal(await runtime.getAttribute('title'), `${longModelName} · 推理 Extended Multi-Stage Context Analysis`);
+    await runtime.press('Enter');
+    await quickModel.press('Enter');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Enter');
+    await closeCompute.press('Escape');
+    await compute.waitFor({ state: 'detached' });
+    assert.equal(await splitModel.textContent(), 'Fixture');
+    assert.equal(await composer.inputValue(), splitDraft);
     await grip.press('End');
     await page.locator('main[inert]').waitFor();
     assert.ok(await grip.evaluate(element => element === document.activeElement));
@@ -2144,6 +2177,13 @@ try {
       window.webContents.setZoomFactor(2);
     });
     await page.waitForFunction(() => innerWidth >= 360 && innerWidth < 395);
+    await runtime.locator('.composer-runtime-icon').waitFor();
+    assert.match(await runtime.getAttribute('aria-description'), /^Fixture · 推理 中/);
+    await runtime.press('Enter');
+    await quickModel.waitFor();
+    await closeCompute.press('Escape');
+    await compute.waitFor({ state: 'detached' });
+    assert.ok(await runtime.evaluate(element => document.activeElement === element));
     await agentToggle.press('ArrowUp');
     const compactAgentMenu = page.getByRole('group', { name: '功能菜单选项' });
     await compactAgentMenu.waitFor();
