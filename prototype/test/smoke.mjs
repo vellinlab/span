@@ -2150,7 +2150,9 @@ try {
     await closeCompute.press('Escape');
     await compute.waitFor({ state: 'detached' });
     assert.ok(await splitModel.evaluate(name => name.clientWidth > 24 && name.scrollWidth > name.clientWidth));
-    assert.equal(await runtime.getAttribute('title'), longModelName);
+    assert.ok(await runtime.locator('.composer-effort').evaluate(effort => effort.clientWidth > 0
+      && effort.scrollWidth > effort.clientWidth && effort.getBoundingClientRect().right <= effort.parentElement.getBoundingClientRect().right));
+    assert.equal(await runtime.getAttribute('title'), `${longModelName} · 推理 Extended Multi-Stage Context Analysis`);
     await runtime.press('Enter');
     await quickModel.press('Enter');
     await page.keyboard.press('Home');
