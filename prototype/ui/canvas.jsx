@@ -106,6 +106,7 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
   const dirty = canvasDirty(tab);
   const chooseName = !tab.path || tab.copy;
   const name = tab.copy ? tab.copyName : tab.name;
+  const markdown = markdownPath.test(name);
   const saveDraft = () => save(tab, chooseName ? name : tab.path);
   useLayoutEffect(() => {
     const textarea = editor.current;
@@ -120,7 +121,8 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
       direction: input.selectionDirection, top: input.scrollTop, left: input.scrollLeft });
   }
 
-  return <section className="canvas-editor" aria-label="编辑画布" onKeyDown={event => {
+  return <section className="canvas-editor" data-format={markdown ? 'markdown' : undefined}
+    aria-label={edit ? '编辑画布' : '画布预览'} onKeyDown={event => {
     if (event.nativeEvent.isComposing || event.altKey || event.shiftKey ||
         !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
     event.preventDefault();
@@ -157,7 +159,7 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
         update(tab.id, { draft: event.target.value, saved: false });
       }} />
       : <div className="canvas-rendered" tabIndex={0}>
-        {markdownPath.test(name) ? <FileMarkdown text={tab.draft} /> : <TextFile path={name} text={tab.draft} />}
+        {markdown ? <FileMarkdown text={tab.draft} /> : <TextFile path={name} text={tab.draft} />}
       </div>}
   </section>;
 }
