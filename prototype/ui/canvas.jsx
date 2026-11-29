@@ -84,6 +84,7 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
   const count = tabs.length;
   useLayoutEffect(() => {
     const strip = list.current;
+    const workspace = strip.closest('.workspace-area');
     const reveal = tab => {
       if (!tab || !strip.clientWidth) return;
       const viewport = strip.getBoundingClientRect();
@@ -93,7 +94,7 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
     };
     reveal(current.current);
     let frame;
-    const resize = new ResizeObserver(() => {
+    const scheduleReveal = () => {
       if (frame !== undefined) return;
       // Wait for the resized scrollport to settle before moving within it.
       frame = requestAnimationFrame(() => {
@@ -101,11 +102,16 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
         const focused = document.activeElement;
         reveal(focused?.parentElement === strip ? focused : current.current);
       });
-    });
+    };
+    const resize = new ResizeObserver(scheduleReveal);
     resize.observe(strip);
     for (const tab of strip.children) resize.observe(tab);
+    // Returning to the same width within a frame can reset scrollLeft without emitting a resize.
+    const split = new MutationObserver(scheduleReveal);
+    if (workspace) split.observe(workspace, { attributeFilter: ['style', 'data-preview-overlay'] });
     return () => {
       resize.disconnect();
+      split.disconnect();
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
   }, [selection, count]);
