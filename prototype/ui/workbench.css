@@ -2023,9 +2023,45 @@ summary.extension-heading { cursor: pointer; }
 }
 .canvas-toolbar input, .canvas-toolbar [role="status"] { flex: 1; min-width: 0; }
 .canvas-toolbar input { padding: 4px 6px; background: var(--canvas); border: 1px solid var(--line); }
-.canvas-toolbar [role="status"] { color: var(--muted); }
-.canvas-toolbar .canvas-save, .canvas-toolbar .canvas-copy, .canvas-confirm button { flex: none; padding: 4px 6px; }
-.canvas-toolbar .canvas-save { display: flex; align-items: center; gap: 4px; background: var(--selected); color: var(--accent); }
+.canvas-toolbar [role="status"] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: end;
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+.canvas-mode-switch {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--canvas);
+}
+.canvas-mode-switch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 27px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.canvas-mode-switch button[aria-pressed="true"] { background: var(--selected); color: var(--foreground); }
+.canvas-mode-switch button:focus-visible { outline-offset: -1px; }
+.canvas-actions { display: flex; flex: none; gap: 2px; align-items: center; }
+.canvas-actions .canvas-copy { width: 28px; height: 28px; }
+.canvas-actions .canvas-save, .canvas-confirm button { flex: none; padding: 4px 7px; }
+.canvas-actions .canvas-save { display: flex; align-items: center; gap: 4px; background: var(--selected); color: var(--accent); }
+@container file-preview (max-width: 340px) {
+  .canvas-mode-switch button > span { display: none; }
+}
+@media (forced-colors: active) {
+  .canvas-mode-switch button[aria-pressed="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
+}
 .canvas-editor textarea, .canvas-rendered { flex: 1; min-height: 0; padding: 16px var(--preview-gutter); overflow: auto; scrollbar-width: thin; }
 .canvas-editor textarea {
   resize: none;

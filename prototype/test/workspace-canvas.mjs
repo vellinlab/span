@@ -119,6 +119,9 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-code-highlight.png') });
   await preview.getByRole('button', { name: '在画布中编辑', exact: true }).click();
   const editor = preview.getByRole('textbox', { name: '画布内容', exact: true });
+  const mode = preview.getByRole('group', { name: '画布视图', exact: true });
+  const editMode = mode.getByRole('button', { name: '编辑', exact: true });
+  const previewMode = mode.getByRole('button', { name: '预览', exact: true });
   await editor.waitFor();
   assert.equal(await editor.inputValue(), script);
   const edited = script.replace('7', '19');
@@ -133,6 +136,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await editor.inputValue(), edited);
   await canvasTabs.getByRole('button', { name: '验收文稿.md', exact: true }).click();
   assert.match(await editor.inputValue(), /并排编辑时保留会话/);
+  assert.equal(await editMode.getAttribute('aria-pressed'), 'true');
+  assert.equal(await previewMode.getAttribute('aria-pressed'), 'false');
   const singleHeader = () => canvasTabs.evaluate(tabs => {
     const header = tabs.closest('.preview > header');
     const active = tabs.querySelector('[aria-pressed="true"]');
@@ -169,6 +174,32 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
+  const grip = preview.getByRole('separator', { name: '调整预览宽度', exact: true });
+  const standardPaneWidth = await preview.evaluate(element => element.offsetWidth);
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  assert.ok(await mode.evaluate(group => {
+    const toolbar = group.closest('.canvas-toolbar');
+    const name = toolbar.querySelector('input');
+    return name.clientWidth >= 80 && toolbar.scrollWidth === toolbar.clientWidth &&
+      [...toolbar.querySelectorAll('button')].every(button => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }) && [...group.querySelectorAll('button > span')].every(label => getComputedStyle(label).display === 'none');
+  }), 'The narrow toolbar leaves room to type the filename and keeps mode and save buttons reachable.');
+  await editor.press('Control+Home');
+  await editor.press('Shift+ArrowRight');
+  const sourceSelection = await editor.evaluate(element => [element.selectionStart, element.selectionEnd]);
+  assert.deepEqual(sourceSelection, [0, 1]);
+  await previewMode.press('Enter');
+  await preview.getByRole('heading', { name: '工作区画布', exact: true }).waitFor();
+  assert.equal(await previewMode.getAttribute('aria-pressed'), 'true');
+  await editMode.press('Enter');
+  await page.waitForFunction(() => document.activeElement.matches('.canvas-editor textarea'));
+  assert.deepEqual(await editor.evaluate(element => [element.selectionStart, element.selectionEnd]), sourceSelection);
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas-narrow-toolbar.png') });
+  await grip.dblclick();
+  await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, standardPaneWidth);
   await editor.fill([
     '# 工作区画布', '',
     '并排编辑时保留会话。在 **右侧画布** 预览 Markdown，再打开保存后的文件检查同一份排版。', '',
@@ -187,7 +218,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     const right = bounds.right - parseFloat(style.paddingRight);
     return { left, right };
   });
-  await preview.getByRole('button', { name: '查看效果', exact: true }).click();
+  await previewMode.click();
   const renderedCanvas = preview.getByRole('region', { name: '画布预览', exact: true }).locator('.canvas-rendered');
   await renderedCanvas.getByRole('heading', { name: '工作区画布', exact: true }).waitFor();
   assert.ok(await renderedCanvas.locator('.prose').evaluate((prose, source) => {
