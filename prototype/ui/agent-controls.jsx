@@ -504,7 +504,7 @@ function FeedbackPanel({ send }) {
   </form>;
 }
 
-export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasoningProgress,
+export function AgentPanel({ panel, work, provider, reasoning, reasoningArchived, reasoningProgress,
   onClose, onGoalAction, report, openSession, openTrace, openArtifact, canPreviewArtifact, openImage }) {
   const close = useRef(null);
   const content = useRef(null);
@@ -559,7 +559,9 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
       {panel.returnTo && <button ref={close} className="panel-link agent-panel-back" type="button" aria-label="返回代理与团队" onClick={() => onClose()}>
         <ArrowLeft size={15} aria-hidden="true" />返回
       </button>}
-      <strong title={panel.kind === 'subagent' ? title : undefined}>{title}</strong>
+      <strong title={accountPanel || panel.kind === 'subagent' ? title : undefined}>
+        {accountPanel && provider ? provider : title}
+      </strong>
       {reasoningProgress && <div className="reasoning-panel-progress" title={reasoningProgress.preview}>
         <Brain size={14} aria-hidden="true" />
         <span className="reasoning-preview"><bdi>{reasoningProgress.preview}</bdi></span>

@@ -1500,6 +1500,12 @@ pub fn run() -> Result<()> {
                 {"id":"fixture-light","displayName":"Fixture Light"},
                 {"id":"fixture-text","displayName":"Fixture Text"}]})
             }
+            "account/read" => {
+                let pro = env::var_os("SPAN_PREVIEW_STREAM_GATE")
+                    .is_some_and(|gate| PathBuf::from(gate).join("usage-pro-plan").is_file());
+                json!({"account":{"type":"chatgpt","planType":if pro { "pro" } else { "plus" }},
+                    "requiresOpenaiAuth":true})
+            }
             "account/rateLimits/read" => {
                 if let Some((turn, prompted)) = review.as_mut() {
                     if !*prompted {
@@ -1508,14 +1514,18 @@ pub fn run() -> Result<()> {
                     }
                 }
                 let mut rates = json!({"rateLimits":{"limitId":"codex","limitName":"Codex","planType":"plus",
-                    "primary":{"usedPercent":24,"windowDurationMins":300},
-                    "secondary":{"usedPercent":13,"windowDurationMins":10080}},
+                    "primary":{"usedPercent":24,"windowDurationMins":300,"resetsAt":1795670400},
+                    "secondary":{"usedPercent":13,"windowDurationMins":10080,"resetsAt":1796025600}},
                     "rateLimitsByLimitId":{"workbench-review":{"limitId":"workbench-review",
                         "limitName":"工作区批量处理与多轮长输出审阅的项目共享额度与连续交付窗口",
                         "secondary":{"usedPercent":92,"windowDurationMins":10080,"resetsAt":1795670400}}}});
                 if let Some(gate) = env::var_os("SPAN_PREVIEW_STREAM_GATE").map(PathBuf::from) {
                     if gate.join("usage-pro-plan").is_file() {
-                        rates["rateLimits"]["planType"] = json!("pro");
+                        notice(
+                            &output,
+                            "account/rateLimits/updated",
+                            json!({"rateLimits":rates["rateLimits"]}),
+                        )?;
                         rates["rateLimits"]["secondary"] = json!({"usedPercent":42,"windowDurationMins":10080,"resetsAt":1795670400});
                     }
                     let live = gate.join("usage-live-update").is_file();

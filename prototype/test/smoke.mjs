@@ -1071,19 +1071,41 @@ try {
   const usage = page.getByRole('region', { name: '用量', exact: true });
   const subscription = page.getByRole('region', { name: '订阅额度', exact: true });
   await quota.press('Enter');
-  await subscription.getByText('剩余 76%', { exact: true }).waitFor();
+  await subscription.getByText('Codex', { exact: true }).waitFor();
+  await subscription.getByText('76%', { exact: true }).waitFor();
   await subscription.getByText('Plus', { exact: true }).waitFor();
-  await subscription.getByRole('progressbar', { name: '5 小时', exact: true }).waitFor();
-  await subscription.getByRole('progressbar', { name: '每周', exact: true }).waitFor();
+  const shortQuota = subscription.getByRole('progressbar', { name: '5 小时', exact: true });
+  const weeklyQuota = subscription.getByRole('progressbar', { name: '每周', exact: true });
+  assert.equal(await shortQuota.getAttribute('aria-valuetext'), '剩余 76%');
+  assert.equal(await weeklyQuota.getAttribute('aria-valuetext'), '剩余 87%');
   assert.equal(await subscription.getByRole('progressbar').count(), 2);
+  assert.equal(await subscription.locator('time').count(), 2);
+  assert.equal(await subscription.getByText('刷新用量', { exact: true }).count(), 0);
   assert.equal(await subscription.getByRole('region', { name: '会话用量', exact: true }).count(), 0);
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-subscription-remaining.png') });
+  const originalWidth = await page.evaluate(() => innerWidth);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, originalWidth);
+  assert.ok(await subscription.evaluate(panel => {
+    const bounds = panel.getBoundingClientRect();
+    const body = panel.querySelector('.agent-panel-content');
+    return bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0
+      && body.scrollWidth === body.clientWidth && body.scrollHeight === body.clientHeight
+      && [...panel.querySelectorAll('.quota-heading')].every(row => {
+        const [label, percentage] = row.children;
+        return label.getBoundingClientRect().right < percentage.getBoundingClientRect().left
+          && label.offsetHeight === percentage.offsetHeight;
+      });
+  }), 'Both plan windows fit without wrapping or scrolling at 125% zoom');
+  await captureZoomedWindow(page, '-subscription-125');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(width => innerWidth === width, originalWidth);
   const refreshSubscription = subscription.getByRole('button', { name: '刷新用量', exact: true });
   const proPlan = join(profile, 'usage-pro-plan');
   await writeFile(proPlan, '');
   await refreshSubscription.click();
   await subscription.getByText('Pro 200', { exact: true }).waitFor();
-  await subscription.getByRole('progressbar', { name: '每周', exact: true }).waitFor();
+  assert.equal(await weeklyQuota.getAttribute('aria-valuetext'), '剩余 58%');
   assert.equal(await subscription.getByRole('progressbar').count(), 1);
   await quota.getByText('58%', { exact: true }).waitFor();
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-subscription-pro.png') });
@@ -1152,7 +1174,7 @@ try {
       && periodBox.left > nameBox.right && valueBox.left > periodBox.right && nameBox.height === valueBox.height
       && outer.scrollWidth === outer.clientWidth && meter.value === 8;
   }), 'A long quota name truncates without clipping its period or remaining percentage');
-  assert.equal(await accountUsage.locator('time').getAttribute('datetime'), new Date(1795670400000).toISOString());
+  assert.equal(await weekly.locator('..').locator('time').getAttribute('datetime'), new Date(1795670400000).toISOString());
   const closeUsage = usage.getByRole('button', { name: '关闭面板' });
   const refreshUsage = usage.getByRole('button', { name: '刷新用量' });
   const usageDetails = usage.getByRole('group', { name: '用量明细' });

@@ -730,7 +730,9 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
       const fields = Object.entries(value).filter(([field]) => (sameSession || field === 'account') && !request.received.has(field));
       if (fields.length) {
         const snapshot = Object.fromEntries(fields);
-        if (snapshot.account && request.quota) {
+        // An account read can resolve a plan change after an earlier rate-limit notification.
+        if (snapshot.account && request.quota &&
+          (!snapshot.account.plan || !request.quota.plan || snapshot.account.plan === request.quota.plan)) {
           snapshot.account = mergeAccountQuota(snapshot.account, request.quota);
         }
         setUsage(previous => ({ ...previous, ...snapshot }));

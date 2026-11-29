@@ -823,6 +823,12 @@ test('Codex adapter translates RPC, streams summaries, and routes different inte
     const upgraded = await agent.accountQuota.read();
     assert.equal(upgraded.plan, 'Pro 200');
     assert.deepEqual(upgraded.limits.map(limit => limit.windowMinutes), [10080]);
+    responses['account/rateLimits/read'] = { rateLimits: { primary, secondary, planType: 'plus' } };
+    assert.deepEqual(await agent.accountQuota.read(), upgraded);
+    publish('agent', { method: 'account/rateLimits/updated', params: responses['account/rateLimits/read'] });
+    assert.deepEqual(events.pop().quota, upgraded);
+    responses['account/read'] = { account: { type: 'chatgpt', planType: 'unknown' } };
+    assert.deepEqual(await agent.accountQuota.read(), normalizeCodexQuota(responses['account/rateLimits/read']));
     responses['account/rateLimits/read'] = () => {
       publish('agent', { method: 'account/rateLimits/updated', params: {
         rateLimits: { primary, secondary, planType: 'pro' },
@@ -1409,6 +1415,11 @@ test('Codex keeps Plus short and weekly windows and removes the short window for
   const unknown = normalizeCodexQuota({ rateLimits: { primary, secondary, planType: 'unknown' } });
   assert.equal(unknown.plan, undefined);
   assert.deepEqual(unknown.limits.map(limit => limit.windowMinutes), [300, 10080]);
+  const specificOnly = normalizeCodexQuota({
+    rateLimits: { limitId: 'workbench-review', planType: 'plus', secondary },
+  });
+  assert.equal(specificOnly.plan, undefined);
+  assert.equal(mostUsedPlanLimit(specificOnly.limits), undefined);
 });
 
 test('Claude ACP normalizes subscription windows separately from session context', async t => {
