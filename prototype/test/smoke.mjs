@@ -1460,8 +1460,9 @@ try {
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-question-compact.png') });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
-  const fieldsFit = await question.evaluate(element => {
-    const body = element.querySelector('.approval-body').getBoundingClientRect();
+  const answerLayout = await question.evaluate(element => {
+    const body = element.querySelector('.approval-body');
+    const viewport = body.getBoundingClientRect();
     const controls = [...element.querySelectorAll('.interaction-field')].map(field => {
       const control = field.querySelector('select, input').getBoundingClientRect();
       const label = field.querySelector('label').getBoundingClientRect();
@@ -1469,12 +1470,19 @@ try {
     });
     const submit = element.querySelector('button.primary');
     const { x, y, width, height } = submit.getBoundingClientRect();
-    return controls.every(({ control, label }) =>
-      label.bottom <= control.top && label.top >= body.top && control.bottom <= body.bottom + 1) &&
-      controls[0].control.right < controls[1].control.left &&
-      submit.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    const conversation = element.closest('.conversation');
+    return {
+      fieldsFit: controls.every(({ control, label }) =>
+        label.bottom <= control.top && label.top >= viewport.top && control.bottom <= viewport.bottom + 1) &&
+        controls[0].control.right < controls[1].control.left && body.scrollHeight === body.clientHeight,
+      canSubmit: submit.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+      history: conversation.querySelector('.timeline').clientHeight,
+      composerFits: conversation.querySelector('.composer').getBoundingClientRect().bottom <=
+        conversation.getBoundingClientRect().bottom,
+    };
   });
-  assert.ok(fieldsFit, 'Two answer fields and the submit button fit with the terminal open at 125%.');
+  assert.ok(answerLayout.fieldsFit && answerLayout.canSubmit && answerLayout.history >= 19 && answerLayout.composerFits,
+    `Answer layout with the terminal open at 125%: ${JSON.stringify(answerLayout)}`);
   await captureZoomedWindow(page, '-question-compact-125');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);

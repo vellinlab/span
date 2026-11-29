@@ -970,7 +970,7 @@ p { margin-block: 0 12px; }
 .composer-wrap:has(.composer-files) { --draft-files-height: 33px; }
 @container conversation (min-height: 260px) {
   .composer-wrap:has(> .approval[data-kind="input"]) {
-    --approval-height: clamp(124px, calc(100cqb - 195px - var(--draft-files-height, 0px)), min(45vh, 300px));
+    --approval-height: clamp(128px, calc(100cqb - 195px - var(--draft-files-height, 0px)), min(45vh, 300px));
   }
 }
 .conversation-empty .composer-wrap { max-width: 600px; }
@@ -1765,7 +1765,7 @@ p { margin-block: 0 12px; }
 }
 /* Reclaim space from the composer when the docked terminal leaves a short conversation. */
 @container (max-height: 300px) {
-  .conversation:not(.conversation-empty) .composer-wrap:not(:has(.approval)) {
+  .conversation:not(.conversation-empty) .composer-wrap:not(:has(> .approval[data-kind="approval"])) {
     padding-block: 3px 6px;
     & > .composer { padding-block: 4px; }
     & > .composer .composer-files:not(:focus-within) { max-height: 28px; }
