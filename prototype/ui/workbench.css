@@ -1991,6 +1991,7 @@ summary.extension-heading { cursor: pointer; }
   gap: 3px;
   padding: 3px 2px;
   overflow-x: auto;
+  overflow-anchor: none;
   scrollbar-width: thin;
   scrollbar-color: #ffffff24 transparent;
 }

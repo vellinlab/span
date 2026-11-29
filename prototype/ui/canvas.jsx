@@ -84,15 +84,30 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
   const count = tabs.length;
   useLayoutEffect(() => {
     const strip = list.current;
-    const reveal = tab => tab?.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+    const reveal = tab => {
+      if (!tab || !strip.clientWidth) return;
+      const viewport = strip.getBoundingClientRect();
+      const bounds = tab.getBoundingClientRect();
+      if (bounds.left < viewport.left) strip.scrollLeft += Math.floor(bounds.left - viewport.left);
+      else if (bounds.right > viewport.right) strip.scrollLeft += Math.ceil(bounds.right - viewport.right);
+    };
     reveal(current.current);
+    let frame;
     const resize = new ResizeObserver(() => {
-      const focused = document.activeElement;
-      reveal(focused?.parentElement === strip ? focused : current.current);
+      if (frame !== undefined) return;
+      // Wait for the resized scrollport to settle before moving within it.
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        const focused = document.activeElement;
+        reveal(focused?.parentElement === strip ? focused : current.current);
+      });
     });
     resize.observe(strip);
     for (const tab of strip.children) resize.observe(tab);
-    return () => resize.disconnect();
+    return () => {
+      resize.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
   }, [selection, count]);
   return <div ref={list} className="canvas-tab-list" role="group" aria-label="右侧标签">
     {tabs.map(tab => {

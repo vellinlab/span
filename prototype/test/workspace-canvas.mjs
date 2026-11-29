@@ -205,7 +205,19 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, standardPaneWidth);
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
-  await waitForVisibleDraftTab();
+  await waitForVisibleDraftTab().catch(async error => {
+    const geometry = await canvasTabs.evaluate(list => {
+      const active = list.querySelector('[aria-pressed="true"]');
+      const label = active.querySelector('.file-reference-name');
+      const suffix = document.createRange();
+      suffix.selectNode(label.lastChild);
+      return { left: list.scrollLeft, width: list.clientWidth, content: list.scrollWidth,
+        list: list.getBoundingClientRect().toJSON(), active: active.getBoundingClientRect().toJSON(),
+        suffix: suffix.getBoundingClientRect().toJSON(), dot: active.querySelector('i').getBoundingClientRect().toJSON(),
+        focus: document.activeElement.className };
+    });
+    throw new Error(`The active draft tab was clipped after narrowing the pane: ${JSON.stringify(geometry)}`, { cause: error });
+  });
   assert.equal(await activeTab.getAttribute('title'), longDraftName);
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas-long-tab.png') });
   await canvasFilename.fill('验收文稿.md');
