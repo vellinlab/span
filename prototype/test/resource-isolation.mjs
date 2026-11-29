@@ -640,7 +640,7 @@ async function reflow(page, app, screenshot) {
 async function directoryList(app, page, capture, variant, screenshot) {
   const list = page.locator('.file-list');
   const count = 2000;
-  const quota = page.getByRole('button', { name: '账号额度', exact: true });
+  const quota = page.getByRole('button', { name: /^(订阅|账号)额度$/ });
   // The demo quota read shares the IPC channel with the one-shot file reply.
   if (await quota.count()) await quota.getByText(/%$/).waitFor({ state: 'attached' });
   await app.evaluate(({ BrowserWindow }, count) => {

@@ -925,8 +925,11 @@ try {
   const quickEffort = compute.getByRole('slider', { name: '推理强度', exact: true });
   const quickSpeed = compute.getByRole('button', { name: 'Fast 速度', exact: true });
   const modelChoices = compute.getByRole('listbox', { name: '选择模型', exact: true });
-  const quota = page.getByRole('button', { name: '账号额度', exact: true });
+  const quota = page.getByRole('button', { name: '订阅额度', exact: true });
+  const contextRing = page.getByRole('button', { name: '上下文余量', exact: true });
   await quota.getByText('76%', { exact: true }).waitFor();
+  assert.ok(await quota.evaluate(button => Boolean(button.closest('.sidebar-footer'))));
+  assert.ok(await contextRing.evaluate(button => button.nextElementSibling.matches('.composer-runtime')));
   await quickPermissions.selectOption('readOnly');
   assert.equal(await quickPermissions.inputValue(), 'readOnly');
   const settingsDraft = '检查设置关闭后，原草稿和选区都保留。';
@@ -1054,10 +1057,24 @@ try {
   assert.equal(await composer.inputValue(), settingsDraft);
   assert.deepEqual(await composer.evaluate(element => [element.selectionStart, element.selectionEnd]), [2, 6]);
   const usage = page.getByRole('region', { name: '用量', exact: true });
+  const subscription = page.getByRole('region', { name: '订阅额度', exact: true });
   await quota.press('Enter');
-  await usage.getByRole('button', { name: '关闭面板' }).press('Escape');
-  await usage.waitFor({ state: 'detached' });
+  await subscription.getByText('剩余 76%', { exact: true }).waitFor();
+  assert.equal(await subscription.getByRole('region', { name: '会话用量', exact: true }).count(), 0);
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-subscription-remaining.png') });
+  await subscription.getByRole('button', { name: '关闭面板' }).press('Escape');
+  await subscription.waitFor({ state: 'detached' });
   assert.ok(await quota.evaluate(element => document.activeElement === element));
+  const context = page.getByRole('region', { name: '上下文余量', exact: true });
+  await contextRing.press('Enter');
+  await context.getByText('140 / 512', { exact: true }).waitFor();
+  await context.getByText('剩余 73%', { exact: true }).waitFor();
+  assert.equal(await contextRing.getAttribute('aria-description'), '剩余 73%');
+  assert.equal(await context.getByRole('region', { name: '账号额度', exact: true }).count(), 0);
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-context-remaining.png') });
+  await context.getByRole('button', { name: '关闭面板' }).press('Escape');
+  await context.waitFor({ state: 'detached' });
+  assert.ok(await contextRing.evaluate(element => document.activeElement === element));
   assert.equal(await composer.inputValue(), settingsDraft);
 
   await composer.fill('/model');
@@ -1122,6 +1139,7 @@ try {
   await refreshUsage.press('Enter');
   await accountUsage.getByText('剩余 33%', { exact: true }).waitFor();
   await quota.getByText('33%', { exact: true }).waitFor();
+  assert.equal(await contextRing.getAttribute('aria-description'), '剩余 73%');
   assert.equal(await weekly.count(), 1);
   await usage.getByRole('button', { name: '刷新中…' }).waitFor();
   await writeFile(join(profile, 'usage-reply'), '');
@@ -1139,6 +1157,7 @@ try {
   await sessionUsage.getByText('上限 512', { exact: true }).waitFor();
   await accountUsage.waitFor({ state: 'detached' });
   assert.equal(await quota.innerText(), '');
+  assert.equal(await contextRing.getAttribute('aria-description'), '暂无上下文余量');
   assert.equal(await usage.getByRole('progressbar').count(), 0);
   assert.equal(await usage.getByText('当前没有可显示的用量。').count(), 0);
   await refreshUsage.waitFor();

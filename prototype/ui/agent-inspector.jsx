@@ -8,7 +8,7 @@ import { PatchView } from './patch-view.jsx';
 import { TextReader } from './text-reader.jsx';
 import { delegatedMembers } from './timeline.js';
 import { DeferredTranscript, prepareTranscript } from './transcript-navigation.jsx';
-import { quotaWindow, remainingQuota } from './usage.js';
+import { contextWindow, quotaWindow, remainingQuota } from './usage.js';
 import { observeWindowHidden } from './window-visibility.js';
 
 const number = new Intl.NumberFormat('zh-CN');
@@ -33,32 +33,35 @@ function UsageStats({ stats }) {
   return stats.length > 0 && <dl>{stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 
-function UsagePanel({ usage, refreshing, accountQuota }) {
+function UsagePanel({ usage, refreshing, accountQuota, scope }) {
   const { tokens, recentTokens, limits, cost } = usage;
-  const contextUsed = Number.isFinite(tokens?.contextUsed) && tokens.contextUsed >= 0 ? tokens.contextUsed : undefined;
-  const contextLimit = Number.isFinite(tokens?.contextLimit) && tokens.contextLimit > 0 ? tokens.contextLimit : undefined;
+  const showSession = scope !== 'account';
+  const showAccount = scope !== 'context' && Boolean(accountQuota || limits?.length);
+  const { used: contextUsed, limit: contextLimit, usedPercent } = contextWindow(tokens);
   const hasContext = contextUsed !== undefined || contextLimit !== undefined;
   const contextAmount = !hasContext ? '' : contextUsed === undefined ? `上限 ${number.format(contextLimit)}`
     : contextLimit === undefined ? `已用 ${number.format(contextUsed)}` : `${number.format(contextUsed)} / ${number.format(contextLimit)}`;
-  const stats = tokenStats(tokens);
-  const recent = tokenStats(recentTokens);
-  if (Number.isFinite(cost?.amount) && cost.currency) {
+  const stats = showSession ? tokenStats(tokens) : [];
+  const recent = showSession ? tokenStats(recentTokens) : [];
+  if (showSession && Number.isFinite(cost?.amount) && cost.currency) {
     const amount = cost.amount > 0 && cost.amount < 0.000001 ? '<0.000001'
       : cost.amount.toLocaleString('zh-CN', { maximumFractionDigits: 6 });
     stats.push(['费用', `${amount} ${cost.currency}`]);
   }
   return <div className="usage-panel">
-    {(hasContext || stats.length > 0) && <section className="usage-group" aria-label="会话用量">
+    {showSession && (hasContext || stats.length > 0) && <section className="usage-group" aria-label="会话用量">
       <h3>会话用量</h3>
-      {hasContext && <UsageMeter label="上下文" amount={contextAmount} value={contextUsed} max={contextLimit} />}
+      {hasContext && <UsageMeter label="上下文" amount={contextAmount} value={contextUsed} max={contextLimit}>
+        {scope === 'context' && usedPercent !== undefined && <small>剩余 {Math.round(remainingQuota(usedPercent))}%</small>}
+      </UsageMeter>}
       <UsageStats stats={stats} />
     </section>}
     {recent.length > 0 && <section className="usage-group" aria-label="最近一次用量">
       <h3>最近一次用量</h3>
       <UsageStats stats={recent} />
     </section>}
-    {limits?.length > 0 && <section className="usage-group" aria-label="账号额度">
-      <h3>账号额度</h3>
+    {showAccount && limits?.length > 0 && <section className="usage-group" aria-label="账号额度">
+      {scope !== 'account' && <h3>账号额度</h3>}
       {limits.map(limit => {
         const reset = Number.isFinite(limit.resetsAt) ? new Date(limit.resetsAt * 1000) : null;
         const remaining = remainingQuota(limit.used);
@@ -70,11 +73,11 @@ function UsagePanel({ usage, refreshing, accountQuota }) {
         </UsageMeter>;
       })}
     </section>}
-    {accountQuota && !limits?.length && <p role="status">
+    {showAccount && !limits?.length && <p role="status">
       {refreshing ? '正在读取账号额度…' : '当前连接未提供账号额度。'}
     </p>}
-    {!accountQuota && !hasContext && !stats.length && !recent.length && !limits?.length && <p role="status">
-      {refreshing ? '正在读取用量…' : '当前没有可显示的用量。'}
+    {!showAccount && !hasContext && !stats.length && !recent.length && <p role="status">
+      {scope === 'context' ? '当前会话未提供上下文用量。' : refreshing ? '正在读取用量…' : '当前没有可显示的用量。'}
     </p>}
   </div>;
 }
@@ -428,7 +431,7 @@ export default function AgentInspector({ panel, work, close, extensionSearch, ex
   openArtifact, canPreviewArtifact, openImage }) {
   switch (panel.kind) {
     case 'usage':
-      return <UsagePanel usage={work.usage} refreshing={work.usageRefreshing} accountQuota={work.api?.accountQuota} />;
+      return <UsagePanel usage={work.usage} refreshing={work.usageRefreshing} accountQuota={work.api?.accountQuota} scope={panel.usageScope} />;
     case 'agents':
       return <AgentsPanel work={work} openSession={openSession} openTrace={openTrace} report={report} />;
     case 'subagent':

@@ -335,22 +335,34 @@ export const ComposerRuntime = memo(function ComposerRuntime({ models, options, 
   </button>;
 });
 
-export const ComposerQuota = memo(function ComposerQuota({ limits, refreshing, expanded, onSelect }) {
+function UsageRingButton({ label, scope, className, remaining, description, showPercent, expanded, onSelect }) {
+  return <button type="button" className={className} aria-label={label}
+    aria-expanded={expanded} aria-controls={expanded ? `usage-${scope}-panel` : undefined}
+    aria-description={description} title={`${label} · ${description}`}
+    onClick={event => onSelect('usage', event.currentTarget, { usageScope: scope, title: label })}>
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" strokeWidth="1.75" aria-hidden="true">
+      <circle className="usage-ring-track" cx="8" cy="8" r="5.5" />
+      {remaining !== undefined && <circle cx="8" cy="8" r="5.5" pathLength="100" stroke="currentColor"
+        strokeDasharray={`${remaining} 100`} transform="rotate(-90 8 8)" />}
+    </svg>
+    {showPercent && remaining !== undefined && <span className="sidebar-quota-value">{remaining}%</span>}
+  </button>;
+}
+
+export const SidebarQuota = memo(function SidebarQuota({ limits, refreshing, expanded, onSelect }) {
   const account = limits?.filter(limit => limit.id.startsWith('codex:'));
   const limit = account?.reduce((lowest, entry) => !lowest || entry.used > lowest.used ? entry : lowest, undefined);
   const remaining = limit && remainingQuota(limit.used);
   const description = limit ? `剩余 ${remaining}%${quotaWindow(limit.windowMinutes)}`
-    : refreshing ? '正在读取账号额度' : '暂无账号额度';
-  return <button type="button" className="composer-control composer-quota" aria-label="账号额度"
-    aria-expanded={expanded} aria-controls={expanded ? 'usage-panel' : undefined}
-    aria-description={description} title={description} onClick={event => onSelect('usage', event.currentTarget)}>
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" strokeWidth="1.75" aria-hidden="true">
-      <circle className="quota-track" cx="8" cy="8" r="5.5" />
-      {remaining !== undefined && <circle cx="8" cy="8" r="5.5" pathLength="100" stroke="currentColor"
-        strokeDasharray={`${remaining} 100`} transform="rotate(-90 8 8)" />}
-    </svg>
-    {remaining !== undefined && <span>{remaining}%</span>}
-  </button>;
+    : refreshing ? '正在读取订阅额度' : '暂无订阅额度';
+  return <UsageRingButton label="订阅额度" scope="account" className="sidebar-quota" remaining={remaining}
+    description={description} showPercent expanded={expanded} onSelect={onSelect} />;
+});
+
+export const ComposerContext = memo(function ComposerContext({ usedPercent, expanded, onSelect }) {
+  const remaining = usedPercent === undefined ? undefined : Math.round(remainingQuota(usedPercent));
+  return <UsageRingButton label="上下文余量" scope="context" className="composer-control composer-context" remaining={remaining}
+    description={remaining === undefined ? '暂无上下文余量' : `剩余 ${remaining}%`} expanded={expanded} onSelect={onSelect} />;
 });
 
 const GoalPanel = memo(function GoalPanel({ hasGoal, savedObjective, savedBudget, status, reason, capability, action, report, editOnOpen }) {
@@ -528,7 +540,8 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
   const detailsLabel = reasoningPanel ? '任务过程详情' : usagePanel ? '用量明细' : agentsPanel ? '代理与团队明细'
     : panel.kind === 'diff' ? '差异明细'
       : panel.kind === 'output' || panel.kind === 'extensions' ? `${title}正文` : undefined;
-  const id = ['goal', 'reasoning', 'usage'].includes(panel.kind) ? `${panel.kind}-panel` : undefined;
+  const id = usagePanel && panel.usageScope ? `usage-${panel.usageScope}-panel`
+    : ['goal', 'reasoning', 'usage'].includes(panel.kind) ? `${panel.kind}-panel` : undefined;
   const goal = panel.kind === 'goal' ? work.goal : undefined;
   const usage = goal?.tokens == null ? '' : [goal.tokens, goal.budget].filter(value => value != null)
     .map(value => value.toLocaleString('zh-CN')).join(' / ') + ' tokens';
@@ -554,7 +567,7 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
       </small>}
       {usage && <small className="panel-meta" title={usage}>{usage}</small>}
       {reasoningArchived && <small className="panel-meta">已归档</small>}
-      {usagePanel && <button type="button" className="panel-link usage-refresh" aria-disabled={work.usageRefreshing}
+      {usagePanel && panel.usageScope !== 'context' && <button type="button" className="panel-link usage-refresh" aria-disabled={work.usageRefreshing}
         onClick={() => { if (!work.usageRefreshing) work.refreshUsage().catch(report); }}>
         {work.usageRefreshing ? '刷新中…' : '刷新用量'}
       </button>}

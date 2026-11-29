@@ -8,3 +8,10 @@ export function quotaWindow(minutes) {
 export function remainingQuota(used) {
   return Math.round(Math.max(0, Math.min(100, 100 - used)) * 100) / 100;
 }
+
+export function contextWindow(tokens) {
+  const used = Number.isFinite(tokens?.contextUsed) && tokens.contextUsed >= 0 ? tokens.contextUsed : undefined;
+  const limit = Number.isFinite(tokens?.contextLimit) && tokens.contextLimit > 0 ? tokens.contextLimit : undefined;
+  const usedPercent = used !== undefined && limit !== undefined ? 100 * used / limit : undefined;
+  return { used, limit, usedPercent };
+}
