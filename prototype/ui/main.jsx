@@ -2,7 +2,8 @@ import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, u
 import { createRoot } from 'react-dom/client';
 import {
   ArrowUp, ChevronDown, FileText, Folder, FolderOpen,
-  Image, Network, PanelLeftClose, PanelLeftOpen, PanelRight, PanelsTopLeft, Paperclip, Pencil, Pin, Search, Square, SquarePen, SquareTerminal, X,
+  Image, Maximize2, Minimize2, Network, PanelLeftClose, PanelLeftOpen, PanelRight, PanelsTopLeft,
+  Paperclip, Pencil, Pin, Search, Square, SquarePen, SquareTerminal, X,
 } from 'lucide-react';
 import { agentBackends, sessionKey, sessionTitle } from './agent.js';
 import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, ComposerRuntime, GoalStrip } from './agent-controls.jsx';
@@ -12,6 +13,7 @@ import { FileReferenceName, ImageReference } from './file-reference-name.jsx';
 import { imageFileName, maxFileReferences } from './file-references.js';
 import { Interactions } from './interactions.jsx';
 import { FileMarkdown, prepareMarkdown } from './markdown.jsx';
+import { PreviewGrip, splitLimits, splitWorkspaceWidth } from './preview-split.jsx';
 import { ReasoningStrip } from './reasoning.jsx';
 import { startupWorkspace } from './recent-workspaces.js';
 import { SessionActions } from './session-actions.jsx';
@@ -35,9 +37,6 @@ const connectionLabels = { ready: '已连接', connecting: '正在连接', offli
 const routeLabels = { shared: '共享后台', stdio: '独立进程', fixture: '演示数据', remote: '远程服务' };
 const extensionCommands = { '/mcp': 'mcp', '/skills': 'skill', '/plugins': 'plugin', '/apps': 'connector', '/tools': 'tool' };
 const extensionTitles = { mcp: 'MCP 服务器', skill: '技能', plugin: '插件', connector: '连接器', tool: '工具' };
-// Readable side-by-side minimum for the conversation and file preview together.
-const splitWorkspaceWidth = 620;
-
 function workspaceRelativePath(cwd, filename) {
   const windows = windowsPath.test(cwd);
   const slashes = value => windows ? value.replaceAll('\\', '/') : value;
@@ -122,16 +121,18 @@ function App() {
   const tabPosition = canvas.position;
   const workspaceCanvases = useMemo(() => canvas.tabs.filter(tab => tab.workspace === config?.cwd), [canvas.tabs, config?.cwd]);
   const workspaceArea = useRef(null);
-  const [previewOverlay, setPreviewOverlay] = useState(false);
+  const [compactWorkspace, setCompactWorkspace] = useState(false);
+  const [previewExpanded, setPreviewExpanded] = useState(false);
+  const previewOverlay = compactWorkspace || previewExpanded;
   useLayoutEffect(() => {
     const element = workspaceArea.current;
     let overlay = element.clientWidth < splitWorkspaceWidth;
-    setPreviewOverlay(overlay);
+    setCompactWorkspace(overlay);
     const observer = new ResizeObserver(([entry]) => {
       const next = entry.contentRect.width < splitWorkspaceWidth;
       if (next === overlay) return;
       overlay = next;
-      setPreviewOverlay(next);
+      setCompactWorkspace(next);
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -655,6 +656,7 @@ function App() {
     previewFocus.current = focus;
     if (focus !== 'trigger') previewTrigger.current = null;
     setPreview(null);
+    setPreviewExpanded(false);
   }
 
   function closePreview(discard = false) {
@@ -1220,7 +1222,7 @@ function App() {
           <button aria-pressed={tab === 'files'} onClick={() => selectSidebarTab('files')}><Folder size={16} />文件</button>
         </nav>
       </Sidebar>}
-      <div ref={workspaceArea} className="workspace-area" data-preview-overlay={previewOverlay || undefined}>
+      <div ref={workspaceArea} className="workspace-area" style={splitLimits} data-preview-overlay={previewOverlay || undefined}>
         <main className="main" inert={readingOverlay}
           onFocusCapture={event => { conversationFocus.current = new WeakRef(event.target); }}>
           <div className={`conversation${rows.length || session || loading ? '' : ' conversation-empty'}`}>
@@ -1345,6 +1347,7 @@ function App() {
               closePreview();
             }
           }}>
+          {!previewOverlay && !preview.parked && <PreviewGrip />}
           {workspaceCanvases.length > 0 && <CanvasTabs tabs={workspaceCanvases} active={previewTabId}
             previewName={previewName} select={selectCanvasTab} create={() => editCanvas()} />}
           <header>
@@ -1358,6 +1361,11 @@ function App() {
                 title="固定预览" onClick={pinPreview}><Pin size={15} aria-hidden="true" /></button>}
               {editablePreview && <button type="button" className="icon-button preview-edit" aria-label="在画布中编辑"
                 title="在画布中编辑" onClick={() => editCanvas(preview)}><Pencil size={15} /></button>}
+              {!compactWorkspace && <button type="button" className="icon-button"
+                aria-label={previewExpanded ? '恢复并排' : '展开预览'} title={previewExpanded ? '恢复并排' : '展开预览'}
+                disabled={Boolean(interaction) && !previewExpanded} onClick={() => setPreviewExpanded(value => !value)}>
+                {previewExpanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              </button>}
               <button type="button" className="icon-button preview-close" aria-label={activeCanvas ? '关闭画布' : '关闭预览'}
                 title={activeCanvas ? '关闭画布' : '关闭预览'} onClick={() => closePreview()}><X size={16} /></button>
             </div>
