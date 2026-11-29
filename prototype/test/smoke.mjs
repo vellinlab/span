@@ -2037,7 +2037,7 @@ try {
     });
     await page.waitForFunction(() => innerWidth >= 360 && innerWidth < 395);
     await agentToggle.press('ArrowUp');
-    const compactAgentMenu = page.getByRole('group', { name: 'Agent 操作' });
+    const compactAgentMenu = page.getByRole('group', { name: '功能菜单选项' });
     await compactAgentMenu.waitFor();
     assert.ok(await compactAgentMenu.evaluate(menu => {
       const bounds = menu.getBoundingClientRect();
@@ -2045,7 +2045,7 @@ try {
       const last = menu.lastElementChild.getBoundingClientRect();
       return bounds.left >= frame.left && bounds.right <= frame.right && bounds.top >= frame.top &&
         menu.lastElementChild === document.activeElement && last.bottom <= bounds.bottom + 1;
-    }));
+    }), 'At 200% zoom the feature menu fits the conversation and scrolls to the selected entry');
     await compactAgentMenu.locator('button').last().press('Escape');
     await compactAgentMenu.waitFor({ state: 'detached' });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));

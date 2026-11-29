@@ -512,18 +512,20 @@ export const AgentMenu = memo(function AgentMenu({ api, hasGoal, models, modelId
       <span className="agent-menu-label">功能</span>
       <ChevronDown className="agent-menu-chevron" size={12} aria-hidden="true" />
     </button>
-    {open && <div ref={menu} id={menuId} role="group" className="agent-menu-entries popup-surface" aria-label="Agent 操作">
-      {entries.map(([kind, Icon, name, command]) => {
-        const detail = kind === 'settings' ? label : '';
-        return <button key={kind} type="button" aria-description={detail || command} onClick={() => {
-          setOpen(false);
-          onSelect(kind, trigger.current);
-        }}>
-          <Icon size={15} aria-hidden="true" />
-          {detail ? <span className="agent-menu-setting">{name}<small dir="auto" aria-hidden="true">{detail}</small></span> : name}
-          {command && <code aria-hidden="true">{command}</code>}
-        </button>;
-      })}
+    {open && <div className="agent-menu-popover">
+      <div ref={menu} id={menuId} role="group" className="agent-menu-entries popup-surface" aria-label="功能菜单选项">
+        {entries.map(([kind, Icon, name, command]) => {
+          const detail = kind === 'settings' ? label : '';
+          return <button key={kind} type="button" aria-description={detail || command} onClick={() => {
+            setOpen(false);
+            onSelect(kind, trigger.current);
+          }}>
+            <Icon size={15} aria-hidden="true" />
+            {detail ? <span className="agent-menu-setting">{name}<small dir="auto" aria-hidden="true">{detail}</small></span> : name}
+            {command && <code aria-hidden="true">{command}</code>}
+          </button>;
+        })}
+      </div>
     </div>}
   </div>;
 });

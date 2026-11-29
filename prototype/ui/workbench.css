@@ -999,7 +999,7 @@ p { margin-block: 0 12px; }
 }
 @container conversation (max-width: 456px) {
   .composer { padding-inline: 9px; }
-  .composer-bar { position: relative; gap: 4px; }
+  .composer-bar { anchor-name: --composer-toolbar; gap: 4px; }
   .composer-bar :is(.connection, .agent-menu .composer-control, .jump-latest, .composer-runtime, .composer-permission) {
     position: relative;
     display: grid;
@@ -1026,10 +1026,23 @@ p { margin-block: 0 12px; }
     box-shadow: 0 0 0 1px var(--composer);
   }
   .composer-bar .agent-menu { position: static; flex: none; }
+  .composer-bar .agent-menu-popover {
+    position: absolute;
+    position-anchor: --composer-toolbar;
+    inset: 4px anchor(right) calc(anchor(top) + 6px) anchor(left);
+    display: flex;
+    align-items: end;
+    justify-content: end;
+    z-index: 2;
+    pointer-events: none;
+  }
   .composer-bar .agent-menu-entries {
+    position: static;
+    min-width: min(142px, 100%);
     max-width: min(232px, 100%);
-    max-height: max(40px, 100cqb - 62px);
+    max-height: 100%;
     overflow: auto;
+    pointer-events: auto;
   }
 }
 @container conversation (max-width: 320px) {
@@ -1268,6 +1281,7 @@ p { margin-block: 0 12px; }
   .command-list button[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
 }
 .agent-menu { position: relative; flex: none; }
+.agent-menu-popover { display: contents; }
 .agent-menu .composer-control { max-width: min(168px, 25vw); }
 .agent-menu .composer-control[aria-expanded="true"] { background: var(--hover); }
 .agent-menu [aria-expanded="true"] .agent-menu-chevron { transform: rotate(180deg); }
