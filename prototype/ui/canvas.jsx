@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Eye, Pencil, Plus, Save } from 'lucide-react';
+import { Eye, Pencil, Save } from 'lucide-react';
+import { FileReferenceName } from './file-reference-name.jsx';
 import { FileMarkdown } from './markdown.jsx';
 import { TextFile } from './text-file.jsx';
 
@@ -76,21 +77,25 @@ export function useCanvas(refreshDirectory) {
   return { tabs, add, lookup, update, remove, save, closePrompt, setClosePrompt, position };
 }
 
-export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, create, previewName }) {
-  return <div className="canvas-tabs">
-    <div className="canvas-tab-list" role="group" aria-label="右侧标签">
-      {tabs.map(tab => {
-        const name = tab.name.split('/').at(-1);
-        return <button type="button" key={tab.id} title={tab.path || tab.name}
-          aria-label={name} aria-pressed={tab.id === active} onClick={() => select(tab)}>
-          <span>{name}</span>{canvasDirty(tab) && <i title="未保存" />}
-        </button>;
-      })}
-      {!active && previewName && <span className="canvas-preview-tab">{previewName}</span>}
-    </div>
-    <button type="button" className="icon-button" aria-label="新建画布" title="新建画布" onClick={create}>
-      <Plus size={15} aria-hidden="true" />
-    </button>
+export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previewName, previewPath }) {
+  const current = useRef(null);
+  const selection = active ?? previewPath;
+  useLayoutEffect(() => {
+    current.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+  }, [selection]);
+  return <div className="canvas-tab-list" role="group" aria-label="右侧标签">
+    {tabs.map(tab => {
+      const name = tab.name.split('/').at(-1) || '未命名画布';
+      const path = tab.path || tab.name;
+      const selected = tab.id === active;
+      return <button type="button" key={tab.id} title={path} ref={selected ? current : null}
+        aria-label={name} aria-pressed={selected} onClick={() => select(tab)}>
+        <FileReferenceName name={name} path={path} />{canvasDirty(tab) && <i title="未保存" />}
+      </button>;
+    })}
+    {!active && previewName && <span className="canvas-preview-tab" ref={current} aria-current="true">
+      <FileReferenceName name={previewName} path={previewPath} />
+    </span>}
   </div>;
 });
 
@@ -122,15 +127,15 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
     saveDraft();
   }}>
     <div className="canvas-toolbar">
+      {chooseName ? <input ref={filename} aria-label="文件名" value={name} placeholder="文件名或工作区相对路径"
+        onChange={event => update(tab.id, { [tab.copy ? 'copyName' : 'name']: event.target.value, error: null })}
+        onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) saveDraft(); }} />
+        : <span role="status">{tab.saving ? '正在保存…' : dirty ? '未保存' : tab.saved ? '已保存' : ''}</span>}
       <button type="button" className="icon-button" aria-label={edit ? '查看效果' : '继续编辑'}
         title={edit ? '查看效果' : '继续编辑'} onClick={() => {
           update(tab.id, { mode: edit ? 'preview' : 'edit' });
           if (!edit) requestAnimationFrame(() => editor.current?.focus());
         }}>{edit ? <Eye size={15} /> : <Pencil size={15} />}</button>
-      {chooseName ? <input ref={filename} aria-label="文件名" value={name} placeholder="文件名或工作区相对路径"
-        onChange={event => update(tab.id, { [tab.copy ? 'copyName' : 'name']: event.target.value, error: null })}
-        onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) saveDraft(); }} />
-        : <span role="status">{tab.saving ? '正在保存…' : dirty ? '未保存' : tab.saved ? '已保存' : ''}</span>}
       {tab.path && <button type="button" className="canvas-copy" disabled={tab.saving}
         onClick={() => {
           update(tab.id, { copy: !tab.copy, copyName: tab.path.replace(/(\.[^/.]+)?$/, ' 副本$1') });

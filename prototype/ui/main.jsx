@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   ArrowUp, ChevronDown, FileText, Folder, FolderOpen,
   Image, Maximize2, Minimize2, Network, PanelLeftClose, PanelLeftOpen, PanelRight, PanelsTopLeft,
-  Paperclip, Pencil, Pin, Search, Square, SquarePen, SquareTerminal, X,
+  Paperclip, Pencil, Pin, Plus, Search, Square, SquarePen, SquareTerminal, X,
 } from 'lucide-react';
 import { agentBackends, sessionKey, sessionTitle } from './agent.js';
 import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, ComposerContext, ComposerPermission,
@@ -1367,15 +1367,18 @@ function App() {
             }
           }}>
           {!previewOverlay && !preview.parked && <PreviewGrip />}
-          {workspaceCanvases.length > 0 && <CanvasTabs tabs={workspaceCanvases} active={previewTabId}
-            previewName={previewName} select={selectCanvasTab} create={() => editCanvas()} />}
-          <header>
-            {preview.kind === 'image' ? <Image size={16} aria-hidden="true" /> : <FileText size={16} aria-hidden="true" />}
-            <div className="preview-location">
-              <strong><FileReferenceName name={previewName || '未命名画布'} path={previewPath ?? ''} /></strong>
-              {previewDirectory && <span className="preview-directory" title={previewDirectory}>{previewDirectory}</span>}
-            </div>
+          <header className={workspaceCanvases.length ? 'preview-tab-header' : undefined}>
+            {workspaceCanvases.length ? <CanvasTabs tabs={workspaceCanvases} active={previewTabId}
+              previewName={previewName} previewPath={previewPath} select={selectCanvasTab} /> : <>
+              {preview.kind === 'image' ? <Image size={16} aria-hidden="true" /> : <FileText size={16} aria-hidden="true" />}
+              <div className="preview-location">
+                <strong><FileReferenceName name={previewName || '未命名画布'} path={previewPath ?? ''} /></strong>
+                {previewDirectory && <span className="preview-directory" title={previewDirectory}>{previewDirectory}</span>}
+              </div>
+            </>}
             <div className="preview-actions">
+              {workspaceCanvases.length > 0 && <button type="button" className="icon-button" aria-label="新建画布"
+                title="新建画布" onClick={() => editCanvas()}><Plus size={15} aria-hidden="true" /></button>}
               {preview.root && !preview.pinnedId && <button type="button" className="icon-button preview-pin" aria-label="固定预览"
                 title="固定预览" onClick={pinPreview}><Pin size={15} aria-hidden="true" /></button>}
               {editablePreview && <button type="button" className="icon-button preview-edit" aria-label="在画布中编辑"
