@@ -1773,6 +1773,9 @@ p { margin-block: 0 12px; }
 .quota { gap: 4px; }
 .quota-heading, .usage-panel dl > div { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; gap: 8px; }
 .quota-heading > :first-child { overflow-wrap: anywhere; }
+.account-quota .quota-label { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
+.account-quota .quota-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quota-period { flex: none; color: var(--muted); white-space: nowrap; }
 .usage-value, .usage-panel dd { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .usage-value { color: var(--accent); }
 .quota progress { width: 100%; height: 6px; accent-color: var(--accent); }
@@ -1783,6 +1786,8 @@ p { margin-block: 0 12px; }
 .usage-panel dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 3px 16px; }
 .usage-panel :is(dl, dd, p), .agent-groups p { margin: 0; }
 .agent-panel[data-kind="usage"] header { gap: 4px; }
+#usage-account-panel > header .panel-meta { margin-inline: 3px 0; }
+#usage-account-panel > header:not(:has(.usage-refresh-icon)) .icon-button { margin-inline-start: auto; }
 .usage-refresh { margin-inline-start: auto; min-inline-size: 68px; padding-block: 2px; text-align: center; }
 .usage-refresh-icon { margin-inline-start: auto; }
 :is(.usage-refresh, .usage-refresh-icon)[aria-disabled="true"] { cursor: default; }

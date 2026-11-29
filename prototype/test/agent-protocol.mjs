@@ -816,6 +816,23 @@ test('Codex adapter translates RPC, streams summaries, and routes different inte
     const account = await agent.accountQuota.read();
     assert.equal(account.plan, 'Plus');
     assert.equal(account.limits[0].used, 22);
+    const primary = { usedPercent: 30, windowDurationMins: 300 };
+    const secondary = { usedPercent: 40, windowDurationMins: 10080 };
+    responses['account/rateLimits/read'] = { rateLimits: { primary, secondary, planType: 'unknown' } };
+    responses['account/read'] = { account: { type: 'chatgpt', planType: 'pro' } };
+    const upgraded = await agent.accountQuota.read();
+    assert.equal(upgraded.plan, 'Pro 200');
+    assert.deepEqual(upgraded.limits.map(limit => limit.windowMinutes), [10080]);
+    responses['account/rateLimits/read'] = () => {
+      publish('agent', { method: 'account/rateLimits/updated', params: {
+        rateLimits: { primary, secondary, planType: 'pro' },
+      } });
+      return { rateLimits: { primary, secondary, planType: 'plus' } };
+    };
+    const stale = await agent.accountQuota.read();
+    assert.deepEqual(stale, { plan: 'Pro 200', limits: [] });
+    const live = events.pop().quota;
+    assert.deepEqual(live, upgraded);
     responses['mcpServerStatus/list'] = params => {
       assert.equal(params.threadId, ref.id);
       assert.equal(params.limit, 20);
@@ -1383,6 +1400,15 @@ test('Codex keeps Plus short and weekly windows and removes the short window for
     assert.deepEqual(mergeAccountQuota(plus, pro), pro);
     assert.equal(mostUsedPlanLimit(pro.limits).used, 20);
   }
+  const pro = normalizeCodexQuota({
+    rateLimits: { ...snapshot.rateLimits, planType: 'pro' },
+    rateLimitsByLimitId: { codex: { primary, secondary, planType: 'unknown' } },
+  });
+  assert.equal(pro.plan, 'Pro 200');
+  assert.deepEqual(pro.limits.map(limit => limit.windowMinutes), [10080]);
+  const unknown = normalizeCodexQuota({ rateLimits: { primary, secondary, planType: 'unknown' } });
+  assert.equal(unknown.plan, undefined);
+  assert.deepEqual(unknown.limits.map(limit => limit.windowMinutes), [300, 10080]);
 });
 
 test('Claude ACP normalizes subscription windows separately from session context', async t => {

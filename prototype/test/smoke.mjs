@@ -1121,19 +1121,25 @@ try {
   const accountUsage = usage.getByRole('region', { name: '账号额度' });
   await sessionUsage.getByText('140 / 512', { exact: true }).waitFor();
   await accountUsage.getByText('剩余 76%', { exact: true }).waitFor();
-  const weekly = accountUsage.getByRole('progressbar', { name: /项目共享额度与连续交付窗口 · 7 天$/ });
+  const weekly = accountUsage.getByRole('progressbar', { name: /项目共享额度与连续交付窗口 · 每周$/ });
   await weekly.waitFor();
   const usageSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
   await page.waitForFunction(() => Math.abs(innerWidth - 740) <= 2 && Math.abs(innerHeight - 520) <= 2);
   assert.ok(await weekly.evaluate(meter => {
     const quota = meter.closest('.quota');
-    const [name, percent] = quota.querySelector('.quota-heading').children;
+    const name = quota.querySelector('.quota-name');
+    const period = quota.querySelector('.quota-period');
+    const percent = quota.querySelector('.usage-value');
     const outer = quota.closest('.agent-panel-content');
-    const nameBox = name.getBoundingClientRect(), valueBox = percent.getBoundingClientRect();
-    return quota.dataset.nearLimit === 'true' && valueBox.left > nameBox.right && nameBox.height > valueBox.height
+    const nameBox = name.getBoundingClientRect();
+    const periodBox = period.getBoundingClientRect();
+    const valueBox = percent.getBoundingClientRect();
+    return quota.dataset.nearLimit === 'true' && name.scrollWidth > name.clientWidth
+      && name.closest('.quota-label').title === meter.getAttribute('aria-label')
+      && periodBox.left > nameBox.right && valueBox.left > periodBox.right && nameBox.height === valueBox.height
       && outer.scrollWidth === outer.clientWidth && meter.value === 8;
-  }), 'Long quota labels wrap while the percentage and meter remain intact');
+  }), 'A long quota name truncates without clipping its period or remaining percentage');
   assert.equal(await accountUsage.locator('time').getAttribute('datetime'), new Date(1795670400000).toISOString());
   const closeUsage = usage.getByRole('button', { name: '关闭面板' });
   const refreshUsage = usage.getByRole('button', { name: '刷新用量' });
