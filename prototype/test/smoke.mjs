@@ -2535,13 +2535,20 @@ try {
   await page.getByRole('button', { name: '文件', exact: true }).click();
   await page.getByRole('button', { name: '选择本地工作区', exact: true }).click();
   const location = sidebar.locator('.file-directory');
+  const locationHeader = sidebar.locator('.file-location');
+  const parentLocation = sidebar.locator('.file-parent');
+  const upDirectory = sidebar.getByRole('button', { name: '上一级', exact: true });
   await page.waitForFunction(() => document.querySelector('.file-directory')?.textContent === 'review-workspace');
+  assert.equal(await parentLocation.count(), 0);
+  assert.equal(await upDirectory.count(), 0);
   await sidebar.getByRole('button', { name: 'workbench-guides', exact: true }).press('Enter');
+  assert.equal(await parentLocation.textContent(), 'review-workspace');
   await sidebar.getByRole('button', { name: 'interface-review', exact: true }).press('Enter');
+  assert.equal(await parentLocation.textContent(), 'workbench-guides');
   assert.equal(await location.textContent(), 'interface-review');
   assert.equal(await location.getAttribute('title'), reviewDirectory);
   assert.ok(await location.evaluate(element => element === document.activeElement));
-  const upDirectory = sidebar.getByRole('button', { name: '上一级', exact: true });
+  assert.equal(await upDirectory.getAttribute('title'), '上一级 · workbench-guides');
   await page.keyboard.press('Tab');
   assert.ok(await upDirectory.evaluate(element => element === document.activeElement));
 
@@ -2578,6 +2585,21 @@ try {
       range.getBoundingClientRect().right <= element.getBoundingClientRect().right;
   }), 'The side list clips the long filename stem while keeping its suffix visible');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-file-location-narrow.png') });
+  const directoryWidth = await page.evaluate(() => innerWidth);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, directoryWidth);
+  assert.ok(await locationHeader.evaluate(header => {
+    const location = header.querySelector('.file-directory');
+    const parent = header.querySelector('.file-parent');
+    const up = header.querySelector('.file-up').getBoundingClientRect();
+    const sidebar = header.closest('.sidebar').getBoundingClientRect();
+    return parent.scrollWidth === parent.clientWidth && location.scrollWidth === location.clientWidth &&
+      parent.getBoundingClientRect().bottom <= location.getBoundingClientRect().top &&
+      location.getBoundingClientRect().right < up.left && up.right <= sidebar.right;
+  }), 'Both directory names and the parent control fit together at 125% zoom');
+  await captureZoomedWindow(page, '-file-location-125');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(width => innerWidth === width, directoryWidth);
 
   await previewContent.press('End');
   await page.waitForFunction(() => document.querySelector('#file-preview .preview-content').scrollTop > 100);
@@ -2710,26 +2732,37 @@ try {
     });
   });
   await denseFolder.press('Enter');
-  const denseList = sidebar.locator('.file-list[data-items="2001"]');
+  const denseList = sidebar.locator('.file-list[data-items="2000"]');
   const firstFile = denseList.getByRole('button', { name: '验收-0000.txt', exact: true });
   const secondFile = denseList.getByRole('button', { name: '验收-0001.txt', exact: true });
   const lastFile = denseList.getByRole('button', { name: '验收-1999.txt', exact: true });
   await firstFile.focus();
   assert.ok(await denseList.evaluate(list => list.querySelectorAll('button').length <= Math.ceil(list.clientHeight / 32) + 16));
+  const headerAtTop = await locationHeader.boundingBox();
   await denseList.evaluate(list => { list.scrollTop = list.scrollHeight; });
   await lastFile.waitFor();
+  assert.deepEqual(await locationHeader.boundingBox(), headerAtTop);
+  assert.ok(await upDirectory.evaluate(button => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  }), 'The parent directory control stays reachable after scrolling 2,000 files');
   assert.equal(await firstFile.getAttribute('tabindex'), '-1');
   await page.keyboard.press('Tab');
   assert.ok(await secondFile.evaluate(file => file === document.activeElement));
   await secondFile.press('End');
   assert.ok(await lastFile.evaluate(file => file === document.activeElement && file.closest('.file-list').scrollTop > 60000));
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-file-location-dense.png') });
   await lastFile.press('Enter');
   await previewContent.getByText('最后一个文件可以打开。', { exact: true }).waitFor();
   await previewContent.press('Escape');
   assert.ok(await lastFile.evaluate(file => file === document.activeElement));
   await lastFile.press('Home');
   assert.ok(await upDirectory.evaluate(button => button === document.activeElement));
-  console.log('Verified viewport file mounting, keyboard navigation past unmounted rows, and preview focus in a 2,000-file directory.');
+  await upDirectory.press('ArrowDown');
+  assert.ok(await firstFile.evaluate(file => file === document.activeElement && file.closest('.file-list').scrollTop === 0));
+  await firstFile.press('Shift+Tab');
+  assert.ok(await upDirectory.evaluate(button => button === document.activeElement));
+  console.log('Verified fixed folder navigation, viewport file mounting, and preview focus in a 2,000-file directory.');
 
   try {
     await verifyWorkspaceCanvas(app, page, sidebar, preview, reviewWorkspace, screenshot);
