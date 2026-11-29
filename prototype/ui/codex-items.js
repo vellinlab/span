@@ -128,18 +128,30 @@ export function normalizeUsage(usage) {
   } };
 }
 
-export function normalizeLimits(params) {
+const planNames = new Map([['free', 'Free'], ['go', 'Go'], ['plus', 'Plus'], ['prolite', 'Pro 100'],
+  ['pro', 'Pro 200'], ['promax', 'Pro 500'], ['team', 'Team'], ['business', 'Business'],
+  ['enterprise', 'Enterprise'], ['edu', 'Edu']]);
+const weeklyProPlans = new Set(['prolite', 'pro', 'promax']);
+
+export function codexQuotaPlan(params) {
+  const plan = params.rateLimitsByLimitId?.codex?.planType ?? params.rateLimits?.planType;
+  return plan === 'unknown' ? undefined : plan;
+}
+
+export function normalizeCodexQuota(params, planType = codexQuotaPlan(params)) {
   const buckets = Object.entries(params.rateLimitsByLimitId ?? {});
   const primary = params.rateLimits;
   if (primary && !buckets.some(([id, bucket]) => id === (primary.limitId ?? 'codex') ||
     (bucket.limitId && bucket.limitId === primary.limitId))) {
     buckets.unshift([primary.limitId ?? 'codex', primary]);
   }
-  return buckets.flatMap(([id, bucket]) => ['primary', 'secondary'].flatMap(key => {
+  const limits = buckets.flatMap(([id, bucket]) => ['primary', 'secondary'].flatMap(key => {
     const window = bucket[key];
     if (!Number.isFinite(window?.usedPercent)) return [];
+    if (id === 'codex' && weeklyProPlans.has(planType) && window.windowDurationMins === 300) return [];
     return [{ id: id + ':' + key, label: bucket.limitName ?? (id === 'codex' ? 'Codex' : id),
       used: window.usedPercent, windowMinutes: window.windowDurationMins, resetsAt: window.resetsAt,
       ...(id !== 'codex' && { scope: 'specific' }) }];
   }));
+  return { plan: planNames.get(planType), limits };
 }

@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive, ArrowLeft, BookOpen, Brain, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleGauge, ClipboardCheck, Ellipsis,
-  GitFork, Goal, ListTree, MessageSquare, Pencil, Pin, Plug, Shield, SlidersHorizontal, Trash2, Users, X, Zap,
+  GitFork, Goal, ListTree, MessageSquare, Pencil, Pin, Plug, RefreshCw, Shield, SlidersHorizontal, Trash2, Users, X, Zap,
 } from 'lucide-react';
 import { ReasoningText } from './reasoning.jsx';
 import { LatestMessageButton } from './transcript-navigation.jsx';
@@ -349,13 +349,13 @@ function UsageRingButton({ label, scope, className, remaining, description, show
   </button>;
 }
 
-export const SidebarQuota = memo(function SidebarQuota({ provider, limits, refreshing, expanded, onSelect }) {
-  const limit = mostUsedPlanLimit(limits);
+export const SidebarQuota = memo(function SidebarQuota({ provider, account, refreshing, expanded, onSelect }) {
+  const limit = mostUsedPlanLimit(account?.limits);
   const remaining = limit && remainingQuota(limit.used);
   const description = limit ? `剩余 ${remaining}%${quotaWindow(limit.windowMinutes)}`
     : refreshing ? '正在读取订阅额度' : '暂无订阅额度';
   return <UsageRingButton label="订阅额度" scope="account" className="sidebar-quota" remaining={remaining}
-    description={`${provider} · ${description}`} showPercent expanded={expanded} onSelect={onSelect} />;
+    description={[provider, account?.plan, description].filter(Boolean).join(' · ')} showPercent expanded={expanded} onSelect={onSelect} />;
 });
 
 export const ComposerContext = memo(function ComposerContext({ usedPercent, expanded, onSelect }) {
@@ -531,6 +531,10 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
   const title = panel.title ?? titles[panel.kind];
   const reasoningPanel = panel.kind === 'reasoning';
   const usagePanel = panel.kind === 'usage';
+  const accountPanel = usagePanel && panel.usageScope === 'account';
+  const canRefreshUsage = usagePanel && panel.usageScope !== 'context' &&
+    (work.api?.accountQuota?.read || (!accountPanel && work.api?.usage));
+  const refreshLabel = work.usageRefreshing ? '刷新中…' : '刷新用量';
   const agentsPanel = panel.kind === 'agents';
   const inspect = usagePanel || agentsPanel || ['subagent', 'diff', 'extensions'].includes(panel.kind);
   const readingMemberHistory = panel.kind === 'subagent' && readingMember === panelId;
@@ -566,11 +570,12 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
       </small>}
       {usage && <small className="panel-meta" title={usage}>{usage}</small>}
       {reasoningArchived && <small className="panel-meta">已归档</small>}
-      {usagePanel && (panel.usageScope === 'account' ? work.api?.accountQuota?.read
-        : panel.usageScope !== 'context' && (work.api?.usage || work.api?.accountQuota?.read)) &&
-        <button type="button" className="panel-link usage-refresh" aria-disabled={work.usageRefreshing}
+      {accountPanel && work.usage.account?.plan && <small className="panel-meta">{work.usage.account.plan}</small>}
+      {canRefreshUsage &&
+        <button type="button" className={accountPanel ? 'icon-button usage-refresh-icon' : 'panel-link usage-refresh'}
+          aria-label={refreshLabel} title={accountPanel ? refreshLabel : undefined} aria-disabled={work.usageRefreshing}
           onClick={() => { if (!work.usageRefreshing) work.refreshUsage(panel.usageScope).catch(report); }}>
-        {work.usageRefreshing ? '刷新中…' : '刷新用量'}
+          {accountPanel ? <RefreshCw size={14} aria-hidden="true" /> : refreshLabel}
       </button>}
       {memberSession && <button type="button" className="panel-link" disabled={!canResumeMember}
         onClick={() => openSession(memberSession)}>打开会话</button>}

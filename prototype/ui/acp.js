@@ -228,7 +228,7 @@ export function createAcp({ id: backend, label, childSessionKey }, { generation,
           updateUsage(state, update);
           if (claude) {
             const limits = claudeAccountLimits(update._meta?.['_claude/rateLimit']);
-            if (limits.length) onEvent({ kind: 'quota', limits });
+            if (limits.length) onEvent({ kind: 'quota', quota: { limits } });
           }
         }
         return;

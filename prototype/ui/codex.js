@@ -1,6 +1,6 @@
 import { connectRpc } from './agent-rpc.js';
 import { sessionKey } from './agent.js';
-import { normalizeItem, normalizeLimits, normalizeRun, normalizeUsage, patches, planSteps } from './codex-items.js';
+import { codexQuotaPlan, normalizeCodexQuota, normalizeItem, normalizeRun, normalizeUsage, patches, planSteps } from './codex-items.js';
 import { fileReferencePreview, fileReferenceText } from './file-references.js';
 import { historyRows, mergeHistory } from './timeline.js';
 
@@ -134,6 +134,7 @@ function createCodex(backend, { generation, cwd, location, onEvent }) {
   const reviews = new Map();
   const reviewPageEdges = new Map();
   let pinnedSectionId;
+  let quotaPlan;
   const ref = id => ({ backend, location, id });
   const session = (thread, overrides = { cwd: undefined }) => ({
     ref: ref(thread.id), cwd: thread.cwd ?? overrides.cwd, title: thread.name,
@@ -283,7 +284,8 @@ function createCodex(backend, { generation, cwd, location, onEvent }) {
     }
 
     if (method === 'account/rateLimits/updated') {
-      onEvent({ kind: 'quota', limits: normalizeLimits(params) });
+      quotaPlan = codexQuotaPlan(params) ?? quotaPlan;
+      onEvent({ kind: 'quota', quota: normalizeCodexQuota(params, quotaPlan) });
       return;
     }
     if (!threadId) return;
@@ -649,7 +651,16 @@ function createCodex(backend, { generation, cwd, location, onEvent }) {
       },
       accountQuota: {
         async read() {
-          return normalizeLimits(await request('account/rateLimits/read', null));
+          const previousPlan = quotaPlan;
+          const snapshot = await request('account/rateLimits/read', null);
+          let plan = codexQuotaPlan(snapshot);
+          if (!plan && !quotaPlan && snapshot.rateLimits) {
+            const account = await request('account/read', { refreshToken: false }).catch(() => null);
+            plan = account?.account?.planType;
+          }
+          if (quotaPlan !== previousPlan && plan && quotaPlan !== plan) return normalizeCodexQuota({}, quotaPlan);
+          quotaPlan = plan ?? quotaPlan;
+          return normalizeCodexQuota(snapshot, quotaPlan);
         },
       },
       delegation: { observe: true, watchTranscript: watchChildTranscript, resumeMemberSession: true },

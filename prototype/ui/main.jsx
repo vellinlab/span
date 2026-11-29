@@ -772,7 +772,7 @@ function App() {
         const state = interaction ? (interaction.kind === 'approval' ? '等待审批' : '等待回答') : running ? '运行中' : connectionLabel;
         const context = contextPercent === undefined ? undefined
           : `${contextUsed.toLocaleString('zh-CN')} / ${contextLimit.toLocaleString('zh-CN')}（${contextPercent}%）`;
-        const limits = work.usage.limits?.map(limit => `${limit.label} 已用 ${limit.used}%`).join(' · ');
+        const limits = work.usage.account?.limits.map(limit => `${limit.label} 已用 ${limit.used}%`).join(' · ');
         showPanel('output', input.current, {
           title: '会话状态',
           text: [['会话', sessionTitle(session)], ['会话 ID', session?.ref.id], ['Agent', backendName], ['主机', host],
@@ -1232,7 +1232,7 @@ function App() {
               <SquarePen size={16} aria-hidden="true" /><span className="sidebar-tool-label">会话</span></button>
             <button aria-label="文件" aria-pressed={tab === 'files'} onClick={() => selectSidebarTab('files')}>
               <Folder size={16} aria-hidden="true" /><span className="sidebar-tool-label">文件</span></button>
-            {connection === 'ready' && api?.accountQuota && <SidebarQuota provider={backendName} limits={work.usage.limits}
+            {connection === 'ready' && api?.accountQuota && <SidebarQuota provider={backendName} account={work.usage.account}
               refreshing={work.usageRefreshing} expanded={accountPanel} onSelect={onAgentMenuSelect} />}
           </nav>
           {accountPanel && <AgentPanel panel={panel} work={work} onClose={closePanel} report={report} />}

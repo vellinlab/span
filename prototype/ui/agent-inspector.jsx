@@ -8,7 +8,7 @@ import { PatchView } from './patch-view.jsx';
 import { TextReader } from './text-reader.jsx';
 import { delegatedMembers } from './timeline.js';
 import { DeferredTranscript, prepareTranscript } from './transcript-navigation.jsx';
-import { contextWindow, quotaWindow, remainingQuota } from './usage.js';
+import { contextWindow, quotaPeriod, quotaWindow, remainingQuota } from './usage.js';
 import { observeWindowHidden } from './window-visibility.js';
 
 const number = new Intl.NumberFormat('zh-CN');
@@ -34,7 +34,8 @@ function UsageStats({ stats }) {
 }
 
 function UsagePanel({ usage, refreshing, accountQuota, scope }) {
-  const { tokens, recentTokens, limits, cost } = usage;
+  const { tokens, recentTokens, account, cost } = usage;
+  const limits = scope === 'account' ? account?.limits.filter(limit => limit.scope !== 'specific') : account?.limits;
   const showSession = scope !== 'account';
   const showAccount = scope !== 'context' && Boolean(accountQuota || limits?.length);
   const { used: contextUsed, limit: contextLimit, usedPercent } = contextWindow(tokens);
@@ -61,11 +62,13 @@ function UsagePanel({ usage, refreshing, accountQuota, scope }) {
       <UsageStats stats={recent} />
     </section>}
     {showAccount && limits?.length > 0 && <section className="usage-group" aria-label="账号额度">
-      {scope !== 'account' && <h3>账号额度</h3>}
+      {scope !== 'account' && <h3>{account?.plan ? `账号额度 · ${account.plan}` : '账号额度'}</h3>}
       {limits.map(limit => {
         const reset = Number.isFinite(limit.resetsAt) ? new Date(limit.resetsAt * 1000) : null;
         const remaining = remainingQuota(limit.used);
-        return <UsageMeter key={limit.id} label={limit.label + quotaWindow(limit.windowMinutes)}
+        const label = scope === 'account' ? (limit.windowMinutes === 10080 ? '每周' : quotaPeriod(limit.windowMinutes) || '当前周期')
+          : limit.label + quotaWindow(limit.windowMinutes);
+        return <UsageMeter key={limit.id} label={label}
           amount={`剩余 ${number.format(remaining)}%`} value={remaining} max={100} nearLimit={remaining <= 10}>
           {reset && Number.isFinite(reset.valueOf()) && <time dateTime={reset.toISOString()} title={reset.toLocaleString('zh-CN')}>
             {reset.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} 重置
