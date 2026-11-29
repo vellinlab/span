@@ -154,6 +154,10 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.waitForFunction(width => Math.abs(innerWidth - width / 1.25) <= 2, standardWidth);
   assert.ok(await singleHeader(), 'Canvas keeps its tab and actions reachable at 125% zoom.');
   assert.ok(await editor.evaluate(element => document.activeElement === element));
+  assert.ok(await editor.evaluate(element => {
+    const style = getComputedStyle(element);
+    return element.matches(':focus-visible') && style.borderInlineStartWidth === '0px' && style.boxShadow !== 'none';
+  }), 'The focused editor has an inset indicator instead of a colored pane edge.');
   if (screenshot) {
     // Capture the client area through Electron to keep the full window at non-default zoom.
     const png = await app.evaluate(async ({ BrowserWindow }) => {
@@ -164,8 +168,45 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
+  await editor.fill([
+    '# 工作区画布', '',
+    '并排编辑时保留会话。在 **右侧画布** 预览 Markdown，再打开保存后的文件检查同一份排版。', '',
+    '## 验收项', '',
+    '- 检查标题和正文间距',
+    '  - 核对嵌套列表的缩进',
+    '- 按 `Ctrl+S` 保存', '',
+    '| 平台 | 场景 |', '| --- | --- |', '| Windows | 并排编辑 |', '| EL8 | 文件预览 |', '',
+  ].join('\n'));
+  await preview.getByRole('button', { name: '展开预览', exact: true }).click();
+  await page.locator('.workspace-area[data-preview-overlay]').waitFor();
+  const sourceColumn = await editor.evaluate(element => {
+    const style = getComputedStyle(element);
+    const bounds = element.getBoundingClientRect();
+    const left = bounds.left + parseFloat(style.paddingLeft);
+    const right = bounds.right - parseFloat(style.paddingRight);
+    return { left, right };
+  });
   await preview.getByRole('button', { name: '查看效果', exact: true }).click();
-  await preview.getByRole('heading', { name: '工作区画布', exact: true }).waitFor();
+  const renderedCanvas = preview.getByRole('region', { name: '画布预览', exact: true }).locator('.canvas-rendered');
+  await renderedCanvas.getByRole('heading', { name: '工作区画布', exact: true }).waitFor();
+  assert.ok(await renderedCanvas.locator('.prose').evaluate((prose, source) => {
+    const { left, right, width } = prose.getBoundingClientRect();
+    return width === 736 && Math.abs(left - source.left) <= 1 && Math.abs(right - source.right) <= 1;
+  }, sourceColumn), 'The expanded editor and Markdown preview share the same reading column.');
+  await preview.getByRole('button', { name: '恢复并排', exact: true }).click();
+  await page.locator('.workspace-area:not([data-preview-overlay])').waitFor();
+  const readingLayout = view => view.evaluate(element => {
+    const frame = element.getBoundingClientRect();
+    return ['.prose', 'h1', 'p', 'strong', 'h2', 'ul ul li', '.table-scroll'].map(selector => {
+      const node = element.querySelector(selector);
+      const box = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      return { x: box.x - frame.x, y: box.y - frame.y, width: box.width, height: box.height,
+        size: style.fontSize, leading: style.lineHeight, weight: style.fontWeight };
+    });
+  });
+  const canvasLayout = await readingLayout(renderedCanvas);
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas-reading.png') });
   await preview.getByRole('button', { name: '保存', exact: true }).click();
   await preview.getByText('已保存', { exact: true }).waitFor();
   await sidebar.getByRole('button', { name: '验收文稿.md', exact: true }).waitFor();
@@ -185,6 +226,14 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await preview.getByText('已保存', { exact: true }).waitFor();
   assert.match(await readFile(join(workspace, 'runner-copy.js'), 'utf8'), /\/\/ canvas\r\n$/);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
+  await preview.waitFor({ state: 'detached' });
+  await open('验收文稿.md');
+  const fileReading = preview.locator('.preview-content[data-kind="markdown"]');
+  await fileReading.getByRole('heading', { name: '工作区画布', exact: true }).waitFor();
+  assert.deepEqual(await readingLayout(fileReading), canvasLayout,
+    'Opening the same document from Files preserves the preview column, typography and list indentation.');
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-file-reading.png') });
+  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
   await preview.waitFor({ state: 'detached' });
   console.log('Verified native workspace previews for PDF, DOCX, XLSX and highlighted code, plus editable Canvas tabs, save, and external file conflicts.');
 }
