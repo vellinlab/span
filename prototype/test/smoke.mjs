@@ -930,7 +930,7 @@ try {
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-composer-runtime.png') });
   await quickModel.press('Enter');
   const activeModel = modelChoices.getByRole('option', { selected: true });
-  assert.match(await activeModel.textContent(), /后端默认/);
+  assert.equal(await activeModel.textContent(), 'Fixture', 'The model list marks the model restored with the session');
   assert.ok(await activeModel.evaluate(element => document.activeElement === element));
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-composer-models.png') });
   await page.keyboard.press('End');
