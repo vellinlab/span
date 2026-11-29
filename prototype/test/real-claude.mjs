@@ -197,6 +197,14 @@ try {
 
   await open(true);
   await narrow();
+  const quota = page.getByRole('button', { name: '订阅额度', exact: true });
+  await quota.waitFor();
+  assert.match(await quota.getAttribute('aria-description'), /^Claude Code · /);
+  await quota.press('Enter');
+  const subscription = page.getByRole('region', { name: '订阅额度', exact: true });
+  await subscription.getByText('等待后端上报订阅额度。', { exact: true }).waitFor();
+  assert.equal(await subscription.getByRole('button', { name: '刷新用量' }).count(), 0);
+  await subscription.getByRole('button', { name: '关闭面板' }).press('Escape');
   await send(initial);
   const reasoning = page.getByRole('button', { name: '实时任务进度' });
   await reasoning.getByText(reasoningStart, { exact: true }).waitFor();

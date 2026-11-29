@@ -2,6 +2,7 @@ import { connectRpc, jsonRpc } from './agent-rpc.js';
 import { acpOperation, acpReplay, acpTurn, acpTurnId } from './acp-items.js';
 import { createAcpSubagents } from './acp-subagents.js';
 import { createAcpTaskTraces } from './acp-task-traces.js';
+import { claudeAccountLimits } from './claude-usage.js';
 import { attachmentArtifacts, attachmentName, fileReferenceText } from './file-references.js';
 import { createKiloGoals } from './kilo-goals.js';
 
@@ -223,7 +224,13 @@ export function createAcp({ id: backend, label, childSessionKey }, { generation,
         return;
       }
       case 'usage_update':
-        if (state === active) updateUsage(state, update);
+        if (state === active) {
+          updateUsage(state, update);
+          if (claude) {
+            const limits = claudeAccountLimits(update._meta?.['_claude/rateLimit']);
+            if (limits.length) onEvent({ kind: 'quota', quota: { limits } });
+          }
+        }
         return;
       case 'async_task_spawned':
         if (claude && state === active && !state.turn && update.taskType === 'turn' && typeof update.asyncTaskId === 'string') {
@@ -448,6 +455,7 @@ export function createAcp({ id: backend, label, childSessionKey }, { generation,
 
   const adapter = {
     commands, modes, localFileReferences: local, sessionModels: true,
+    ...(claude && { accountQuota: {} }),
     get localImageInputs() { return Boolean(local && capabilities?.promptCapabilities?.image); },
     async open() {
       await window.span.request('agent.start', { generation, cwd, backend, ssh: location.host });

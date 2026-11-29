@@ -7,7 +7,7 @@ import { acpReplay } from '../ui/acp-items.js';
 import { createAcpTaskTraces } from '../ui/acp-task-traces.js';
 import acpHttp from '../desktop/acp-http.cjs';
 import { agentBackends, createAgent, mergeStartupSessions, sessionKey } from '../ui/agent.js';
-import { normalizeItem } from '../ui/codex-items.js';
+import { normalizeCodexQuota, normalizeItem } from '../ui/codex-items.js';
 import { reconcileRoster, recordRosterUpdate, updateRoster } from '../ui/delegation.js';
 import { attachmentArtifacts, fileReferencePreview, fileReferenceText, parseFileReferences } from '../ui/file-references.js';
 import { watchPiTeamTranscript } from '../ui/pi-teams.js';
@@ -16,6 +16,7 @@ import { indexOutput, indexText, LINES_PER_PAGE, readOutputRange, readTextPage }
 import { activityFailurePreview, applyTimeline, delegatedMembers, groupedTimelineLayout, hasReasoningSection, historyRows,
   itemKey, mergeHistory, sameTranscriptRows, timelineLayout, turnReasoning, turnReasoningRows, visibleRow } from '../ui/timeline.js';
 import { workspacePathKey } from '../ui/workspace-path.js';
+import { mergeAccountQuota, mostUsedPlanLimit } from '../ui/usage.js';
 
 const local = { kind: 'local' };
 const remote = { kind: 'ssh', host: 'dev' };
@@ -723,6 +724,7 @@ test('Codex adapter translates RPC, streams summaries, and routes different inte
     'turn/start': { turn: { id: 'run', status: 'inProgress' } },
     'thread/goal/set': { goal: { objective: 'Ship', status: 'active', tokenBudget: 100 } },
     'account/rateLimits/read': { rateLimits: { primary: { usedPercent: 22, windowDurationMins: 60 } } },
+    'account/read': { account: { type: 'chatgpt', planType: 'plus' } },
   };
   globalThis.window = { span: {
     onEvent(callback) {
@@ -811,7 +813,9 @@ test('Codex adapter translates RPC, streams summaries, and routes different inte
     });
     await agent.goal.update(ref, { kind: 'resume' });
     assert.deepEqual(requests.at(-1)[1].packet.params, { threadId: ref.id, origin: 'user', status: 'active' });
-    assert.equal((await agent.usage()).limits[0].used, 22);
+    const account = await agent.accountQuota.read();
+    assert.equal(account.plan, 'Plus');
+    assert.equal(account.limits[0].used, 22);
     responses['mcpServerStatus/list'] = params => {
       assert.equal(params.threadId, ref.id);
       assert.equal(params.limit, 20);
@@ -1364,6 +1368,69 @@ test('late fragments leave the completed transcript and its layout unchanged', (
   assert.equal(updated[0], rows[0]);
   assert.equal(updated[1], rows[1]);
   assert.equal(timelineLayout(rows), layout);
+});
+
+test('Codex keeps Plus short and weekly windows and removes the short window for Pro tiers', () => {
+  const primary = { windowDurationMins: 300, usedPercent: 50 };
+  const secondary = { windowDurationMins: 10080, usedPercent: 20 };
+  const snapshot = { rateLimits: { limitId: 'codex', planType: 'plus', primary, secondary } };
+  const plus = normalizeCodexQuota(snapshot);
+  assert.equal(plus.plan, 'Plus');
+  assert.deepEqual(plus.limits.map(limit => limit.windowMinutes), [300, 10080]);
+  for (const planType of ['prolite', 'pro', 'promax']) {
+    const pro = normalizeCodexQuota({ rateLimits: { ...snapshot.rateLimits, planType } });
+    assert.deepEqual(pro.limits.map(limit => limit.windowMinutes), [10080]);
+    assert.deepEqual(mergeAccountQuota(plus, pro), pro);
+    assert.equal(mostUsedPlanLimit(pro.limits).used, 20);
+  }
+});
+
+test('Claude ACP normalizes subscription windows separately from session context', async t => {
+  const generation = 46;
+  const events = [];
+  let receive;
+  const emit = data => receive({ event: 'agent', generation, data });
+  globalThis.window = { span: {
+    onEvent(callback) { receive = callback; return () => {}; },
+    async request(method, { packet } = {}) {
+      if (method === 'agent.start') receive({ event: 'agent-route', generation, data: 'stdio' });
+      if (packet?.method === 'initialize') emit({ id: packet.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+      if (packet?.method === 'session/new') emit({ id: packet.id, result: { sessionId: 'claude-usage' } });
+    },
+  } };
+  const agent = await createAgent('claude', { generation, location: local, cwd: '/work', onEvent: event => events.push(event) });
+  t.after(() => { agent.close(); delete globalThis.window; });
+  await agent.open();
+  const { session: { ref } } = await agent.sessions.start();
+  assert.ok(agent.accountQuota);
+  assert.equal(agent.accountQuota.read, undefined);
+
+  function report(rateLimit, sessionId = ref.id) {
+    emit({ method: 'session/update', params: { sessionId, update: {
+      sessionUpdate: 'usage_update', used: 270, size: 1000, _meta: { '_claude/rateLimit': rateLimit },
+    } } });
+  }
+
+  const snapshot = { status: 'allowed', unifiedWindows: {
+    five_hour: { utilization: 0.24, resetsAt: 1700000000 },
+    seven_day: { utilization: 0.65 },
+    seven_day_opus: { utilization: 0.88 },
+  } };
+  report(snapshot, 'another-session');
+  assert.equal(events.some(event => event.kind === 'quota'), false);
+  report(snapshot);
+  const limits = events.findLast(event => event.kind === 'quota').quota.limits;
+  assert.deepEqual(limits.map(({ id, used, windowMinutes, scope }) => [id, used, windowMinutes, scope]), [
+    ['five_hour', 24, 300, undefined], ['seven_day', 65, 10080, undefined], ['seven_day_opus', 88, 10080, 'specific'],
+  ]);
+  assert.equal(limits[0].resetsAt, 1700000000);
+  assert.equal(mostUsedPlanLimit(limits).id, 'seven_day');
+  assert.deepEqual(await agent.usage(ref), { tokens: { contextUsed: 270, contextLimit: 1000 } });
+  report({ status: 'allowed_warning', utilization: 0.9, resetsAt: 1700000000 });
+  assert.equal(events.findLast(event => event.kind === 'quota').quota.limits[0].used, 90);
+  const quotaCount = events.filter(event => event.kind === 'quota').length;
+  report({ status: 'allowed' });
+  assert.equal(events.filter(event => event.kind === 'quota').length, quotaCount);
 });
 
 test('Claude ACP separates the native Goal snapshot from the lifetime of its turns', async t => {

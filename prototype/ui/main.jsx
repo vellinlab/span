@@ -6,8 +6,9 @@ import {
   Paperclip, Pencil, Pin, Search, Square, SquarePen, SquareTerminal, X,
 } from 'lucide-react';
 import { agentBackends, sessionKey, sessionTitle } from './agent.js';
-import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, ComposerPermission, ComposerQuota,
-  ComposerRuntime, GoalStrip } from './agent-controls.jsx';
+import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, ComposerContext, ComposerPermission,
+  ComposerRuntime, GoalStrip, SidebarQuota } from './agent-controls.jsx';
+import { contextWindow } from './usage.js';
 import { canvasDirty, CanvasEditor, CanvasTabs, useCanvas } from './canvas.jsx';
 import { memberName } from './agent-members.jsx';
 import { FileReferenceName, ImageReference } from './file-reference-name.jsx';
@@ -229,9 +230,9 @@ function App() {
   const pastingScreenshot = pasting === composerKey;
   const canSendDraft = Boolean(draft.trim() || files.length);
   const commands = useMemo(() => agentCommands(api, work.models, work.options), [api, work.models, work.options]);
-  const { contextUsed, contextLimit } = work.usage.tokens ?? {};
-  const contextPercent = Number.isFinite(contextUsed) && Number.isFinite(contextLimit) && contextLimit > 0
-    ? Math.round(100 * contextUsed / contextLimit) : undefined;
+  const { used: contextUsed, limit: contextLimit, usedPercent: contextUsedPercent } = contextWindow(work.usage.tokens);
+  const contextPercent = contextUsedPercent === undefined ? undefined : Math.round(contextUsedPercent);
+  const accountPanel = panel?.usageScope === 'account';
   const model = selectedModel();
   const suggestions = suggesting && !files.length && !panel && !interaction && draft.startsWith('/') && !draft.includes('\n')
     ? commandSuggestions(commands, draft, {
@@ -584,10 +585,10 @@ function App() {
   const onReasoningToggle = useCallback(event => composerActions.current.toggleReasoningPanel(event.currentTarget), []);
   const onGoalToggle = useCallback(event => composerActions.current.toggleGoalPanel(event.currentTarget), []);
   const onGoalAction = useCallback(action => composerActions.current.goalAction(action), []);
-  const onAgentMenuSelect = useCallback((kind, trigger) => {
+  const onAgentMenuSelect = useCallback((kind, trigger, options) => {
     const { showPanel, showExtensions } = composerActions.current;
     if (kind === 'skill') showExtensions('skill', trigger);
-    else showPanel(kind, trigger);
+    else showPanel(kind, trigger, options);
   }, []);
   const loadCatalogPage = useCallback(() => {
     const { list, archived, catalogSearch } = latestWork.current;
@@ -623,7 +624,7 @@ function App() {
   }, []);
 
   function showPanel(kind, trigger = input.current, options = {}) {
-    if (kind === 'compute' && panel?.kind === kind && panelTrigger.current === trigger) {
+    if ((kind === 'compute' || options.usageScope) && panel?.kind === kind && panelTrigger.current === trigger) {
       closePanel();
       return;
     }
@@ -631,7 +632,7 @@ function App() {
     panelTrigger.current = trigger;
     setPanel({ kind, id, focus: Boolean(trigger), ...options });
     setSuggesting(false);
-    if (kind === 'usage') work.refreshUsage().catch(report);
+    if (kind === 'usage' && options.usageScope !== 'context') work.refreshUsage(options.usageScope).catch(report);
   }
 
   function toggleReasoningPanel(trigger) {
@@ -771,7 +772,7 @@ function App() {
         const state = interaction ? (interaction.kind === 'approval' ? '等待审批' : '等待回答') : running ? '运行中' : connectionLabel;
         const context = contextPercent === undefined ? undefined
           : `${contextUsed.toLocaleString('zh-CN')} / ${contextLimit.toLocaleString('zh-CN')}（${contextPercent}%）`;
-        const limits = work.usage.limits?.map(limit => `${limit.label} 已用 ${limit.used}%`).join(' · ');
+        const limits = work.usage.account?.limits.map(limit => `${limit.label} 已用 ${limit.used}%`).join(' · ');
         showPanel('output', input.current, {
           title: '会话状态',
           text: [['会话', sessionTitle(session)], ['会话 ID', session?.ref.id], ['Agent', backendName], ['主机', host],
@@ -1134,7 +1135,10 @@ function App() {
       <div className="brand">
         <img src="./span.svg" alt="" /><strong>Span</strong>
         <button className="icon-button sidebar-toggle" aria-label={sidebarOpen ? '收起侧栏' : '展开侧栏'}
-          aria-expanded={sidebarOpen} aria-controls="workbench-sidebar" onClick={() => setSidebarOpen(value => !value)}>
+          aria-expanded={sidebarOpen} aria-controls="workbench-sidebar" onClick={() => {
+            if (sidebarOpen && accountPanel) closePanel({ restoreFocus: false });
+            setSidebarOpen(value => !value);
+          }}>
           {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
         </button>
       </div>
@@ -1222,10 +1226,17 @@ function App() {
             preview={activeCanvas ? { ...preview, root: activeCanvas.root, path: activeCanvas.path } : preview}
             openDirectory={openDirectory} openFile={readPreview} />}
         </>}
-        <nav className="sidebar-tools" aria-label="工作台面板">
-          <button aria-pressed={tab === 'sessions'} onClick={() => selectSidebarTab('sessions')}><SquarePen size={16} />会话</button>
-          <button aria-pressed={tab === 'files'} onClick={() => selectSidebarTab('files')}><Folder size={16} />文件</button>
-        </nav>
+        <div className="sidebar-footer">
+          <nav className="sidebar-tools" aria-label="工作台面板">
+            <button aria-label="会话" aria-pressed={tab === 'sessions'} onClick={() => selectSidebarTab('sessions')}>
+              <SquarePen size={16} aria-hidden="true" /><span className="sidebar-tool-label">会话</span></button>
+            <button aria-label="文件" aria-pressed={tab === 'files'} onClick={() => selectSidebarTab('files')}>
+              <Folder size={16} aria-hidden="true" /><span className="sidebar-tool-label">文件</span></button>
+            {connection === 'ready' && api?.accountQuota && <SidebarQuota provider={backendName} account={work.usage.account}
+              refreshing={work.usageRefreshing} expanded={accountPanel} onSelect={onAgentMenuSelect} />}
+          </nav>
+          {accountPanel && <AgentPanel panel={panel} work={work} onClose={closePanel} report={report} />}
+        </div>
       </Sidebar>}
       <div ref={workspaceArea} className="workspace-area" style={splitLimits} data-preview-overlay={previewOverlay || undefined}>
         <main className="main" inert={readingOverlay}
@@ -1261,7 +1272,7 @@ function App() {
               {loading && !rows.length && <div className="live" role="status"><i />{rememberedReading?.anchor ? '正在恢复阅读位置' : '正在加载会话'}</div>}
               <div className="composer-overlay-anchor" aria-hidden="true" />
               <div className="composer-overlay">
-                <AgentPanel panel={panel} work={work} reasoning={reasoningDetails} reasoningArchived={reasoningArchived}
+                <AgentPanel panel={accountPanel ? null : panel} work={work} reasoning={reasoningDetails} reasoningArchived={reasoningArchived}
                   reasoningProgress={reasoningExpanded ? liveReasoning : undefined}
                   onClose={closePanel} onGoalAction={onGoalAction} report={report} openSession={openRef} openTrace={openTrace}
                   openArtifact={openArtifact} canPreviewArtifact={canPreviewArtifact} openImage={previewImage} />
@@ -1276,6 +1287,12 @@ function App() {
                   </button>)}
                 </div>}
               </div>
+              {showLatest && rows.length > 0 && <LatestMessageButton scroll={scroll} className="transcript-jump" iconOnly
+                onJump={() => {
+                  jumpToLatest.current = true;
+                  setShowLatest(false);
+                  if (reasoningArchived) closePanel({ restoreFocus: false });
+                }} />}
               <Interactions requests={work.requests} respond={work.respond} item={interactionItem} host={host}
                 focusTarget={interactionRegion} returnFocus={input} />
               {showReasoning && <ReasoningStrip turnId={liveReasoning.turnId} itemKey={liveReasoning.key}
@@ -1319,14 +1336,8 @@ function App() {
                       work.stopping ? '正在停止…' : pastingScreenshot ? '正在添加截图' :
                         composerFeedback?.scope === work.timelineScope() ? composerFeedback.text :
                         running && !showReasoning ? '正在处理' : ''}</span>
-                  {showLatest && rows.length > 0 && <LatestMessageButton scroll={scroll} className="composer-control"
-                    onJump={() => {
-                      jumpToLatest.current = true;
-                      setShowLatest(false);
-                      if (reasoningArchived) closePanel({ restoreFocus: false });
-                    }} />}
-                  {connection === 'ready' && api?.accountQuota && <ComposerQuota limits={work.usage.limits}
-                    refreshing={work.usageRefreshing} expanded={panel?.kind === 'usage'} onSelect={onAgentMenuSelect} />}
+                  {connection === 'ready' && (api?.accountQuota || contextUsed !== undefined || contextLimit !== undefined) &&
+                    <ComposerContext usedPercent={contextUsedPercent} expanded={panel?.usageScope === 'context'} onSelect={onAgentMenuSelect} />}
                   {connection === 'ready' && <ComposerRuntime models={work.models}
                     options={work.options} expanded={panel?.kind === 'compute'} onSelect={onAgentMenuSelect} />}
                   {connection === 'ready' && <AgentMenu api={api} hasGoal={Boolean(goal)} models={work.models}

@@ -4,6 +4,7 @@ import { reconcileRoster, recordRosterUpdate, updateRoster } from './delegation.
 import { attachmentArtifacts } from './file-references.js';
 import { rememberWorkspace, savedSession } from './recent-workspaces.js';
 import { applyTimeline, historyRows, mergeHistory } from './timeline.js';
+import { mergeAccountQuota } from './usage.js';
 import { observeWindowHidden } from './window-visibility.js';
 
 const PAGE_SIZE = 20;
@@ -92,7 +93,7 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
     busy.current = false;
     pendingPage.current = null;
     pendingSend.current = null;
-    if (!agent.current?.accountQuota) {
+    if (!agent.current?.accountQuota?.read) {
       usageRefresh.current = null;
       setUsageRefreshing(false);
     }
@@ -110,7 +111,7 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
     setSession(null);
     setRequests([]);
     setGoal(null);
-    setUsage(previous => ({ limits: previous.limits }));
+    setUsage(previous => ({ account: previous.account }));
     setTeams([]);
     setMembers([]);
     setRun(null);
@@ -169,12 +170,11 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
       return;
     }
     if (event.kind === 'quota') {
-      const updates = new Map(event.limits.map(limit => [limit.id, limit]));
-      const pending = usageRefresh.current?.quotaUpdates;
-      if (pending) for (const [id, limit] of updates) pending.set(id, limit);
+      const pending = usageRefresh.current;
+      if (pending) pending.quota = mergeAccountQuota(pending.quota, event.quota);
       setUsage(previous => ({
         ...previous,
-        limits: [...new Map([...(previous.limits ?? []).map(limit => [limit.id, limit]), ...updates]).values()],
+        account: mergeAccountQuota(previous.account, event.quota),
       }));
       return;
     }
@@ -444,9 +444,9 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
       } else setConnection('ready');
     }
     start().then(() => {
-      if (isCurrent() && client.accountQuota) {
+      if (isCurrent() && client.accountQuota?.read) {
         quotaIdle = requestIdleCallback(() => {
-          if (isCurrent()) refreshUsage().catch(() => {});
+          if (isCurrent()) refreshUsage('account').catch(() => {});
         }, { timeout: 1500 });
       }
     }).catch(error => {
@@ -708,24 +708,30 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
     return value;
   }
 
-  async function refreshUsage() {
+  async function refreshUsage(scope) {
     const client = agent.current;
-    if (!client?.usage || usageRefresh.current) return;
+    const readSession = scope !== 'account' && client?.usage;
+    const readAccount = client?.accountQuota?.read;
+    if ((!readSession && !readAccount) || usageRefresh.current) return;
     const target = active.current;
-    const request = { received: new Set(), quotaUpdates: new Map() };
+    const request = { received: new Set(), quota: undefined };
     usageRefresh.current = request;
     const current = () => client === agent.current && usageRefresh.current === request;
     setUsageRefreshing(true);
     try {
-      const value = await client.usage(target?.ref);
+      const [sessionUsage, account] = await Promise.all([
+        readSession ? client.usage(target?.ref) : undefined,
+        readAccount ? client.accountQuota.read() : undefined,
+      ]);
       if (!current()) return;
       const sameSession = target?.key === active.current?.key;
+      const value = { ...sessionUsage, ...(account && { account }) };
       // Notifications supersede the requested snapshot only for the fields they update.
-      const fields = Object.entries(value).filter(([field]) => (sameSession || field === 'limits') && !request.received.has(field));
+      const fields = Object.entries(value).filter(([field]) => (sameSession || field === 'account') && !request.received.has(field));
       if (fields.length) {
         const snapshot = Object.fromEntries(fields);
-        if (snapshot.limits && request.quotaUpdates.size) {
-          snapshot.limits = [...new Map([...snapshot.limits.map(limit => [limit.id, limit]), ...request.quotaUpdates]).values()];
+        if (snapshot.account && request.quota) {
+          snapshot.account = mergeAccountQuota(snapshot.account, request.quota);
         }
         setUsage(previous => ({ ...previous, ...snapshot }));
       }

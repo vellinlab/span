@@ -44,9 +44,15 @@ export type Usage = {
   /** Latest backend-reported counts when the adapter has no session token totals. */
   recentTokens?: TokenCounts;
   /** Account-wide limits for the active Agent connection. */
-  limits?: { id: string; label: string; used: number; windowMinutes?: number; resetsAt?: number }[];
+  account?: AccountQuota;
   cost?: { amount: number; currency: string };
 };
+export type AccountLimit = {
+  id: string; label: string; used: number; windowMinutes?: number; resetsAt?: number;
+  /** Provider labels model- or workspace-specific windows that do not summarize the plan. */
+  scope?: 'specific';
+};
+export type AccountQuota = { plan?: string; limits: AccountLimit[] };
 export type Checkpoint = { id: string; label: string; turnId?: string; createdAt?: number };
 export type AgentStatus = 'pending' | 'running' | 'idle' | 'blocked' | 'completed' | 'failed' | 'cancelled' | 'unknown';
 export type AgentMember = {
@@ -121,7 +127,7 @@ export type Event =
   | { kind: 'disconnected'; error?: string }
   | { kind: 'connectionInteraction'; request: Interaction }
   | { kind: 'connectionInteractionResolved'; id: string }
-  | { kind: 'quota'; limits: NonNullable<Usage['limits']> }
+  | { kind: 'quota'; quota: AccountQuota }
   | ({ session: SessionRef } & (
       | { kind: 'item'; item: TimelineItem; final: boolean }
       | { kind: 'delta'; delta: ItemDelta }
@@ -200,7 +206,8 @@ export interface AgentAdapter {
     read(ref: SessionRef): Promise<Goal | null>;
     update(ref: SessionRef, action: GoalAction, options?: RunOptions): Promise<Goal | null>;
   };
-  accountQuota?: boolean;
+  /** Account limits may arrive by quota events, from a snapshot reader, or both. */
+  accountQuota?: { read?(): Promise<AccountQuota> };
   usage?(ref?: SessionRef): Promise<Usage>;
   interactions?: { respond(id: string, reply: InteractionReply): Promise<void> };
   delegation?: {

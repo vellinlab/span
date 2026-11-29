@@ -1,11 +1,11 @@
 import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive, ArrowLeft, BookOpen, Brain, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleGauge, ClipboardCheck, Ellipsis,
-  GitFork, Goal, ListTree, MessageSquare, Pencil, Pin, Plug, Shield, SlidersHorizontal, Trash2, Users, X, Zap,
+  GitFork, Goal, ListTree, MessageSquare, Pencil, Pin, Plug, RefreshCw, Shield, SlidersHorizontal, Trash2, Users, X, Zap,
 } from 'lucide-react';
 import { ReasoningText } from './reasoning.jsx';
 import { LatestMessageButton } from './transcript-navigation.jsx';
-import { quotaWindow, remainingQuota } from './usage.js';
+import { mostUsedPlanLimit, quotaWindow, remainingQuota } from './usage.js';
 
 let inspectorView;
 let inspectorRequest;
@@ -52,7 +52,7 @@ export function commonAgentCommands(api, models, options) {
       ...[['edit', '编辑当前目标'], ['pause', '暂停目标'], ['resume', '继续目标'], ['clear', '清除目标']]
         .filter(([action]) => supportsGoalAction(api.goal, action)).map(([action, text]) => ['/goal ' + action, text]),
     ] : []),
-    ...(api.usage ? [['/usage', '查看 Agent 用量']] : []),
+    ...(api.usage || api.accountQuota ? [['/usage', '查看 Agent 用量']] : []),
     ...(api.delegation ? [['/agents', '查看子代理与团队']] : []),
     ...(models.length ? [['/model', '选择下一轮的模型']] : []),
     ...(model?.efforts.length ? [['/reasoning', '选择思考强度']] : []),
@@ -335,22 +335,33 @@ export const ComposerRuntime = memo(function ComposerRuntime({ models, options, 
   </button>;
 });
 
-export const ComposerQuota = memo(function ComposerQuota({ limits, refreshing, expanded, onSelect }) {
-  const account = limits?.filter(limit => limit.id.startsWith('codex:'));
-  const limit = account?.reduce((lowest, entry) => !lowest || entry.used > lowest.used ? entry : lowest, undefined);
-  const remaining = limit && remainingQuota(limit.used);
-  const description = limit ? `剩余 ${remaining}%${quotaWindow(limit.windowMinutes)}`
-    : refreshing ? '正在读取账号额度' : '暂无账号额度';
-  return <button type="button" className="composer-control composer-quota" aria-label="账号额度"
-    aria-expanded={expanded} aria-controls={expanded ? 'usage-panel' : undefined}
-    aria-description={description} title={description} onClick={event => onSelect('usage', event.currentTarget)}>
+function UsageRingButton({ label, scope, className, remaining, description, showPercent, expanded, onSelect }) {
+  return <button type="button" className={className} aria-label={label}
+    aria-expanded={expanded} aria-controls={expanded ? `usage-${scope}-panel` : undefined}
+    aria-description={description} title={`${label} · ${description}`}
+    onClick={event => onSelect('usage', event.currentTarget, { usageScope: scope, title: label })}>
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" strokeWidth="1.75" aria-hidden="true">
-      <circle className="quota-track" cx="8" cy="8" r="5.5" />
+      <circle className="usage-ring-track" cx="8" cy="8" r="5.5" />
       {remaining !== undefined && <circle cx="8" cy="8" r="5.5" pathLength="100" stroke="currentColor"
         strokeDasharray={`${remaining} 100`} transform="rotate(-90 8 8)" />}
     </svg>
-    {remaining !== undefined && <span>{remaining}%</span>}
+    {showPercent && remaining !== undefined && <span className="sidebar-quota-value">{remaining}%</span>}
   </button>;
+}
+
+export const SidebarQuota = memo(function SidebarQuota({ provider, account, refreshing, expanded, onSelect }) {
+  const limit = mostUsedPlanLimit(account?.limits);
+  const remaining = limit && remainingQuota(limit.used);
+  const description = limit ? `剩余 ${remaining}%${quotaWindow(limit.windowMinutes)}`
+    : refreshing ? '正在读取订阅额度' : '暂无订阅额度';
+  return <UsageRingButton label="订阅额度" scope="account" className="sidebar-quota" remaining={remaining}
+    description={[provider, account?.plan, description].filter(Boolean).join(' · ')} showPercent expanded={expanded} onSelect={onSelect} />;
+});
+
+export const ComposerContext = memo(function ComposerContext({ usedPercent, expanded, onSelect }) {
+  const remaining = usedPercent === undefined ? undefined : Math.round(remainingQuota(usedPercent));
+  return <UsageRingButton label="上下文余量" scope="context" className="composer-control composer-context" remaining={remaining}
+    description={remaining === undefined ? '暂无上下文余量' : `剩余 ${remaining}%`} expanded={expanded} onSelect={onSelect} />;
 });
 
 const GoalPanel = memo(function GoalPanel({ hasGoal, savedObjective, savedBudget, status, reason, capability, action, report, editOnOpen }) {
@@ -520,6 +531,10 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
   const title = panel.title ?? titles[panel.kind];
   const reasoningPanel = panel.kind === 'reasoning';
   const usagePanel = panel.kind === 'usage';
+  const accountPanel = usagePanel && panel.usageScope === 'account';
+  const canRefreshUsage = usagePanel && panel.usageScope !== 'context' &&
+    (work.api?.accountQuota?.read || (!accountPanel && work.api?.usage));
+  const refreshLabel = work.usageRefreshing ? '刷新中…' : '刷新用量';
   const agentsPanel = panel.kind === 'agents';
   const inspect = usagePanel || agentsPanel || ['subagent', 'diff', 'extensions'].includes(panel.kind);
   const readingMemberHistory = panel.kind === 'subagent' && readingMember === panelId;
@@ -528,7 +543,8 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
   const detailsLabel = reasoningPanel ? '任务过程详情' : usagePanel ? '用量明细' : agentsPanel ? '代理与团队明细'
     : panel.kind === 'diff' ? '差异明细'
       : panel.kind === 'output' || panel.kind === 'extensions' ? `${title}正文` : undefined;
-  const id = ['goal', 'reasoning', 'usage'].includes(panel.kind) ? `${panel.kind}-panel` : undefined;
+  const id = usagePanel && panel.usageScope ? `usage-${panel.usageScope}-panel`
+    : ['goal', 'reasoning', 'usage'].includes(panel.kind) ? `${panel.kind}-panel` : undefined;
   const goal = panel.kind === 'goal' ? work.goal : undefined;
   const usage = goal?.tokens == null ? '' : [goal.tokens, goal.budget].filter(value => value != null)
     .map(value => value.toLocaleString('zh-CN')).join(' / ') + ' tokens';
@@ -554,9 +570,12 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
       </small>}
       {usage && <small className="panel-meta" title={usage}>{usage}</small>}
       {reasoningArchived && <small className="panel-meta">已归档</small>}
-      {usagePanel && <button type="button" className="panel-link usage-refresh" aria-disabled={work.usageRefreshing}
-        onClick={() => { if (!work.usageRefreshing) work.refreshUsage().catch(report); }}>
-        {work.usageRefreshing ? '刷新中…' : '刷新用量'}
+      {accountPanel && work.usage.account?.plan && <small className="panel-meta">{work.usage.account.plan}</small>}
+      {canRefreshUsage &&
+        <button type="button" className={accountPanel ? 'icon-button usage-refresh-icon' : 'panel-link usage-refresh'}
+          aria-label={refreshLabel} title={accountPanel ? refreshLabel : undefined} aria-disabled={work.usageRefreshing}
+          onClick={() => { if (!work.usageRefreshing) work.refreshUsage(panel.usageScope).catch(report); }}>
+          {accountPanel ? <RefreshCw size={14} aria-hidden="true" /> : refreshLabel}
       </button>}
       {memberSession && <button type="button" className="panel-link" disabled={!canResumeMember}
         onClick={() => openSession(memberSession)}>打开会话</button>}
@@ -606,7 +625,7 @@ export const AgentMenu = memo(function AgentMenu({ api, hasGoal, models, modelId
   const entries = [
     ...(models.length || api?.modes?.length || api?.permissions?.length ? [['settings', SlidersHorizontal, titles.settings]] : []),
     ...(api?.goal && !hasGoal ? [['goal', Goal, titles.goal, '/goal']] : []),
-    ...(api?.usage ? [['usage', ChartNoAxesColumnIncreasing, titles.usage, '/usage']] : []),
+    ...(api?.usage || api?.accountQuota ? [['usage', ChartNoAxesColumnIncreasing, titles.usage, '/usage']] : []),
     ...(api?.delegation ? [['agents', Users, titles.agents, '/agents']] : []),
     ...(api?.extensions?.kinds.includes('skill') ? [['skill', BookOpen, extensionLabels.skill, '/skills']] : []),
   ];
