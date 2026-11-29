@@ -1332,7 +1332,7 @@ function App() {
                     <i className={connection} /><span>{backendName} · {host}</span><ChevronDown className="connection-chevron" size={12} />
                   </button>
                   <span className="composer-status" role="status">{connection !== 'ready' ? connectionLabel :
-                    interaction ? interaction.kind === 'approval' ? '等待审批' : '等待回答' :
+                    interaction ? '' :
                       work.stopping ? '正在停止…' : pastingScreenshot ? '正在添加截图' :
                         composerFeedback?.scope === work.timelineScope() ? composerFeedback.text :
                         running && !showReasoning ? '正在处理' : ''}</span>
