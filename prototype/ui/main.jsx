@@ -1276,6 +1276,12 @@ function App() {
                   </button>)}
                 </div>}
               </div>
+              {showLatest && rows.length > 0 && <LatestMessageButton scroll={scroll} className="transcript-jump" iconOnly
+                onJump={() => {
+                  jumpToLatest.current = true;
+                  setShowLatest(false);
+                  if (reasoningArchived) closePanel({ restoreFocus: false });
+                }} />}
               <Interactions requests={work.requests} respond={work.respond} item={interactionItem} host={host}
                 focusTarget={interactionRegion} returnFocus={input} />
               {showReasoning && <ReasoningStrip turnId={liveReasoning.turnId} itemKey={liveReasoning.key}
@@ -1319,12 +1325,6 @@ function App() {
                       work.stopping ? '正在停止…' : pastingScreenshot ? '正在添加截图' :
                         composerFeedback?.scope === work.timelineScope() ? composerFeedback.text :
                         running && !showReasoning ? '正在处理' : ''}</span>
-                  {showLatest && rows.length > 0 && <LatestMessageButton scroll={scroll} className="composer-control"
-                    onJump={() => {
-                      jumpToLatest.current = true;
-                      setShowLatest(false);
-                      if (reasoningArchived) closePanel({ restoreFocus: false });
-                    }} />}
                   {connection === 'ready' && api?.accountQuota && <ComposerQuota limits={work.usage.limits}
                     refreshing={work.usageRefreshing} expanded={panel?.kind === 'usage'} onSelect={onAgentMenuSelect} />}
                   {connection === 'ready' && <ComposerRuntime models={work.models}

@@ -29,11 +29,11 @@ export function transcriptIsAtEnd(element) {
   return !element || element.scrollHeight - element.clientHeight - element.scrollTop < 40;
 }
 
-export function LatestMessageButton({ scroll, className, label = '滚到最新消息', onJump }) {
+export function LatestMessageButton({ scroll, className, label = '滚到最新消息', iconOnly = false, onJump }) {
   return <button type="button" className={`jump-latest ${className}`} title={label} aria-label={label} onClick={() => {
     onJump?.();
     const timeline = scroll.current;
     timeline.scrollTop = timeline.scrollHeight;
     timeline.focus({ preventScroll: true });
-  }}><ArrowDown size={15} aria-hidden="true" /><span>最新消息</span></button>;
+  }}><ArrowDown size={15} aria-hidden="true" />{!iconOnly && <span>最新消息</span>}</button>;
 }

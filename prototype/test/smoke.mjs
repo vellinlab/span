@@ -621,6 +621,16 @@ try {
   }));
   assert.equal(await page.locator('#reasoning-panel').count(), 0);
   const reasoningJump = page.getByRole('button', { name: '滚到最新消息' });
+  const jumpPlacement = () => reasoningJump.evaluate(button => {
+    const timeline = button.closest('.conversation').querySelector('.timeline').getBoundingClientRect();
+    const { top, bottom, left, right } = button.getBoundingClientRect();
+    const x = (left + right) / 2, y = (top + bottom) / 2;
+    return top >= timeline.top && bottom < timeline.bottom &&
+      Math.abs(x - (timeline.left + timeline.right) / 2) <= 1 &&
+      !button.closest('.composer-bar') && button.contains(document.elementFromPoint(x, y));
+  });
+  const toolbarBeforeScrolling = await page.locator('.composer-bar').boundingBox();
+  assert.equal(await reasoningJump.count(), 0);
   await transcript.hover({ position: { x: 12, y: 80 } });
   const beforeReasoningScroll = await transcript.evaluate(element => element.scrollTop);
   await page.mouse.wheel(0, -640);
@@ -629,6 +639,8 @@ try {
     return previous - element.scrollTop >= 400 && element.scrollHeight - element.clientHeight - element.scrollTop >= 400;
   }, beforeReasoningScroll);
   await reasoningJump.waitFor();
+  assert.ok(await jumpPlacement(), 'The jump button floats at the bottom center of the conversation');
+  assert.deepEqual(await page.locator('.composer-bar').boundingBox(), toolbarBeforeScrolling);
   const reasoningAnchor = await transcript.evaluate(element => element.scrollTop);
   const liveGoalRect = await goal.boundingBox();
   await composer.fill('/goal resume');
@@ -652,7 +664,7 @@ try {
   await composer.fill(steerWhileReading);
   await composer.press('Enter');
   await page.getByRole('status').filter({ hasText: '已追加' }).waitFor();
-  await reasoningJump.getByText('最新消息', { exact: true }).waitFor();
+  await reasoningJump.waitFor();
   assert.equal(await composer.inputValue(), '');
   assert.ok(Math.abs(await transcript.evaluate(element => element.scrollTop) - reasoningAnchor) <= 2);
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-steer-while-reading.png') });
@@ -710,6 +722,7 @@ try {
   await compactProgress.locator('svg').waitFor();
   await reasoningPanel.locator('header > strong').waitFor({ state: 'hidden' });
   await liveReasoning.waitFor({ state: 'hidden' });
+  assert.ok(await jumpPlacement(), 'The jump button remains reachable above the process panel at 125%');
   assert.ok(await reasoningPanel.evaluate(panel => {
     const bounds = panel.getBoundingClientRect();
     const above = bounds.top - document.querySelector('.timeline').getBoundingClientRect().top;
@@ -873,6 +886,7 @@ try {
   await reasoningPanel.getByText('已归档', { exact: true }).waitFor();
   assert.ok(await composer.evaluate(element => element === document.activeElement));
   assert.ok(Math.abs(await transcript.evaluate(element => element.scrollTop) - restoredReasoningAnchor) <= 2);
+  assert.ok(await jumpPlacement(), 'Archived process details leave the jump button reachable');
   await reasoningJump.press('Enter');
   await reasoningPanel.waitFor({ state: 'detached' });
   await reasoningJump.waitFor({ state: 'detached' });
