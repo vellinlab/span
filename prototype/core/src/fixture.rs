@@ -1484,8 +1484,19 @@ pub fn run() -> Result<()> {
             }
             "model/list" => {
                 json!({"data":[{"id":"fixture","model":"fixture","displayName":"Fixture",
-                "isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"medium"}],
-                "serviceTiers":[{"id":"priority","name":"Fast"}],"inputModalities":["text","image"]}]})
+                "isDefault":true,"defaultReasoningEffort":"medium",
+                "supportedReasoningEfforts":[{"reasoningEffort":"minimal"},{"reasoningEffort":"low"},
+                    {"reasoningEffort":"medium"},{"reasoningEffort":"high"},{"reasoningEffort":"xhigh"},
+                    {"reasoningEffort":"max"}],
+                "serviceTiers":[{"id":"priority","name":"Fast"}],"inputModalities":["text","image"]},
+                {"id":"fixture-compact","displayName":"Fixture Compact"},
+                {"id":"fixture-long","displayName":"Fixture Long Context"},
+                {"id":"fixture-coding","displayName":"Fixture Coding"},
+                {"id":"fixture-vision","displayName":"Fixture Vision"},
+                {"id":"fixture-research","displayName":"Fixture Research"},
+                {"id":"fixture-balanced","displayName":"Fixture Balanced"},
+                {"id":"fixture-light","displayName":"Fixture Light"},
+                {"id":"fixture-text","displayName":"Fixture Text"}]})
             }
             "account/rateLimits/read" => {
                 if let Some((turn, prompted)) = review.as_mut() {

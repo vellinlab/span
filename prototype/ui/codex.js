@@ -90,14 +90,15 @@ function interaction(method, id, params) {
 }
 
 function modelInfo(model) {
+  const tierId = id => id === 'fast' ? 'priority' : id;
   const tiers = model.serviceTiers?.length ? model.serviceTiers
     : (model.additionalSpeedTiers ?? []).map(id => ({ id, name: id === 'fast' || id === 'priority' ? 'Fast' : id }));
   return { id: model.model ?? model.id, label: model.displayName ?? model.id, description: model.description,
     isDefault: model.isDefault, inputs: ['text', ...(model.inputModalities?.includes('image') ? ['image'] : [])],
     efforts: (model.supportedReasoningEfforts ?? []).map(({ reasoningEffort, description }) =>
       ({ id: reasoningEffort, label: reasoningEffort, description })), defaultEffort: model.defaultReasoningEffort,
-    tiers: tiers.map(tier => ({ id: tier.id === 'fast' ? 'priority' : tier.id, label: tier.name, description: tier.description })),
-    defaultTier: model.defaultServiceTier };
+    tiers: tiers.map(tier => ({ id: tierId(tier.id), label: tier.name, description: tier.description })),
+    defaultTier: tierId(model.defaultServiceTier) };
 }
 
 function reviewItem(item, review, final) {

@@ -1,6 +1,6 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Archive, ArrowLeft, BookOpen, Brain, ChartNoAxesColumnIncreasing, ChevronDown, CircleGauge, ClipboardCheck, Ellipsis,
+  Archive, ArrowLeft, BookOpen, Brain, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleGauge, ClipboardCheck, Ellipsis,
   GitFork, Goal, ListTree, MessageSquare, Pencil, Pin, Plug, Shield, SlidersHorizontal, Trash2, Users, X, Zap,
 } from 'lucide-react';
 import { ReasoningText } from './reasoning.jsx';
@@ -35,7 +35,7 @@ const statuses = {
 };
 const goalStatusLabel = (status, activeWithoutTurn) => status === 'active' && activeWithoutTurn ? '已启用' : statuses[status];
 const computeTitle = '模型、推理与速度';
-const titles = { settings: '运行设置', compute: computeTitle, goal: '会话目标', reasoning: '任务过程', usage: '用量', agents: '代理与团队', output: '会话信息', diff: '工作区 Git 改动' };
+const titles = { settings: '运行设置', goal: '会话目标', reasoning: '任务过程', usage: '用量', agents: '代理与团队', output: '会话信息', diff: '工作区 Git 改动' };
 const extensionLabels = { mcp: 'MCP 服务器', skill: '技能', plugin: '插件', connector: '连接器', tool: '工具' };
 const supportsGoalAction = (capability, action) => !capability?.actions || capability.actions.includes(action);
 
@@ -135,6 +135,15 @@ function effortLabel(effort) {
   return effort && (effortNames[effort.id] ?? effort.label);
 }
 
+function selectModel(setOptions, id) {
+  const model = id || undefined;
+  setOptions(current => current.model === model ? current : { ...current, model, effort: undefined, tier: undefined });
+}
+
+function speedChoices(model) {
+  return [{ id: 'default', label: '标准' }, ...model.tiers.filter(tier => tier.id !== 'default')];
+}
+
 function PermissionSetting({ api, options, setOptions, inComposer }) {
   if (!api?.permissions?.length) return null;
   return <Selector label="权限" choices={api.permissions} value={options.permissions} blank="跟随会话"
@@ -150,7 +159,7 @@ export const ComposerPermission = memo(function ComposerPermission(props) {
   </div>;
 });
 
-function RuntimeSettings({ api, models, options, setOptions, computeOnly = false }) {
+function RuntimeSettings({ api, models, options, setOptions }) {
   const defaultModel = selectedModel(models);
   const model = selectedModel(models, options.model);
   const select = (name, value) => setOptions(current => ({ ...current, [name]: value || undefined }));
@@ -158,25 +167,161 @@ function RuntimeSettings({ api, models, options, setOptions, computeOnly = false
   const defaultTier = model?.tiers.find(option => option.id === model.defaultTier)?.label;
   return <div className="settings-grid">
     {models.length > 0 && <Selector label="模型" choices={models} value={options.model}
-      blank={defaultModel ? `${defaultModel.label}（默认）` : '后端默认'} onChange={value =>
-      setOptions(current => ({ ...current, model: value || undefined, effort: undefined, tier: undefined }))} />}
+      blank={defaultModel ? `${defaultModel.label}（默认）` : '后端默认'} onChange={value => selectModel(setOptions, value)} />}
     {model?.efforts.length > 0 && <Selector label="推理强度"
       choices={model.efforts.map(option => ({ ...option, label: effortLabel(option) }))}
       value={options.effort} blank={defaultEffort ? `${defaultEffort}（默认）` : '默认'} onChange={value => select('effort', value)} />}
-    {model?.tiers.length > 0 && <Selector label="速度" choices={[{ id: 'default', label: '标准' },
-      ...model.tiers.filter(tier => tier.id !== 'default')]} value={options.tier} blank={defaultTier ? `${defaultTier}（默认）` : '默认'}
+    {model?.tiers.length > 0 && <Selector label="速度" choices={speedChoices(model)} value={options.tier}
+      blank={defaultTier ? `${defaultTier}（默认）` : '默认'}
       onChange={value => select('tier', value)} />}
-    {!computeOnly && api?.modes?.length > 0 && <Selector label="模式" choices={api.modes} value={options.mode}
+    {api?.modes?.length > 0 && <Selector label="模式" choices={api.modes} value={options.mode}
       blank="跟随会话" onChange={value => select('mode', value)} />}
-    {!computeOnly && <PermissionSetting api={api} options={options} setOptions={setOptions} />}
+    <PermissionSetting api={api} options={options} setOptions={setOptions} />
   </div>;
+}
+
+function EffortPicker({ model, effort, setEffort }) {
+  const defaultEffort = model.efforts.find(choice => choice.id === model.defaultEffort);
+  const levels = defaultEffort ? model.efforts : [{ id: '', label: '默认' }, ...model.efforts];
+  const defaultIndex = defaultEffort ? levels.indexOf(defaultEffort) : 0;
+  const chosen = levels.findIndex(choice => choice.id === effort);
+  const active = chosen === -1 ? defaultIndex : chosen;
+  const label = effortLabel(levels[active]);
+  const followingDefault = chosen === -1 && Boolean(defaultEffort);
+  return <div className="runtime-effort">
+    <div className="runtime-effort-heading">
+      <span>推理强度</span>
+      <strong>{label}{followingDefault && <small>默认</small>}</strong>
+    </div>
+    {levels.length > 1 && <div className="runtime-effort-rail">
+      <div className="runtime-effort-marks" aria-hidden="true">
+        {levels.map((choice, index) => <i key={choice.id} data-filled={index <= active} />)}
+      </div>
+      <input type="range" aria-label="推理强度" aria-valuetext={followingDefault ? `${label}（默认）` : label}
+        min="0" max={levels.length - 1} step="1" value={active}
+        onChange={event => {
+          const index = event.currentTarget.valueAsNumber;
+          setEffort(index === defaultIndex ? undefined : levels[index].id);
+        }} />
+    </div>}
+  </div>;
+}
+
+function RuntimeChoices({ label, choices, selected, onSelect }) {
+  const list = useRef(null);
+  const [active, setActive] = useState(() => Math.max(0, choices.findIndex(choice => choice.id === selected)));
+  function focusChoice(index) {
+    const item = list.current?.children[index];
+    item?.focus({ preventScroll: true });
+    item?.scrollIntoView({ block: 'nearest', container: 'nearest' });
+  }
+  useLayoutEffect(() => { focusChoice(active); }, []);
+  return <div className="runtime-choices" ref={list} role="listbox" aria-label={label} onKeyDown={event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
+    let next;
+    switch (event.key) {
+      case 'ArrowDown': next = Math.min(choices.length - 1, active + 1); break;
+      case 'ArrowUp': next = Math.max(0, active - 1); break;
+      case 'Home': next = 0; break;
+      case 'End': next = choices.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    focusChoice(next);
+  }}>
+    {choices.map(({ id, label: name, detail, description }, index) => <button type="button" role="option" key={id}
+      aria-selected={id === selected} tabIndex={index === active ? 0 : -1} title={description}
+      onFocus={() => setActive(index)} onClick={() => onSelect(id)}>
+      <span><span>{name}</span>{detail && <small>{detail}</small>}</span>
+      {id === selected && <Check size={14} aria-hidden="true" />}
+    </button>)}
+  </div>;
+}
+
+function RuntimePicker({ models, options, setOptions, focus, onClose }) {
+  const [view, setView] = useState('quick');
+  const root = useRef(null);
+  const modelButton = useRef(null);
+  const speedButton = useRef(null);
+  const returnFocus = useRef(modelButton);
+  const defaultModel = selectedModel(models);
+  const model = selectedModel(models, options.model);
+  const tiers = model?.tiers.length ? speedChoices(model) : [];
+  const singleSpeed = tiers.length === 2 ? tiers[1] : undefined;
+  const activeTier = options.tier ?? model?.defaultTier;
+  const fast = singleSpeed && activeTier === singleSpeed.id;
+  const modelList = view === 'models';
+  const listTitle = modelList ? '选择模型' : '选择速度';
+  const closeOutside = useEffectEvent(event => {
+    if (!root.current?.contains(event.target) && !event.target.closest?.('.composer-runtime')) onClose({ restoreFocus: false });
+  });
+  useEffect(() => {
+    window.addEventListener('pointerdown', closeOutside);
+    return () => window.removeEventListener('pointerdown', closeOutside);
+  }, []);
+  useLayoutEffect(() => {
+    if (view === 'quick' && focus) (returnFocus.current.current ?? modelButton.current)?.focus({ preventScroll: true });
+  }, [view, focus]);
+  const setOption = (name, value) => setOptions(current => ({ ...current, [name]: value || undefined }));
+  const close = <button className="icon-button runtime-dismiss" type="button" aria-label="关闭面板" title="关闭"
+    onClick={() => onClose()}><X size={14} aria-hidden="true" /></button>;
+  return <section ref={root} id="compute-panel" className="agent-panel runtime-picker popup-surface"
+    aria-label={computeTitle} onKeyDown={event => {
+      if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (view === 'quick') onClose();
+      else setView('quick');
+    }}>
+    {view === 'quick' ? <div className="runtime-picker-content">
+      <div className="runtime-picker-toolbar">
+        {tiers.length > 1 && <button type="button" ref={speedButton} className="runtime-speed"
+          aria-label={singleSpeed ? `${singleSpeed.label} 速度` : '选择速度'} aria-pressed={singleSpeed ? Boolean(fast) : undefined}
+          aria-haspopup={singleSpeed ? undefined : 'listbox'}
+          title={singleSpeed ? `${singleSpeed.label} 速度` : '选择速度'} onClick={() => {
+            if (singleSpeed) setOption('tier', fast ? (model.defaultTier === singleSpeed.id ? 'default' : undefined) : singleSpeed.id);
+            else {
+              returnFocus.current = speedButton;
+              setView('speeds');
+            }
+          }}>
+          <Zap size={13} aria-hidden="true" /><span>{singleSpeed?.label ?? '速度'}</span>
+        </button>}
+        <button type="button" ref={modelButton} className="runtime-model" aria-label="选择模型"
+          aria-description={model?.label ?? '后端默认'} title={model?.label ?? '后端默认'} aria-haspopup="listbox"
+          onClick={() => {
+            returnFocus.current = modelButton;
+            setView('models');
+          }}>
+          <span>{model?.label ?? '后端默认'}</span><ChevronRight size={13} aria-hidden="true" />
+        </button>
+        {close}
+      </div>
+      {model?.efforts.length > 0 && <EffortPicker model={model} effort={options.effort} setEffort={value => setOption('effort', value)} />}
+    </div> : <>
+      <header className="runtime-list-heading">
+        <button className="icon-button" type="button" aria-label="返回设置" onClick={() => setView('quick')}>
+          <ArrowLeft size={14} aria-hidden="true" />
+        </button>
+        <strong>{listTitle}</strong>{close}
+      </header>
+      <RuntimeChoices key={view} label={listTitle}
+        choices={modelList ? [{ id: '', label: '后端默认', detail: defaultModel?.label }, ...models]
+          : [{ id: '', label: '后端默认', detail: tiers.find(tier => tier.id === model?.defaultTier)?.label }, ...tiers]}
+        selected={(modelList ? options.model : options.tier) ?? ''} onSelect={id => {
+          if (modelList) selectModel(setOptions, id);
+          else setOption('tier', id);
+          setView('quick');
+        }} />
+    </>}
+  </section>;
 }
 
 export const ComposerRuntime = memo(function ComposerRuntime({ models, options, expanded, onSelect }) {
   if (!models.length) return null;
   const model = selectedModel(models, options.model);
   const effort = effortLabel(model?.efforts.find(option => option.id === (options.effort ?? model.defaultEffort)));
-  const tier = model?.tiers.find(option => option.id === (options.tier ?? model.defaultTier));
+  const tier = model?.tiers.find(option => option.id !== 'default' && option.id === (options.tier ?? model.defaultTier));
   const label = model?.label ?? '后端默认';
   const description = [label, effort && `推理 ${effort}`, tier?.label].filter(Boolean).join(' · ');
   return <button type="button" className="composer-control composer-runtime" aria-label={computeTitle}
@@ -370,6 +515,8 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
     (trigger ?? extensionSearch.current ?? close.current)?.focus({ preventScroll: true });
   }, [panelId, focus, editGoal, rosterPosition]);
   if (!panel) return null;
+  if (panel.kind === 'compute') return <RuntimePicker key={panelId} models={work.models} options={work.options}
+    setOptions={work.setOptions} focus={focus} onClose={onClose} />;
   const title = panel.title ?? titles[panel.kind];
   const reasoningPanel = panel.kind === 'reasoning';
   const usagePanel = panel.kind === 'usage';
@@ -381,7 +528,7 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
   const detailsLabel = reasoningPanel ? '任务过程详情' : usagePanel ? '用量明细' : agentsPanel ? '代理与团队明细'
     : panel.kind === 'diff' ? '差异明细'
       : panel.kind === 'output' || panel.kind === 'extensions' ? `${title}正文` : undefined;
-  const id = ['goal', 'reasoning', 'compute', 'usage'].includes(panel.kind) ? `${panel.kind}-panel` : undefined;
+  const id = ['goal', 'reasoning', 'usage'].includes(panel.kind) ? `${panel.kind}-panel` : undefined;
   const goal = panel.kind === 'goal' ? work.goal : undefined;
   const usage = goal?.tokens == null ? '' : [goal.tokens, goal.budget].filter(value => value != null)
     .map(value => value.toLocaleString('zh-CN')).join(' / ') + ' tokens';
@@ -422,8 +569,8 @@ export function AgentPanel({ panel, work, reasoning, reasoningArchived, reasonin
       status={goal?.status} reason={goal?.reason} capability={work.api?.goal} action={onGoalAction}
       report={report} editOnOpen={panel.editGoal} /> : <div className="agent-panel-content" ref={content}
       tabIndex={detailsLabel ? 0 : undefined} role={detailsLabel ? 'group' : undefined} aria-label={detailsLabel}>
-      {(panel.kind === 'settings' || panel.kind === 'compute') && <RuntimeSettings api={work.api} models={work.models}
-        options={work.options} setOptions={work.setOptions} computeOnly={panel.kind === 'compute'} />}
+      {panel.kind === 'settings' && <RuntimeSettings api={work.api} models={work.models}
+        options={work.options} setOptions={work.setOptions} />}
       {reasoningPanel && <ReasoningText rows={reasoning} scroll={content} archived={reasoningArchived} />}
       {panel.kind === 'output' && <pre className="panel-output">{panel.text}</pre>}
       {panel.kind === 'feedback' && <FeedbackPanel key={panel.id} send={panel.send} />}
