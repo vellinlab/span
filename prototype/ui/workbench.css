@@ -1095,7 +1095,13 @@ p { margin-block: 0 12px; }
 @container conversation (max-width: 456px) {
   .composer { padding-inline: 9px; }
   .composer-bar { anchor-name: --composer-toolbar; gap: 4px; }
-  .composer-bar :is(.connection, .agent-menu .composer-control, .composer-runtime) {
+  .composer-runtime {
+    min-width: 28px;
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .composer-runtime :is(.composer-runtime-chevron, .composer-effort-prefix) { display: none; }
+  .composer-bar :is(.connection, .agent-menu .composer-control) {
     position: relative;
     display: grid;
     place-items: center;
@@ -1106,9 +1112,8 @@ p { margin-block: 0 12px; }
     padding: 0;
     flex: none;
   }
-  .composer-bar :is(.connection-icon, .agent-menu-icon, .composer-runtime-icon) { display: block; }
-  .composer-bar :is(.connection, .agent-menu .composer-control) > :is(span, .connection-chevron, .agent-menu-chevron),
-  .composer-runtime > :not(.composer-runtime-icon) {
+  .composer-bar :is(.connection-icon, .agent-menu-icon) { display: block; }
+  .composer-bar :is(.connection, .agent-menu .composer-control) > :is(span, .connection-chevron, .agent-menu-chevron) {
     display: none;
   }
   .composer-bar:not(:has(.composer-runtime)) .connection i {
@@ -1138,8 +1143,20 @@ p { margin-block: 0 12px; }
     pointer-events: auto;
   }
 }
-@container conversation (max-width: 320px) {
+@container conversation (392px <= width <= 456px) {
+  .composer-status:not(:empty) ~ .composer-runtime .composer-effort { display: inline; }
+}
+@container conversation (max-width: 352px) {
   .composer-status:not(:empty) { min-width: 0; }
+  .composer-runtime {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    padding: 0;
+  }
+  .composer-runtime .composer-runtime-icon { display: block; }
+  .composer-runtime > :not(.composer-runtime-icon) { display: none; }
 }
 @container conversation (max-width: 285px) {
   .composer { padding-inline: 7px; }

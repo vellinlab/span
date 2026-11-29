@@ -1490,7 +1490,7 @@ pub fn run() -> Result<()> {
                     {"reasoningEffort":"max"}],
                 "serviceTiers":[{"id":"priority","name":"Fast"}],"inputModalities":["text","image"]},
                 {"id":"fixture-compact","displayName":"Fixture Compact"},
-                {"id":"fixture-long","displayName":"Fixture Long Context"},
+                {"id":"fixture-long","displayName":"Fixture Tool-Using Agent Long Context"},
                 {"id":"fixture-coding","displayName":"Fixture Coding"},
                 {"id":"fixture-vision","displayName":"Fixture Vision"},
                 {"id":"fixture-research","displayName":"Fixture Research"},
