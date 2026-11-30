@@ -2052,6 +2052,30 @@ summary.extension-heading { cursor: pointer; }
 }
 .preview-content[data-kind="image"] img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
 .preview-content[data-kind="image"] p { color: var(--muted); }
+.preview-content[data-kind="image"][data-actual-size] {
+  display: flex;
+  align-items: safe center;
+  justify-content: safe center;
+  overscroll-behavior: contain;
+}
+.preview-content[data-kind="image"][data-actual-size] img { flex: none; max-width: none; max-height: none; }
+.image-preview-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 8px 3px 12px;
+  border-block-start: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+}
+.image-preview-tools button { min-height: 26px; padding: 2px 7px; white-space: nowrap; }
+.image-preview-tools button[aria-pressed="true"] { background: var(--selected); color: var(--accent); }
+@media (forced-colors: active) {
+  .image-preview-tools button[aria-pressed="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
+}
 
 .canvas-toggle > span { display: none; }
 @media (min-width: 900px) {

@@ -55,14 +55,14 @@ const ComposerInput = memo(function ComposerInput({ input, value, placeholder, s
     onFocus={() => suggest(true)} onBlur={() => suggest(false)} onChange={change} onKeyDown={keyDown} onPaste={paste} />;
 });
 
-function PreviewImage({ blob, name, onError }) {
+function PreviewImage({ blob, name, onLoad, onError }) {
   const attach = useCallback(image => {
     if (!image) return;
     const url = URL.createObjectURL(blob);
     image.src = url;
     return () => URL.revokeObjectURL(url);
   }, [blob]);
-  return <img ref={attach} alt={name} onError={onError} />;
+  return <img ref={attach} alt={name} onLoad={onLoad} onError={onError} />;
 }
 
 function previewPosition(reader) {
@@ -1404,6 +1404,7 @@ function App() {
             </div>
           </header>
           <div className="preview-content" key={preview.scope} ref={previewReader} data-kind={preview.kind} tabIndex={0}
+            data-actual-size={preview.kind === 'image' && preview.view?.actualSize || undefined}
             onScroll={preview.pinnedId ? event => {
               const saved = tabPosition(preview.pinnedId);
               if (saved) saved.reading = { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft };
@@ -1413,7 +1414,13 @@ function App() {
               closing={canvas.closePrompt === activeCanvas.id} cancelClose={() => canvas.setClosePrompt(null)}
               discard={() => closePreview(true)} />
               : preview.kind === 'image' ? preview.imageError ? <p role="status">无法显示这张图片。</p>
-              : !preview.parked && <PreviewImage name={preview.path} blob={preview.blob} onError={() => {
+              : !preview.parked && <PreviewImage name={preview.path} blob={preview.blob} onLoad={event => {
+                const image = event.currentTarget;
+                if (preview.position) restorePreviewPosition(image.parentElement, preview.position);
+                const dimensions = `${image.naturalWidth} × ${image.naturalHeight}`;
+                setPreview(current => current?.scope === preview.scope && current.imageDimensions !== dimensions
+                  ? { ...current, imageDimensions: dimensions } : current);
+              }} onError={() => {
                 setPreview(current => current?.scope === preview.scope ? { ...current, blob: undefined, imageError: true } : current);
               }} />
               : preview.kind === 'markdown' ? <FileMarkdown text={preview.data} parked={Boolean(preview.parked)}
@@ -1425,6 +1432,13 @@ function App() {
                     update={updateDocumentView} onReady={restoreMarkdownPosition} />}
               </Suspense> : <TextFile path={preview.path} text={preview.data} />}
           </div>
+          {preview.kind === 'image' && preview.blob && <footer className="image-preview-tools">
+            <span title="原始像素尺寸">{preview.imageDimensions && `${preview.imageDimensions} px`}</span>
+            <button type="button" aria-pressed={Boolean(preview.view?.actualSize)} disabled={!preview.imageDimensions}
+              title="在适应窗口和原始尺寸之间切换" onClick={() => updateDocumentView({ actualSize: !preview.view?.actualSize })}>
+              原始尺寸
+            </button>
+          </footer>}
         </aside>}
       </div>
     </div>
