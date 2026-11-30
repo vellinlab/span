@@ -1938,6 +1938,12 @@ p { margin-block: 0 12px; }
   white-space: nowrap;
 }
 #usage-account-panel .quota progress { height: 4px; }
+@media (forced-colors: none) {
+  #usage-account-panel .quota progress { appearance: none; border-radius: 2px; overflow: hidden; }
+  #usage-account-panel progress::-webkit-progress-bar { background: #ffffff36; }
+  #usage-account-panel progress::-webkit-progress-value { background: var(--accent); }
+  #usage-account-panel [data-near-limit="true"] progress::-webkit-progress-value { background: #e0c78c; }
+}
 .usage-refresh { margin-inline-start: auto; min-inline-size: 68px; padding-block: 2px; text-align: center; }
 .usage-refresh-icon { margin-inline-start: auto; }
 :is(.usage-refresh, .usage-refresh-icon)[aria-disabled="true"] { cursor: default; }
