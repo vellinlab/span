@@ -162,8 +162,11 @@ try {
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 72, y, { steps: 4 });
-  assert.ok(await grip.evaluate(element => element.dataset.dragging === 'true' &&
-    getComputedStyle(element, '::after').borderInlineStartWidth === '1px'));
+  assert.ok(await grip.evaluate(element => {
+    const mark = getComputedStyle(element, '::after');
+    return element.dataset.dragging === 'true' && mark.content !== 'none' &&
+      parseFloat(mark.height) < element.clientHeight / 2 && mark.backgroundColor !== 'rgba(0, 0, 0, 0)';
+  }));
   await page.mouse.up();
   await page.waitForFunction(expected =>
     document.getElementById('workbench-sidebar').offsetWidth === expected, original + 72);
@@ -1787,12 +1790,12 @@ try {
     return grip.getAttribute('aria-valuenow') === grip.getAttribute('aria-valuemax');
   });
   const separatorFocusVisible = () => grip.evaluate(element => {
-    const stroke = getComputedStyle(element, '::after');
+    const mark = getComputedStyle(element, '::after');
     return element.matches(':focus-visible') && getComputedStyle(element).outlineStyle === 'none' &&
-      stroke.borderInlineStartWidth === '3px' &&
-      stroke.borderInlineStartColor !== getComputedStyle(element.parentElement).backgroundColor;
+      mark.outlineStyle === 'solid' && parseFloat(mark.height) < element.clientHeight / 2 &&
+      mark.backgroundColor !== getComputedStyle(element.parentElement).backgroundColor;
   });
-  assert.ok(await separatorFocusVisible(), 'The focused separator should display one visible stroke.');
+  assert.ok(await separatorFocusVisible(), 'The focused separator should show a local focus indicator.');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-sidebar-focus.png') });
   await page.emulateMedia({ forcedColors: 'active' });
   assert.ok(await separatorFocusVisible(), 'The separator focus should remain visible in forced colors.');
