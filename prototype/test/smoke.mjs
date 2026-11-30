@@ -299,14 +299,20 @@ try {
   const dockWindowSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
-  await terminal.focus();
   const dockLines = ['Loading workspace', 'Reading configuration', 'Starting checks', 'Checking source files',
-    'Checking package metadata', 'Writing report', 'Checks complete'];
-  await page.keyboard.type(linux ? `printf '%s\\n' '${dockLines.join("' '")}'`
-    : dockLines.map(line => `echo ${line}`).join('&&'));
-  await page.keyboard.press('Enter');
-  const reportReady = mountedTerminal.locator('.xterm-rows').getByText('Checks complete', { exact: true });
-  await reportReady.waitFor();
+    'Checking package metadata', 'Writing report'];
+  const terminalLine = text => mountedTerminal.locator('.xterm-rows').getByText(text, { exact: true });
+  async function showDockReport(completion) {
+    const lines = [...dockLines, completion].map(line => `'${line}'`);
+    await terminal.focus();
+    // Give ConPTY a chance to deliver each row instead of coalescing the short report.
+    await page.keyboard.type(linux ? `printf '%s\\n' ${lines.join(' ')}`
+      : `powershell -NoLogo -NoProfile -Command "@(${lines.join(',')}) | ForEach-Object { [Console]::WriteLine($_); Start-Sleep -Milliseconds 30 }"`);
+    await page.keyboard.press('Enter');
+    await terminalLine(completion).waitFor();
+  }
+  await showDockReport('Checks complete');
+  assert.equal(await terminalLine(dockLines[0]).count(), 0);
   const dockGrip = page.getByRole('separator', { name: '调整终端高度', exact: true });
   const dockHeight = () => mountedTerminal.evaluate(element => element.offsetHeight);
   const defaultDockHeight = await dockHeight();
@@ -322,8 +328,10 @@ try {
   await page.mouse.up();
   const expandedDockHeight = await dockHeight();
   assert.equal(expandedDockHeight, defaultDockHeight + 104);
-  await reportReady.waitFor();
-  await mountedTerminal.locator('.xterm-rows').getByText(dockLines[0], { exact: true }).waitFor();
+  await terminalLine('Checks complete').waitFor();
+  await showDockReport('Report ready');
+  await terminalLine(dockLines[0]).waitFor();
+  const reportReady = terminalLine('Report ready');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-terminal-dock-expanded.png') });
   await terminalToggle.press('Enter');
   await mountedTerminal.waitFor({ state: 'hidden' });
