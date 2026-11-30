@@ -1355,7 +1355,7 @@ function App() {
             hidden={terminal === 'collapsed'}>正在打开终端…</div>}>
             <TerminalPanel workspace={config.cwd} ssh={config.ssh} renderer={config.terminalRenderer}
               collapsed={terminal === 'collapsed'} covered={readingOverlay} focusRequest={terminalFocusRequest}
-              onInsertSelection={onTerminalSelection} onClose={closeTerminal} />
+              reserveConversation={Boolean(interaction)} onInsertSelection={onTerminalSelection} onClose={closeTerminal} />
           </Suspense>}
         </main>
         {preview && <aside className="preview" id="file-preview" aria-label="文件预览" hidden={preview.parked} ref={previewRegion}

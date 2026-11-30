@@ -295,6 +295,62 @@ try {
   await composer.fill('');
   await terminalToggle.press('Enter');
   await mountedTerminal.locator('.xterm-rows').getByText('span_local_pty', { exact: true }).waitFor();
+
+  const dockWindowSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
+  await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
+  await terminal.focus();
+  const dockLines = ['Loading workspace', 'Reading configuration', 'Starting checks', 'Checking source files',
+    'Checking package metadata', 'Writing report', 'Checks complete'];
+  await page.keyboard.type(linux ? `printf '%s\\n' '${dockLines.join("' '")}'`
+    : dockLines.map(line => `echo ${line}`).join('&&'));
+  await page.keyboard.press('Enter');
+  const reportReady = mountedTerminal.locator('.xterm-rows').getByText('Checks complete', { exact: true });
+  await reportReady.waitFor();
+  const dockGrip = page.getByRole('separator', { name: '调整终端高度', exact: true });
+  const dockHeight = () => mountedTerminal.evaluate(element => element.offsetHeight);
+  const defaultDockHeight = await dockHeight();
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-terminal-dock-default.png') });
+  await dockGrip.press('ArrowUp');
+  assert.equal(await dockHeight(), defaultDockHeight + 24);
+  const dockHandle = await dockGrip.boundingBox();
+  const handleX = dockHandle.x + dockHandle.width / 2;
+  const handleY = dockHandle.y + dockHandle.height / 2;
+  await page.mouse.move(handleX, handleY);
+  await page.mouse.down();
+  await page.mouse.move(handleX, handleY - 80, { steps: 8 });
+  await page.mouse.up();
+  const expandedDockHeight = await dockHeight();
+  assert.equal(expandedDockHeight, defaultDockHeight + 104);
+  await reportReady.waitFor();
+  await mountedTerminal.locator('.xterm-rows').getByText(dockLines[0], { exact: true }).waitFor();
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-terminal-dock-expanded.png') });
+  await terminalToggle.press('Enter');
+  await mountedTerminal.waitFor({ state: 'hidden' });
+  await terminalToggle.press('Enter');
+  await mountedTerminal.waitFor({ state: 'visible' });
+  assert.equal(await dockHeight(), expandedDockHeight);
+  await reportReady.waitFor();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
+  assert.ok(await mountedTerminal.evaluate(element => {
+    const dock = element.getBoundingClientRect();
+    const main = element.parentElement.getBoundingClientRect();
+    const composer = document.querySelector('.composer').getBoundingClientRect();
+    return Math.abs(dock.bottom - main.bottom) <= 1 && dock.top - main.top >= 219 &&
+      dock.height > 130 && composer.bottom <= dock.top;
+  }), 'The taller terminal respects the conversation space at 125% zoom.');
+  await reportReady.waitFor();
+  await captureZoomedWindow(page, '-terminal-dock-125');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
+  assert.equal(await dockHeight(), expandedDockHeight);
+  await dockGrip.dblclick();
+  assert.equal(await dockHeight(), defaultDockHeight);
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), dockWindowSize);
+  await page.waitForFunction(([width, height]) => Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2,
+    dockWindowSize);
+  console.log('Verified terminal dock keyboard and drag sizing, preservation across collapse and zoom, and the default reset.');
   await terminal.focus();
 
   if (!verifySandbox && !exerciseWebgl) {
@@ -1415,6 +1471,9 @@ try {
     assert.equal(await restorePreview.isEnabled(), false);
     assert.ok(await approval.evaluate(element => document.activeElement === element));
   }
+  await mountedTerminal.evaluate((element, height) =>
+    element.style.setProperty('--terminal-height', `${height}px`), expandedDockHeight);
+  assert.equal(await dockHeight(), defaultDockHeight, 'An approval leaves room for the full interaction in a narrow window.');
   await composer.fill(Array(20).fill('处理审批后请继续，保留本次检查的结果。').join('\n'));
   assert.ok(await composer.evaluate(element => element.scrollHeight > element.clientHeight));
   const draftAction = page.getByRole('button', { name: '追加', exact: true });
@@ -1518,6 +1577,9 @@ try {
   await question.getByRole('button', { name: '提交回答' }).press('Enter');
   await question.waitFor({ state: 'detached' });
   assert.ok(await composer.evaluate(element => document.activeElement === element));
+  assert.equal(await dockHeight(), expandedDockHeight, 'The selected dock height returns after the last interaction.');
+  await dockGrip.press('Enter');
+  assert.equal(await dockHeight(), defaultDockHeight);
   await latest.click();
   await page.getByText('审批回复：拒绝，已收到回答。', { exact: true }).waitFor();
   const approvalProcess = transcript.getByRole('button', { name: '任务过程', exact: true }).last();

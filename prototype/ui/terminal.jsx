@@ -12,7 +12,92 @@ const OUTPUT_BATCH_MS = 64;
 const HIDDEN_OUTPUT_BATCH_MS = 160;
 const INPUT_PRIORITY_MS = 140;
 
-export const TerminalPanel = memo(function TerminalPanel({ workspace, ssh, renderer, collapsed, covered, focusRequest, onInsertSelection, onClose }) {
+function dockGeometry(panel) {
+  const style = getComputedStyle(panel);
+  return {
+    height: Math.round(panel.getBoundingClientRect().height),
+    minimum: parseFloat(style.minHeight),
+    maximum: Math.round(parseFloat(style.maxHeight)),
+  };
+}
+
+function TerminalGrip({ reserveConversation }) {
+  const grip = useRef(null);
+  const drag = useRef(null);
+  const [geometry, setGeometry] = useState(null);
+  const [dragging, setDragging] = useState(false);
+  useLayoutEffect(() => {
+    const dock = grip.current.parentElement;
+    const measure = () => {
+      const next = dockGeometry(dock);
+      setGeometry(previous => previous?.height === next.height && previous.minimum === next.minimum &&
+        previous.maximum === next.maximum ? previous : next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(dock);
+    observer.observe(dock.parentElement);
+    return () => observer.disconnect();
+  }, [reserveConversation]);
+
+  function resize(height, { minimum, maximum }) {
+    grip.current.parentElement.style.setProperty('--terminal-height', `${Math.max(minimum, Math.min(maximum, height))}px`);
+  }
+
+  function reset() {
+    grip.current.parentElement.style.removeProperty('--terminal-height');
+  }
+
+  return <div ref={grip} className="terminal-grip" role="separator" tabIndex={0} aria-label="调整终端高度"
+    aria-controls="workbench-terminal" aria-orientation="horizontal"
+    aria-valuemin={geometry?.minimum} aria-valuemax={geometry?.maximum} aria-valuenow={geometry?.height}
+    aria-valuetext={geometry && `${geometry.height} 像素`} data-dragging={dragging}
+    title="拖动调整高度，双击恢复默认"
+    onPointerDown={event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      const dock = grip.current.parentElement;
+      drag.current = { ...dockGeometry(dock), start: event.clientY,
+        previous: dock.style.getPropertyValue('--terminal-height') };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setDragging(true);
+    }}
+    onPointerMove={event => {
+      const active = drag.current;
+      if (!active || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      if (active.start !== event.clientY) resize(active.height + active.start - event.clientY, active);
+      else grip.current.parentElement.style.setProperty('--terminal-height', active.previous);
+    }}
+    onPointerUp={event => {
+      const active = drag.current;
+      if (!active || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      if (active.start !== event.clientY) resize(active.height + active.start - event.clientY, active);
+      drag.current = null;
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }}
+    onLostPointerCapture={() => {
+      if (drag.current) grip.current.parentElement.style.setProperty('--terminal-height', drag.current.previous);
+      drag.current = null;
+      setDragging(false);
+    }}
+    onDoubleClick={reset}
+    onKeyDown={event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        reset();
+        return;
+      }
+      if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+      const current = dockGeometry(grip.current.parentElement);
+      const sizes = { ArrowUp: current.height + 24, ArrowDown: current.height - 24,
+        Home: current.minimum, End: current.maximum };
+      event.preventDefault();
+      resize(sizes[event.key], current);
+    }} />;
+}
+
+export const TerminalPanel = memo(function TerminalPanel({
+  workspace, ssh, renderer, collapsed, covered, reserveConversation, focusRequest, onInsertSelection, onClose,
+}) {
   const element = useRef(null);
   const instance = useRef(null);
   const panelHidden = collapsed || covered;
@@ -244,7 +329,9 @@ export const TerminalPanel = memo(function TerminalPanel({ workspace, ssh, rende
     focusRequest.current = null;
     if (document.activeElement === origin || document.activeElement === document.body) instance.current?.focus();
   }, [panelHidden, focusRequest]);
-  return <section id="workbench-terminal" className="terminal-panel" aria-label="终端" hidden={collapsed}>
+  return <section id="workbench-terminal" className="terminal-panel" aria-label="终端"
+    data-reserve-conversation={reserveConversation || undefined} hidden={collapsed}>
+    {!panelHidden && <TerminalGrip reserveConversation={reserveConversation} />}
     <header><SquareTerminal size={16} /> <strong>终端</strong><span>{ssh || '本地'}</span>
       {hasSelection && <button type="button" className="panel-link terminal-insert" title="加入当前会话草稿" onClick={() => {
         const text = instance.current?.getSelection();
