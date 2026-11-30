@@ -399,7 +399,40 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     throw new Error(`The active draft tab was clipped after narrowing the pane: ${JSON.stringify(geometry)}`, { cause: error });
   });
   assert.equal(await activeTab.getAttribute('title'), longDraftName);
-  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas-long-tab.png') });
+  const tabBarColor = () => canvasTabs.evaluate(element => getComputedStyle(element).scrollbarColor);
+  const idleTabBar = 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)';
+  await page.mouse.move(0, 0);
+  assert.equal(await tabBarColor(), idleTabBar);
+  assert.ok(await grip.evaluate(element => {
+    const mark = getComputedStyle(element, '::after');
+    return element.matches(':focus-visible') && parseFloat(mark.height) === 36 && mark.outlineStyle === 'solid';
+  }), 'Keyboard focus should mark the middle of the separator.');
+  if (screenshot) {
+    await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas-long-tab.png') });
+    const oldChrome = await page.addStyleTag({ content: `
+      .canvas-tab-list { scrollbar-color: #ffffff24 transparent; }
+      .preview-grip:focus-visible::after {
+        inset: 0 3px;
+        width: auto;
+        height: auto;
+        margin: 0;
+        border-radius: 0;
+        border-inline-start: 3px solid var(--accent);
+        background: transparent;
+        outline: none;
+      }
+    ` });
+    try {
+      await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas-long-tab-before.png') });
+    } finally {
+      await oldChrome.evaluate(element => element.remove());
+    }
+  }
+  await canvasTabs.hover();
+  assert.notEqual(await tabBarColor(), idleTabBar, 'Hovering the tab strip reveals its scrollbar.');
+  await page.mouse.move(0, 0);
+  await activeTab.focus();
+  assert.notEqual(await tabBarColor(), idleTabBar, 'Keyboard focus keeps the tab scrollbar visible.');
   await canvasFilename.fill('验收文稿.md');
   assert.ok(await mode.evaluate(group => {
     const toolbar = group.closest('.canvas-toolbar');
