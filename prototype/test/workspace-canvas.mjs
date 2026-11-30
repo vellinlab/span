@@ -66,6 +66,19 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     '// Review this file beside the conversation. The long comment exercises reading and horizontal scrolling in a narrower preview.',
     'console.log(value);', '',
   ].join('\n');
+  const longCode = [
+    'const workspace = {',
+    '  target: "Windows and EL8",',
+    '  notes: "Compare the file preview, the session layout, and the terminal output at both window scales.",',
+    '};',
+    '',
+    '/* Keep multiline comments readable:',
+    '   Each source line has one number, even when some of its text continues on another visual line.',
+    '*/',
+    '',
+    ...Array.from({ length: 70 }, (_, index) => `const result${index + 1} = verify(workspace);`),
+    '',
+  ].join('\n');
   const wordFile = officeFile('word/document.xml', {
     'word/document.xml': `<w:document xmlns:w="${word}" xmlns:r="${documentRels}"><w:body>
       <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>画布文档验收</w:t></w:r></w:p>
@@ -97,6 +110,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   });
   await Promise.all([
     writeFile(join(workspace, 'runner.js'), script.replaceAll('\n', '\r\n')),
+    writeFile(join(workspace, 'release-check.js'), longCode.replaceAll('\n', '\r\n')),
     writeFile(join(workspace, '报告.pdf'), testPdf()),
     writeFile(join(workspace, '说明.docx'), wordFile),
     writeFile(join(workspace, '数据.xlsx'), sheetFile),
@@ -199,6 +213,68 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
   await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
   assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [left, top]);
+  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(width => innerWidth === width, windowWidth);
+
+  await open('release-check.js');
+  const wrap = preview.getByRole('button', { name: '自动换行', exact: true });
+  const source = preview.locator('.code-file > code');
+  const codeReader = preview.locator('.preview-content[data-kind="text"]');
+  await source.waitFor();
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'false');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
+  await captureZoomed('-code-unwrapped-125');
+  await wrap.press('Enter');
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
+  assert.ok(await source.evaluate((code, text) => {
+    const reader = code.closest('.preview-content');
+    const longLine = code.querySelector('[data-line="3"]');
+    const comment = code.querySelector('[data-line="7"] .hljs-comment');
+    return reader.scrollWidth === reader.clientWidth && longLine.offsetHeight > parseFloat(getComputedStyle(code).lineHeight)
+      && Boolean(comment) && code.textContent.replaceAll('\r\n', '\n') === text;
+  }, longCode), 'Wrapping keeps source lines and highlighting intact at 125% zoom.');
+  await captureZoomed('-code-wrapped-125');
+  await source.evaluate(code => {
+    code.closest('.preview-content').focus({ preventScroll: true });
+    const range = document.createRange();
+    range.setStartBefore(code.firstElementChild);
+    range.setEndAfter(code.querySelector('[data-line="8"]'));
+    const selection = document.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await page.keyboard.press('Control+c');
+  assert.equal((await app.evaluate(({ clipboard }) => clipboard.readText())).replaceAll('\r\n', '\n'),
+    longCode.split('\n').slice(0, 8).join('\n'));
+  await source.evaluate(code => {
+    document.getSelection().removeAllRanges();
+    const reader = code.closest('.preview-content');
+    reader.scrollTop += code.querySelector('[data-line="24"]').getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
+  });
+  const readingLine = () => source.evaluate(code => {
+    const reader = code.closest('.preview-content');
+    const viewportTop = reader.getBoundingClientRect().top;
+    if (code.parentElement.hasAttribute('data-wrap')) {
+      return Number([...code.children].find(line => line.getBoundingClientRect().bottom > viewportTop)?.dataset.line);
+    }
+    return Math.floor((viewportTop - code.getBoundingClientRect().top) / parseFloat(getComputedStyle(code).lineHeight)) + 1;
+  });
+  assert.equal(await readingLine(), 24);
+  await wrap.press('Enter');
+  assert.equal(await readingLine(), 24);
+  await wrap.press('Enter');
+  assert.equal(await readingLine(), 24);
+  const codeTop = await codeReader.evaluate(reader => reader.scrollTop);
+  await pin.click();
+  await open('runner.js');
+  await preview.locator('.code-file .hljs-keyword').filter({ hasText: /^const$/ }).waitFor();
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'false');
+  await canvasTabs.getByRole('button', { name: 'release-check.js', exact: true }).click();
+  await source.locator('[data-line="24"]').waitFor({ state: 'attached' });
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
+  assert.ok(Math.abs(await codeReader.evaluate(reader => reader.scrollTop) - codeTop) <= 1);
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, windowWidth);

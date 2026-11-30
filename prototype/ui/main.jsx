@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   ArrowUp, ChevronDown, FileText, Folder, FolderOpen,
   Image, Maximize2, Minimize2, Network, PanelLeftClose, PanelLeftOpen, PanelRight, PanelsTopLeft,
-  Paperclip, Pencil, Pin, Plus, Search, Square, SquarePen, SquareTerminal, X,
+  Paperclip, Pencil, Pin, Plus, Search, Square, SquarePen, SquareTerminal, WrapText, X,
 } from 'lucide-react';
 import { agentBackends, sessionKey, sessionTitle } from './agent.js';
 import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, ComposerContext, ComposerPermission,
@@ -82,9 +82,20 @@ function imageViewportCenter(reader) {
 function previewPosition(reader) {
   const { scrollTop: top, scrollLeft: left } = reader;
   const position = { top, left };
-  const blocks = reader.querySelector(':scope > .prose')?.children;
-  if (!top || !blocks?.length) return position;
+  if (!top) return position;
   const viewportTop = reader.getBoundingClientRect().top;
+  const code = reader.querySelector(':scope > .code-file > code');
+  const wrap = code?.parentElement.hasAttribute('data-wrap');
+  const width = reader.clientWidth;
+  if (code && !wrap) {
+    const lineHeight = parseFloat(getComputedStyle(code).lineHeight);
+    const firstLine = code.getBoundingClientRect().top;
+    const index = Math.max(0, Math.floor((viewportTop - firstLine) / lineHeight));
+    position.anchor = { index, offset: firstLine + index * lineHeight - viewportTop, width, wrap };
+    return position;
+  }
+  const blocks = (code ?? reader.querySelector(':scope > .prose'))?.children;
+  if (!blocks?.length) return position;
   let start = 0;
   let end = blocks.length;
   while (start < end) {
@@ -93,16 +104,38 @@ function previewPosition(reader) {
     else end = middle;
   }
   const block = blocks[start];
-  if (block) position.anchor = { index: start, offset: block.getBoundingClientRect().top - viewportTop, width: reader.clientWidth };
+  if (block) position.anchor = { index: start, offset: block.getBoundingClientRect().top - viewportTop, width, wrap };
   return position;
 }
 
 function restorePreviewPosition(reader, { top, left, anchor }) {
-  if (anchor && reader.clientWidth !== anchor.width) {
-    const block = reader.querySelector(':scope > .prose')?.children[anchor.index];
-    if (block) top = reader.scrollTop + block.getBoundingClientRect().top - reader.getBoundingClientRect().top - anchor.offset;
+  if (anchor) {
+    const code = reader.querySelector(':scope > .code-file > code');
+    const wrap = code?.parentElement.hasAttribute('data-wrap');
+    if (reader.clientWidth !== anchor.width || wrap !== anchor.wrap) {
+      const block = wrap === undefined ? reader.querySelector(':scope > .prose')?.children[anchor.index]
+        : wrap ? code.children[anchor.index] : code;
+      if (block) {
+        const rect = block.getBoundingClientRect();
+        const lineHeight = parseFloat(getComputedStyle(block).lineHeight);
+        const lineOffset = wrap === false ? anchor.index * lineHeight : 0;
+        const offset = wrap === undefined ? anchor.offset
+          : Math.max(anchor.offset, 1 - (wrap ? rect.height : lineHeight));
+        top = reader.scrollTop + rect.top + lineOffset - reader.getBoundingClientRect().top - offset;
+      }
+    }
   }
   reader.scrollTo({ top, left });
+}
+
+function copyWrappedCode(event) {
+  const code = event.currentTarget.querySelector('.code-file[data-wrap] > code');
+  const selection = event.currentTarget.ownerDocument.getSelection();
+  if (!code || !selection || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  if (!code.contains(range.commonAncestorContainer)) return;
+  event.clipboardData.setData('text/plain', range.toString());
+  event.preventDefault();
 }
 
 function App() {
@@ -353,7 +386,7 @@ function App() {
     setPreview({ ...value, parked: true, position, preserveSelection });
   }, []);
 
-  const restoreMarkdownPosition = useCallback(body => {
+  const restoreTextPosition = useCallback(body => {
     if (body && !preview?.parked && preview?.position) restorePreviewPosition(body.parentElement, preview.position);
   }, [preview?.parked, preview?.position]);
   const restoreDocumentPosition = useCallback(() => {
@@ -365,6 +398,7 @@ function App() {
   const documentScope = preview?.scope;
   const documentTab = preview?.pinnedId;
   const documentScroll = preview?.kind === 'xlsx' || preview?.kind === 'pdf';
+  const wrapCode = preview?.kind === 'text' && Boolean(preview.view?.wrapCode);
   const imageScale = preview?.kind === 'image' ? preview.view?.imageScale : undefined;
   const updateDocumentView = useCallback(patch => {
     if (documentScroll) {
@@ -378,8 +412,15 @@ function App() {
   }, [documentScope, documentTab, documentScroll, tabPosition]);
   const rememberPreviewScroll = documentTab ? event => {
     const saved = tabPosition(documentTab);
-    if (saved) saved.reading = { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft };
+    const reader = event.currentTarget;
+    if (saved) saved.reading = preview?.kind === 'text' ? previewPosition(reader)
+      : { top: reader.scrollTop, left: reader.scrollLeft };
   } : undefined;
+  function toggleCodeWrap() {
+    const reader = previewReader.current;
+    if (!reader) return;
+    setPreview({ ...preview, view: { ...preview.view, wrapCode: !wrapCode }, position: previewPosition(reader) });
+  }
   function changeImageScale(scale) {
     const center = imageViewportCenter(previewReader.current);
     if (center) imageZoomAnchor.current = {
@@ -1468,6 +1509,8 @@ function App() {
                 title="固定预览" onClick={pinPreview}><Pin size={15} aria-hidden="true" /></button>}
               {editablePreview && <button type="button" className="icon-button preview-edit" aria-label="在画布中编辑"
                 title="在画布中编辑" onClick={() => editCanvas(preview)}><Pencil size={15} /></button>}
+              {preview.kind === 'text' && <button type="button" className="icon-button code-wrap" aria-label="自动换行"
+                title="自动换行" aria-pressed={wrapCode} onClick={toggleCodeWrap}><WrapText size={15} aria-hidden="true" /></button>}
               {!compactWorkspace && <button type="button" className="icon-button"
                 aria-label={previewExpanded ? '恢复并排' : '展开预览'} title={previewExpanded ? '恢复并排' : '展开预览'}
                 disabled={Boolean(interaction) && !previewExpanded} onClick={() => setPreviewExpanded(value => !value)}>
@@ -1479,8 +1522,8 @@ function App() {
           </header>
           <div className="preview-content" key={preview.scope} ref={documentScroll ? undefined : previewReader}
             data-kind={preview.kind} tabIndex={documentScroll ? -1 : 0}
-            data-image-scale={imageScale}
-            onScroll={documentScroll ? undefined : rememberPreviewScroll}>
+            data-image-scale={imageScale} data-wrap={wrapCode || undefined}
+            onScroll={documentScroll ? undefined : rememberPreviewScroll} onCopy={wrapCode ? copyWrappedCode : undefined}>
             {activeCanvas ? <CanvasEditor tab={activeCanvas} position={canvas.position(activeCanvas.id)}
               update={canvas.update} save={canvas.save}
               closing={canvas.closePrompt === activeCanvas.id} cancelClose={() => canvas.setClosePrompt(null)}
@@ -1496,14 +1539,14 @@ function App() {
                 setPreview(current => current?.scope === preview.scope ? { ...current, blob: undefined, imageError: true } : current);
               }} />
               : preview.kind === 'markdown' ? <FileMarkdown text={preview.data} parked={Boolean(preview.parked)}
-                preserveSelection={preview.preserveSelection} onBodyReady={restoreMarkdownPosition} />
+                preserveSelection={preview.preserveSelection} onBodyReady={restoreTextPosition} />
               : documentKinds.has(preview.kind) ? !preview.parked && <Suspense fallback={<p role="status">正在打开文档…</p>}>
                 {preview.kind === 'pdf' ? <PdfPreview data={preview.data} view={preview.view ?? {}} update={updateDocumentView}
                   scroll={previewReader} onScroll={rememberPreviewScroll} onReady={restoreDocumentPosition} />
                   : <OfficePreview kind={preview.kind} data={preview.data} view={preview.view ?? {}}
                     update={updateDocumentView} onReady={restoreDocumentPosition}
                     scroll={documentScroll ? previewReader : undefined} onScroll={rememberPreviewScroll} />}
-              </Suspense> : <TextFile path={preview.path} text={preview.data} />}
+              </Suspense> : <TextFile path={preview.path} text={preview.data} wrap={wrapCode} onReady={restoreTextPosition} />}
           </div>
           {preview.kind === 'image' && preview.blob && <footer className="image-preview-tools">
             <span title="原始像素尺寸">{preview.imageDimensions && `${preview.imageDimensions} px`}</span>
