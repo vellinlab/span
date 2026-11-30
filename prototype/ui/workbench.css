@@ -1931,6 +1931,12 @@ p { margin-block: 0 12px; }
 #usage-account-panel { width: min(224px, 100vw - 24px); }
 #usage-account-panel .agent-panel-content { padding: 9px 13px 11px; }
 #usage-account-panel .account-quota { gap: 8px; }
+#usage-account-panel .quota-heading time {
+  margin-inline-start: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 #usage-account-panel .quota progress { height: 4px; }
 .usage-refresh { margin-inline-start: auto; min-inline-size: 68px; padding-block: 2px; text-align: center; }
 .usage-refresh-icon { margin-inline-start: auto; }
