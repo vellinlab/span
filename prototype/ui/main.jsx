@@ -363,17 +363,18 @@ function App() {
 
   const documentScope = preview?.scope;
   const documentTab = preview?.pinnedId;
-  const spreadsheetPreview = preview?.kind === 'xlsx';
+  const documentScroll = preview?.kind === 'xlsx' || preview?.kind === 'pdf';
   const imageScale = preview?.kind === 'image' ? preview.view?.imageScale : undefined;
   const updateDocumentView = useCallback(patch => {
-    if (spreadsheetPreview) {
+    if (documentScroll) {
       const saved = tabPosition(documentTab);
       if (saved) saved.reading = undefined;
+      previewReader.current?.scrollTo(0, 0);
     }
     setPreview(current => current?.scope === documentScope
-      ? { ...current, view: { ...current.view, ...patch }, position: spreadsheetPreview ? undefined : current.position }
+      ? { ...current, view: { ...current.view, ...patch }, position: documentScroll ? undefined : current.position }
       : current);
-  }, [documentScope, documentTab, spreadsheetPreview, tabPosition]);
+  }, [documentScope, documentTab, documentScroll, tabPosition]);
   const rememberPreviewScroll = documentTab ? event => {
     const saved = tabPosition(documentTab);
     if (saved) saved.reading = { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft };
@@ -1466,10 +1467,10 @@ function App() {
                 title={activeCanvas ? '关闭画布' : '关闭预览'} onClick={() => closePreview()}><X size={16} /></button>
             </div>
           </header>
-          <div className="preview-content" key={preview.scope} ref={spreadsheetPreview ? undefined : previewReader}
-            data-kind={preview.kind} tabIndex={spreadsheetPreview ? -1 : 0}
+          <div className="preview-content" key={preview.scope} ref={documentScroll ? undefined : previewReader}
+            data-kind={preview.kind} tabIndex={documentScroll ? -1 : 0}
             data-image-scale={imageScale}
-            onScroll={spreadsheetPreview ? undefined : rememberPreviewScroll}>
+            onScroll={documentScroll ? undefined : rememberPreviewScroll}>
             {activeCanvas ? <CanvasEditor tab={activeCanvas} position={canvas.position(activeCanvas.id)}
               update={canvas.update} save={canvas.save}
               closing={canvas.closePrompt === activeCanvas.id} cancelClose={() => canvas.setClosePrompt(null)}
@@ -1487,11 +1488,11 @@ function App() {
               : preview.kind === 'markdown' ? <FileMarkdown text={preview.data} parked={Boolean(preview.parked)}
                 preserveSelection={preview.preserveSelection} onBodyReady={restoreMarkdownPosition} />
               : documentKinds.has(preview.kind) ? !preview.parked && <Suspense fallback={<p role="status">正在打开文档…</p>}>
-                {preview.kind === 'pdf' ? <PdfPreview data={preview.data} pageNumber={preview.view?.page ?? 1}
-                  setPageNumber={page => updateDocumentView({ page })} />
+                {preview.kind === 'pdf' ? <PdfPreview data={preview.data} view={preview.view ?? {}} update={updateDocumentView}
+                  scroll={previewReader} onScroll={rememberPreviewScroll} onReady={restoreDocumentPosition} />
                   : <OfficePreview kind={preview.kind} data={preview.data} view={preview.view ?? {}}
                     update={updateDocumentView} onReady={restoreDocumentPosition}
-                    scroll={spreadsheetPreview ? previewReader : undefined} onScroll={rememberPreviewScroll} />}
+                    scroll={documentScroll ? previewReader : undefined} onScroll={rememberPreviewScroll} />}
               </Suspense> : <TextFile path={preview.path} text={preview.data} />}
           </div>
           {preview.kind === 'image' && preview.blob && <footer className="image-preview-tools">
