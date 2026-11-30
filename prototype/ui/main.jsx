@@ -144,6 +144,7 @@ function App() {
   const choosingFiles = useRef(false);
   const search = useRef(null);
   const searchTrigger = useRef(null);
+  const restoreSearchFocus = useRef(false);
   const archiveTrigger = useRef(null);
   const backendControl = useRef(null);
   const scroll = useRef(null);
@@ -510,14 +511,21 @@ function App() {
     setSidebarOpen(true);
     selectSidebarTab('sessions');
     setSearchOpen(true);
-    requestAnimationFrame(() => search.current?.focus());
+    requestAnimationFrame(() => search.current?.focus({ preventScroll: true }));
   }
 
   function closeSearch() {
+    restoreSearchFocus.current = true;
     setSearchOpen(false);
     setQuery('');
-    searchTrigger.current?.focus();
   }
+
+  useLayoutEffect(() => {
+    if (!searchOpen && restoreSearchFocus.current) {
+      restoreSearchFocus.current = false;
+      searchTrigger.current?.focus({ preventScroll: true });
+    }
+  }, [searchOpen]);
 
   function newSession() {
     if (!work.reset()) return false;
@@ -1190,16 +1198,21 @@ function App() {
       {sidebarOpen && <Sidebar>
         <nav className="sidebar-actions" aria-label="会话操作">
           <button disabled={running || loading} onClick={newSession}><SquarePen size={16} />新会话<kbd>Ctrl+N</kbd></button>
-          <button ref={searchTrigger} onClick={openSearch}><Search size={16} />搜索<kbd>Ctrl+K</kbd></button>
+          {tab === 'sessions' && searchOpen ? <div className="session-search" role="search" onKeyDown={event => {
+            if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            closeSearch();
+          }}>
+            <Search size={16} aria-hidden="true" />
+            <input ref={search} aria-label="搜索会话" placeholder="搜索会话…" defaultValue={query}
+              onChange={event => { if (!event.nativeEvent.isComposing) setQuery(event.target.value); }}
+              onCompositionEnd={event => setQuery(event.currentTarget.value)} />
+            <button className="icon-button" type="button" aria-label="关闭搜索" title="关闭搜索"
+              onClick={closeSearch}><X size={14} aria-hidden="true" /></button>
+          </div> : <button ref={searchTrigger} type="button" aria-label="搜索" aria-keyshortcuts="Control+K"
+            onClick={openSearch}><Search size={16} aria-hidden="true" />搜索<kbd>Ctrl+K</kbd></button>}
         </nav>
-        {tab === 'sessions' && searchOpen && <div className="session-search">
-          <input ref={search} aria-label="搜索会话" placeholder="搜索会话…" defaultValue={query}
-            onChange={event => { if (!event.nativeEvent.isComposing) setQuery(event.target.value); }}
-            onCompositionEnd={event => setQuery(event.currentTarget.value)} onKeyDown={event => {
-              if (event.key === 'Escape' && !event.nativeEvent.isComposing) closeSearch();
-            }} />
-          <button className="icon-button" aria-label="关闭搜索" onClick={closeSearch}><X size={16} /></button>
-        </div>}
         {tab !== 'hosts' && <div className="section-heading"><strong>{tab === 'files' ? '文件' : work.archived ? '已归档' : '工作区'}</strong>
           {tab === 'sessions' && api?.sessions.archive && <button ref={archiveTrigger} className="archive-toggle" type="button"
             disabled={connection !== 'ready'} onClick={() => work.list(!work.archived).catch(report)}>{work.archived ? '查看会话' : '已归档'}</button>}

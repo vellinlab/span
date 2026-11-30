@@ -227,8 +227,14 @@ try {
   assert.ok(Math.abs(afterSwitch.top - beforeSwitch.top) <= 2);
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-paged.png') });
 
-  await page.getByRole('button', { name: '搜索' }).click();
+  const searchTrigger = page.getByRole('button', { name: '搜索', exact: true });
+  const headerTop = () => page.locator('.sidebar .section-heading').evaluate(heading => heading.getBoundingClientRect().top);
+  const browsingTop = await headerTop();
+  await searchTrigger.click();
   const search = page.getByRole('textbox', { name: '搜索会话' });
+  await page.waitForFunction(() => document.activeElement === document.querySelector('.session-search input'));
+  assert.equal(await searchTrigger.count(), 0);
+  assert.equal(await headerTop(), browsingTop, 'Opening search keeps the list header in place');
   await search.fill('目录会话 0119');
   await catalog.getByRole('status').filter({ hasText: '搜索失败' }).waitFor();
   await catalog.getByRole('button', { name: '重试' }).click();
@@ -250,9 +256,9 @@ try {
   await search.press('Escape');
   await waitForCount(82);
   assert.deepEqual(await firstVisible(), afterSwitch);
-  assert.ok(await page.getByRole('button', { name: '搜索' }).evaluate(button => button === document.activeElement));
+  assert.ok(await searchTrigger.evaluate(button => button === document.activeElement));
 
-  await page.getByRole('button', { name: '搜索' }).click();
+  await searchTrigger.click();
   await search.fill('归档会话');
   await catalog.getByRole('status').filter({ hasText: '没有匹配的会话' }).waitFor();
   const archived = page.getByRole('button', { name: '已归档', exact: true });
@@ -266,6 +272,35 @@ try {
   await tree.getByRole('treeitem', { name: '工作台架构评审', exact: true }).click();
   await timeline.getByText('第 160 项', { exact: false }).waitFor();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
+  await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
+  const zoomedBrowsingTop = await headerTop();
+  await composer.press('Control+k');
+  await page.waitForFunction(() => document.activeElement === document.querySelector('.session-search input'));
+  assert.equal(await headerTop(), zoomedBrowsingTop);
+  await search.fill('目录会话 01');
+  await tree.getByRole('treeitem', { name: '目录会话 0100' }).waitFor();
+  const closeSearch = page.getByRole('button', { name: '关闭搜索', exact: true });
+  assert.ok(await search.evaluate(input => {
+    const row = input.closest('.session-search');
+    const bounds = row.getBoundingClientRect();
+    const edit = input.getBoundingClientRect();
+    const close = row.querySelector('button').getBoundingClientRect();
+    return row.scrollWidth === row.clientWidth && edit.width > 0 && edit.right < close.left && close.right < bounds.right;
+  }), 'The input and close button fit in the search row at 125%');
+  if (screenshot) {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
+      return image.toPNG().toString('base64');
+    });
+    await writeFile(screenshot.replace(/\.png$/, '-search-125.png'), Buffer.from(png, 'base64'));
+  }
+  await search.press('Tab');
+  assert.ok(await closeSearch.evaluate(button => button === document.activeElement));
+  await closeSearch.press('Escape');
+  assert.ok(await searchTrigger.evaluate(button => button === document.activeElement));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
   const titleButton = page.getByRole('button', { name: /^会话操作 · / });
   const actions = page.getByRole('region', { name: '会话操作' });
