@@ -196,6 +196,7 @@ function App() {
   const archiveTrigger = useRef(null);
   const backendControl = useRef(null);
   const scroll = useRef(null);
+  const rememberBeforePreviewResize = useRef(null);
   const catalogScroll = useRef({ scope: '', top: 0 });
   const searchScroll = useRef({ scope: '', top: 0 });
   const readingViews = useRef(new Map());
@@ -492,6 +493,7 @@ function App() {
           previewFocus.current = 'content';
         }
         const saved = tabPosition(pinned);
+        if (!previewRegion.current || previewRegion.current.hidden) rememberBeforePreviewResize.current?.();
         setPreview({ kind, ...content, path, scope, attachment, root, pinnedId: pinned, view: saved?.view, position: saved?.reading });
       }
     } catch (error) {
@@ -503,6 +505,7 @@ function App() {
     const trigger = document.activeElement;
     if (trigger !== document.body && !previewRegion.current?.contains(trigger)) previewTrigger.current = trigger;
     previewFocus.current = 'canvas';
+    if (!previewRegion.current || previewRegion.current.hidden) rememberBeforePreviewResize.current?.();
     setPreview({ kind: 'canvas', canvasId: tab.id, scope: ++previewScope.current });
   }, []);
 
@@ -764,6 +767,7 @@ function App() {
     previewScope.current++;
     previewFocus.current = focus;
     if (focus !== 'trigger') previewTrigger.current = null;
+    if (previewRegion.current && !previewRegion.current.hidden) rememberBeforePreviewResize.current?.();
     setPreview(null);
     setPreviewExpanded(false);
   }
@@ -777,7 +781,10 @@ function App() {
     if (previewTabId) canvas.remove(previewTabId);
     const next = workspaceCanvases.findLast(tab => tab.id !== previewTabId);
     if (next) {
-      if (next.readOnly) setPreview(null);
+      if (next.readOnly) {
+        rememberBeforePreviewResize.current?.();
+        setPreview(null);
+      }
       selectCanvasTab(next);
     } else dismissPreview('trigger');
   }
@@ -814,8 +821,10 @@ function App() {
 
   function togglePreview() {
     previewFocus.current = preview.parked ? preview.canvasId ? 'canvas' : 'content' : 'conversation';
-    if (preview.parked) setPreview({ ...preview, parked: false });
-    else parkPreview(preview);
+    if (preview.parked) {
+      rememberBeforePreviewResize.current?.();
+      setPreview({ ...preview, parked: false });
+    } else parkPreview(preview);
   }
 
   function toggleTerminal(moveFocus = false) {
@@ -1374,6 +1383,7 @@ function App() {
               {hasSession || loading || rows.length > 0 ?
                 <DeferredTranscript key={refKey} fallback={<div className="timeline" aria-busy="true" />}
                   viewKey={refKey} remembered={rememberedReading} remember={rememberReadingView}
+                  rememberBeforePreviewResize={rememberBeforePreviewResize}
                   rows={rows} cursor={work.cursor} historyCursors={work.historyCursors} loadOlder={work.loadOlder} loading={loading}
                   liveReasoningItem={showReasoning ? liveReasoning.key : undefined} activeTurnId={run?.id} requests={work.requests}
                   hasJumpSlot={hasJumpSlot}
@@ -1512,7 +1522,10 @@ function App() {
                 title="自动换行" aria-pressed={wrapCode} onClick={toggleCodeWrap}><WrapText size={15} aria-hidden="true" /></button>}
               {!compactWorkspace && <button type="button" className="icon-button"
                 aria-label={previewExpanded ? '恢复并排' : '展开预览'} title={previewExpanded ? '恢复并排' : '展开预览'}
-                disabled={Boolean(interaction) && !previewExpanded} onClick={() => setPreviewExpanded(value => !value)}>
+                disabled={Boolean(interaction) && !previewExpanded} onClick={() => {
+                  rememberBeforePreviewResize.current?.();
+                  setPreviewExpanded(value => !value);
+                }}>
                 {previewExpanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
               </button>}
               <button type="button" className="icon-button preview-close" aria-label={activeCanvas ? '关闭画布' : '关闭预览'}

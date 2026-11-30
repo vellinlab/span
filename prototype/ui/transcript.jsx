@@ -475,6 +475,7 @@ function sameTranscriptProps(previous, next) {
 
 export const Transcript = memo(function Transcript({
   rows, liveReasoningItem, activeTurnId, viewKey, remembered, remember, historyCursors, cursor, loadOlder, loading, jumpToLatest, scroll,
+  rememberBeforePreviewResize,
   onScrollPosition, openSession, openTrace, openArtifact, canPreviewArtifact, openImage, canOpenSession, showLatest, hasJumpSlot, requests,
   label = '会话记录', testId = 'transcript',
 }) {
@@ -691,17 +692,34 @@ export const Transcript = memo(function Transcript({
     const columnWidth = () => element.firstElementChild?.getBoundingClientRect().width;
     viewportSize.current = { height: element.clientHeight, width: element.clientWidth };
     let readingWidth = columnWidth();
-    const rememberPosition = () => {
-      if (reflowFrame.current !== undefined || latest.current?.restore) return;
+    const viewportIsSettled = () => {
+      if (reflowFrame.current !== undefined || latest.current?.restore) return false;
       const size = viewportSize.current;
-      if (element.clientHeight !== size.height || element.clientWidth !== size.width) return;
+      return element.clientHeight === size.height && element.clientWidth === size.width;
+    };
+    const rememberTextPosition = () => {
+      const anchor = textAnchor.current;
+      if (anchor?.scrollTop === element.scrollTop && element.contains(anchor.range.startContainer)) return;
+      textAnchor.current = readTextAnchor(element);
+    };
+    const rememberPosition = () => {
+      if (!viewportIsSettled()) return;
       // A scroll event during a resize can be ignored while the row measurements catch up.
       // Reconcile the settled viewport even if there is no pending jump to the end.
       positioningAtEnd.current = false;
       const atBottom = transcriptIsAtEnd(element);
       following.current = atBottom;
       onScrollPosition(!atBottom);
-      textAnchor.current = atBottom ? undefined : readTextAnchor(element);
+      if (atBottom) textAnchor.current = undefined;
+      else rememberTextPosition();
+    };
+    if (rememberBeforePreviewResize) rememberBeforePreviewResize.current = () => {
+      if (!viewportIsSettled() || element.closest('[inert]')) return;
+      if (transcriptIsAtEnd(element)) textAnchor.current = undefined;
+      else {
+        following.current = false;
+        rememberTextPosition();
+      }
     };
     element.addEventListener('scrollend', rememberPosition);
     const observer = new ResizeObserver(() => {
@@ -735,10 +753,11 @@ export const Transcript = memo(function Transcript({
     return () => {
       observer.disconnect();
       element.removeEventListener('scrollend', rememberPosition);
+      if (rememberBeforePreviewResize) rememberBeforePreviewResize.current = null;
       if (reflowFrame.current !== undefined) cancelAnimationFrame(reflowFrame.current);
       reflowFrame.current = undefined;
     };
-  }, [onScrollPosition, scroll, virtual]);
+  }, [onScrollPosition, rememberBeforePreviewResize, scroll, virtual]);
 
   function handleScrollInput() {
     positioningAtEnd.current = false;

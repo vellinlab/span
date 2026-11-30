@@ -110,10 +110,11 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
     await page.waitForFunction(width => innerWidth === width && innerHeight === 640, width);
   };
   const passage = transcript.getByText('第 080 项。', { exact: true }).locator('..');
-  const measure = () => passage.evaluate(element => {
+  const measure = (paragraph = passage) => paragraph.evaluate(element => {
     const bounds = element.getBoundingClientRect();
-    return { top: bounds.top - element.closest('.timeline').getBoundingClientRect().top,
-      height: bounds.height, width: bounds.width, left: bounds.left };
+    const timeline = element.closest('.timeline');
+    return { top: bounds.top - timeline.getBoundingClientRect().top,
+      height: bounds.height, width: bounds.width, left: bounds.left, scrollTop: timeline.scrollTop };
   });
   const resize = async distance => {
     const width = await page.evaluate(() => innerWidth);
@@ -187,12 +188,36 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
   assert.ok(besidePreview.width < beforePreview.width && besidePreview.height > beforePreview.height,
     'The split preview must cause the conversation text to wrap.');
   assert.ok(Math.abs(besidePreview.top - beforePreview.top) <= 2,
-    `The paragraph moved beside the file preview: ${beforePreview.top} -> ${besidePreview.top}.`);
+    `The paragraph moved beside the file preview: ${JSON.stringify({ beforePreview, besidePreview })}`);
   console.log(`Split preview reflow at a fixed window width: ${beforePreview.width} → ${besidePreview.width} CSS px.`);
   if (screenshot) await page.screenshot({ path: `${screenshot}-split-preview-reading.png` });
   await closePreview();
   await settleFrame(page);
   assert.ok(Math.abs((await measure()).top - beforePreview.top) <= 2, 'Closing the preview must restore the reading width without a jump.');
+
+  await openPreview();
+  await preview.getByText('Span 工作台预览', { exact: true }).waitFor();
+  await settleFrame(page);
+  const nextPassage = transcript.getByText('第 084 项。', { exact: true }).locator('..');
+  const beforeRapidClose = await nextPassage.evaluate(element => {
+    const timeline = element.closest('.timeline');
+    const viewportTop = timeline.getBoundingClientRect().top;
+    const oldScrollTop = timeline.scrollTop;
+    timeline.scrollTop += element.getBoundingClientRect().top - viewportTop - 8;
+    const before = { top: element.getBoundingClientRect().top - viewportTop, oldScrollTop, scrollTop: timeline.scrollTop };
+    // Close in the same task as the scrollbar move, before a new scrollend can update the anchor.
+    document.querySelector('#file-preview .preview-close').click();
+    return before;
+  });
+  assert.ok(beforeRapidClose.scrollTop > beforeRapidClose.oldScrollTop && Math.abs(beforeRapidClose.top - 8) <= 1);
+  await preview.waitFor({ state: 'detached' });
+  await settleFrame(page);
+  const afterRapidClose = await measure(nextPassage);
+  assert.ok(Math.abs(afterRapidClose.top - beforeRapidClose.top) <= 2,
+    `Closing a preview before scrolling settles moved the paragraph: ${JSON.stringify({ beforeRapidClose, afterRapidClose })}`);
+  console.log(`Rapid preview close kept the current paragraph at ${afterRapidClose.top.toFixed(2)} CSS px.`);
+  if (screenshot) await page.screenshot({ path: `${screenshot}-split-preview-rapid-close.png` });
+
   await latest.click();
   await tailInView();
   await openPreview();
