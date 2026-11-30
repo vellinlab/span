@@ -731,15 +731,18 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
       const header = archive.locator('summary');
       if (await latest.isVisible()) await latest.click();
       await latest.waitFor({ state: 'detached' });
-      await settleFrame(page);
+      // Leave room for one line of the summary, but less than the old 44px preview allowance.
+      await placeInTimeline(header, 34, 'bottom');
       const beforeOpen = await header.boundingBox();
+      if (screenshot && trial === 0) await page.screenshot({ path: `${screenshot}-${label}-archive-closed.png` });
       await header.press('Enter');
       const startOfSummary = archive.getByRole('link', { name: '迟到引用', exact: true });
       await startOfSummary.waitFor();
       await latest.waitFor();
       await settleFrame(page);
       const expandedHeader = await header.boundingBox();
-      assert.ok(Math.abs(beforeOpen.y - expandedHeader.y) <= 2, 'Opening an archived summary should keep its title in place.');
+      assert.ok(Math.abs(beforeOpen.y - expandedHeader.y) <= 2,
+        `Opening a summary with room for its first line moved the title from ${beforeOpen.y} to ${expandedHeader.y}.`);
       assert.ok(await header.evaluate(element => element === document.activeElement));
       const beginningInView = () => startOfSummary.evaluate(element => {
         const bounds = element.getBoundingClientRect();

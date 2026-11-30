@@ -171,13 +171,23 @@ function Card({ icon: Icon, type, title, status, recordedStatus, statusText, sta
       else if (heading.bottom > view.bottom) viewport.scrollTop += heading.bottom - view.bottom + 4;
       return;
     }
-    const body = details.lastElementChild.getBoundingClientRect();
+    const content = details.lastElementChild;
+    const body = content.getBoundingClientRect();
     // Show a compact diagnostic in full when the viewport has room for its heading and body.
     const fits = revealDiagnostic && body.bottom - heading.top + 4 <= view.height;
-    const end = fits ? body.bottom : Math.min(body.bottom, body.top + 44);
+    let revealTo = body.top + 44;
+    if (type === 'reasoning') {
+      // One complete line is enough to start reading an archived summary.
+      const firstBlock = content.querySelector('.prose > :first-child');
+      if (firstBlock) {
+        const lineHeight = parseFloat(getComputedStyle(firstBlock).lineHeight);
+        if (lineHeight > 0) revealTo = firstBlock.getBoundingClientRect().top + lineHeight;
+      }
+    }
+    const end = fits ? body.bottom : Math.min(body.bottom, revealTo);
     const delta = Math.min(heading.top - view.top, end + 4 - view.bottom);
     if (delta > 1) viewport.scrollTop += delta;
-  }, [expanded, revealDiagnostic, scroll]);
+  }, [expanded, revealDiagnostic, scroll, type]);
   const failed = status === 'failed' && !recordedStatus;
   const CardIcon = failed ? CircleAlert : awaiting === 'approval' ? ShieldAlert : awaiting === 'input' ? CircleHelp : Icon;
   const statusLabel = waitingLabels[awaiting] ?? statusText ?? (status !== 'completed' ? statusLabels[status] : undefined);
