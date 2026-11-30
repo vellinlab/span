@@ -78,19 +78,52 @@ export function useCanvas(refreshDirectory) {
 }
 
 export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previewName, previewPath }) {
+  const list = useRef(null);
   const current = useRef(null);
   const selection = active ?? previewPath;
+  const count = tabs.length;
   useLayoutEffect(() => {
-    current.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
-  }, [selection]);
-  return <div className="canvas-tab-list" role="group" aria-label="右侧标签">
+    const strip = list.current;
+    const workspace = strip.closest('.workspace-area');
+    const reveal = tab => {
+      if (!tab || !strip.clientWidth) return;
+      const viewport = strip.getBoundingClientRect();
+      const bounds = tab.getBoundingClientRect();
+      if (bounds.left < viewport.left) strip.scrollLeft += Math.floor(bounds.left - viewport.left);
+      else if (bounds.right > viewport.right) strip.scrollLeft += Math.ceil(bounds.right - viewport.right);
+    };
+    reveal(current.current);
+    let frame;
+    const scheduleReveal = () => {
+      if (frame !== undefined) return;
+      // Wait for the resized scrollport to settle before moving within it.
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        const focused = document.activeElement;
+        reveal(focused?.parentElement === strip ? focused : current.current);
+      });
+    };
+    const resize = new ResizeObserver(scheduleReveal);
+    resize.observe(strip);
+    for (const tab of strip.children) resize.observe(tab);
+    // Returning to the same width within a frame can reset scrollLeft without emitting a resize.
+    const split = new MutationObserver(scheduleReveal);
+    if (workspace) split.observe(workspace, { attributeFilter: ['style', 'data-preview-overlay'] });
+    return () => {
+      resize.disconnect();
+      split.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [selection, count]);
+  return <div ref={list} className="canvas-tab-list" role="group" aria-label="右侧标签">
     {tabs.map(tab => {
       const name = tab.name.split('/').at(-1) || '未命名画布';
       const path = tab.path || tab.name;
       const selected = tab.id === active;
+      const dirty = canvasDirty(tab);
       return <button type="button" key={tab.id} title={path} ref={selected ? current : null}
-        aria-label={name} aria-pressed={selected} onClick={() => select(tab)}>
-        <FileReferenceName name={name} path={path} />{canvasDirty(tab) && <i title="未保存" />}
+        aria-label={name} aria-description={dirty ? '未保存' : undefined} aria-pressed={selected} onClick={() => select(tab)}>
+        <FileReferenceName name={name} path={path} />{dirty && <i title="未保存" aria-hidden="true" />}
       </button>;
     })}
     {!active && previewName && <span className="canvas-preview-tab" ref={current} aria-current="true">

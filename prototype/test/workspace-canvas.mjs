@@ -178,6 +178,49 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const standardPaneWidth = await preview.evaluate(element => element.offsetWidth);
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  const activeTab = canvasTabs.getByRole('button', { pressed: true });
+  assert.equal(await activeTab.getAttribute('aria-description'), '未保存');
+  assert.ok(await canvasTabs.evaluate(list => list.scrollWidth === list.clientWidth),
+    'Two short tabs fit without a scrollbar in the 252-pixel pane.');
+  const longDraftName = '工作台发布检查和多平台并排编辑复查记录.md';
+  const canvasFilename = preview.getByRole('textbox', { name: '文件名', exact: true });
+  await canvasFilename.fill(longDraftName);
+  const waitForVisibleDraftTab = () => page.waitForFunction(() => {
+    const list = document.querySelector('.canvas-tab-list');
+    const active = list?.querySelector('[aria-pressed="true"]');
+    const dot = active?.querySelector('i');
+    const label = active?.querySelector('.file-reference-name');
+    if (!dot || !label?.firstElementChild || list.scrollWidth <= list.clientWidth) return false;
+    const suffix = document.createRange();
+    suffix.selectNode(label.lastChild);
+    const outer = list.getBoundingClientRect();
+    const tab = active.getBoundingClientRect();
+    const marker = dot.getBoundingClientRect();
+    return tab.left >= outer.left - 1 && tab.right <= outer.right + 1 &&
+      marker.right <= outer.right && suffix.getBoundingClientRect().right < marker.left &&
+      label.textContent.endsWith('.md');
+  });
+  await waitForVisibleDraftTab();
+  await grip.dblclick();
+  await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, standardPaneWidth);
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  await waitForVisibleDraftTab().catch(async error => {
+    const geometry = await canvasTabs.evaluate(list => {
+      const active = list.querySelector('[aria-pressed="true"]');
+      const label = active.querySelector('.file-reference-name');
+      const suffix = document.createRange();
+      suffix.selectNode(label.lastChild);
+      return { left: list.scrollLeft, width: list.clientWidth, content: list.scrollWidth,
+        list: list.getBoundingClientRect().toJSON(), active: active.getBoundingClientRect().toJSON(),
+        suffix: suffix.getBoundingClientRect().toJSON(), dot: active.querySelector('i').getBoundingClientRect().toJSON(),
+        focus: document.activeElement.className };
+    });
+    throw new Error(`The active draft tab was clipped after narrowing the pane: ${JSON.stringify(geometry)}`, { cause: error });
+  });
+  assert.equal(await activeTab.getAttribute('title'), longDraftName);
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas-long-tab.png') });
+  await canvasFilename.fill('验收文稿.md');
   assert.ok(await mode.evaluate(group => {
     const toolbar = group.closest('.canvas-toolbar');
     const name = toolbar.querySelector('input');
