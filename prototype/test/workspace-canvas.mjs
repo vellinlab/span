@@ -120,13 +120,14 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
   const grid = preview.getByRole('region', { name: '工作表单元格', exact: true });
-  const scrollSheet = () => grid.evaluate(element => {
+  const scrollSheet = () => grid.evaluate(async element => {
     const toolbar = element.previousElementSibling;
     const head = element.querySelector('thead');
     const corner = head.querySelector('td');
     const row = element.querySelector('tbody th');
     const before = [toolbar.offsetTop, head.getBoundingClientRect().top, corner.getBoundingClientRect().left];
     element.scrollTo(220, 240);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const bounds = corner.getBoundingClientRect();
     const pinned = [toolbar.offsetTop, head.getBoundingClientRect().top, bounds.left];
     return { top: element.scrollTop, left: element.scrollLeft, before, pinned,
