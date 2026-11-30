@@ -2297,7 +2297,7 @@ try {
     const splitDraft = '缩放后仍可在文件预览旁输入。';
     await composer.fill(splitDraft);
     assert.ok(await composer.evaluate(input => {
-      const bar = input.nextElementSibling;
+      const bar = input.closest('.composer').querySelector('.composer-bar');
       const preview = document.querySelector('#file-preview');
       const main = input.closest('main').getBoundingClientRect();
       const within = bar.getBoundingClientRect();
