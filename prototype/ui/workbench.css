@@ -1936,16 +1936,42 @@ summary.extension-heading { cursor: pointer; }
 .preview-actions { display: flex; flex: none; gap: 2px; margin-inline-start: auto; }
 .preview-actions .icon-button { width: 26px; height: 26px; }
 .terminal-panel {
-  /* Keep the shell usable at the minimum window height while leaving room for the conversation. */
-  flex: 0 0 clamp(106px, calc(100vh - 414px), min(29vh, 300px));
+  --terminal-default: clamp(106px, calc(100vh - 414px), min(29vh, 300px));
+  --terminal-conversation-min: 220px;
+  position: relative;
+  flex: none;
+  height: var(--terminal-height, var(--terminal-default));
+  min-height: 88px;
+  max-height: max(var(--terminal-default), min(52vh, 100vh - var(--titlebar-height) - var(--terminal-conversation-min)));
   min-width: 0;
   border-top: 1px solid var(--line);
 }
+.terminal-panel[data-reserve-conversation] { --terminal-conversation-min: 380px; }
 @media (max-height: 376px) {
-  .terminal-panel { flex-basis: clamp(88px, 100vh - 270px, 106px); }
+  .terminal-panel { --terminal-default: clamp(88px, 100vh - 270px, 106px); }
   .terminal-panel header { min-height: 30px; }
 }
 .terminal-panel[hidden] { display: none; }
+.terminal-grip {
+  position: absolute;
+  z-index: 2;
+  inset: -5px 0 auto;
+  height: 10px;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+}
+.terminal-grip::after {
+  content: "";
+  position: absolute;
+  inset: 4px 0 auto;
+  width: 30px;
+  margin-inline: auto;
+  border-top: 2px solid var(--activity-line);
+  border-radius: 2px;
+}
+.terminal-grip:is(:hover, :focus-visible, [data-dragging="true"])::after { border-top-color: var(--accent); }
+.terminal-grip:focus-visible { outline-offset: -3px; }
 .terminal-panel header { background: var(--panel); }
 .terminal-panel header > button:first-of-type { margin-inline-start: auto; }
 .terminal-panel header .terminal-insert { min-height: 28px; flex: none; white-space: nowrap; }
