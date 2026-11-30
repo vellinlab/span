@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import OfficeWorker from './office-worker.js?worker&inline';
@@ -27,7 +27,7 @@ function WordDocument({ html, onReady }) {
       }
     }
     target.replaceChildren(fragment);
-    onReady?.(target);
+    onReady?.();
     return () => {
       target.replaceChildren();
       for (const url of urls) URL.revokeObjectURL(url);
@@ -68,7 +68,8 @@ function GridNavigation({ label, range, offset, length, step, change }) {
   </div>;
 }
 
-function ExcelWorkbook({ sheets, view, update }) {
+function ExcelWorkbook({ sheets, view, update, scroll, onScroll, onReady }) {
+  useLayoutEffect(() => { onReady?.(); }, [onReady]);
   const index = Math.min(view.sheet ?? 0, sheets.length - 1);
   const workbook = sheets[index];
   if (!workbook) return <p role="status">工作簿没有可显示的工作表。</p>;
@@ -89,7 +90,8 @@ function ExcelWorkbook({ sheets, view, update }) {
       {columns > visibleColumns && <GridNavigation label="列" range={`${columnName(column)}–${columnName(visible.at(-1))} 列`}
         offset={column} length={columns} step={visibleColumns} change={column => update({ column })} />}
     </div>
-    {width > 0 ? <div className="excel-scroll" tabIndex={0} aria-label="工作表单元格" key={`${index}:${row}:${column}`}>
+    {width > 0 ? <div className="excel-scroll" ref={scroll} onScroll={onScroll}
+      tabIndex={0} role="region" aria-label="工作表单元格" key={`${index}:${row}:${column}`}>
       <table aria-label={workbook.sheet}>
         <thead><tr><td />{visible.map(index => <th key={index} scope="col">{columnName(index)}</th>)}</tr></thead>
         <tbody>{rows.slice(row, row + visibleRows).map((cells, index) => <tr key={index}>
@@ -104,7 +106,7 @@ function ExcelWorkbook({ sheets, view, update }) {
   </div>;
 }
 
-export default function OfficePreview({ kind, data, view, update, onReady }) {
+export default function OfficePreview({ kind, data, view, update, scroll, onScroll, onReady }) {
   const [result, setResult] = useState(null);
   useEffect(() => {
     let worker;
@@ -132,5 +134,5 @@ export default function OfficePreview({ kind, data, view, update, onReady }) {
   if (!result) return <p role="status">正在解析文档…</p>;
   if (result.error) return <p role="alert">无法预览此文件。{result.error}</p>;
   return kind === 'docx' ? <WordDocument html={result.html} onReady={onReady} />
-    : <ExcelWorkbook sheets={result.sheets} view={view} update={update} />;
+    : <ExcelWorkbook sheets={result.sheets} view={view} update={update} scroll={scroll} onScroll={onScroll} onReady={onReady} />;
 }

@@ -58,9 +58,16 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       <Relationship Id="external" Type="${documentRels}/hyperlink" Target="https://example.com/preview" TargetMode="External"/>
     </Relationships>`,
   });
-  const sheetData = text => `<worksheet xmlns="${spreadsheet}"><sheetData><row r="1">
+  const resultRows = Array.from({ length: 53 }, (_, index) => {
+    const row = index + 2;
+    const cells = Array.from({ length: 18 }, (_, column) =>
+      `<c r="${String.fromCharCode(65 + column)}${row}"><v>${1000 * row + column}</v></c>`).join('');
+    return `<row r="${row}">${cells}</row>`;
+  }).join('');
+  const sheetData = (text, rows = '') => `<worksheet xmlns="${spreadsheet}"><sheetData><row r="1">
     <c r="A1" t="inlineStr"><is><t>${text}</t></is></c><c r="B1"><v>42</v></c>
-    </row></sheetData></worksheet>`;
+    ${rows && '<c r="R1"><v>1017</v></c>'}
+    </row>${rows}</sheetData></worksheet>`;
   const sheetFile = officeFile('xl/workbook.xml', {
     'xl/workbook.xml': `<workbook xmlns="${spreadsheet}" xmlns:r="${documentRels}"><sheets>
       <sheet name="配置" sheetId="1" r:id="rId1"/><sheet name="结果" sheetId="2" r:id="rId2"/></sheets></workbook>`,
@@ -68,7 +75,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       <Relationship Id="rId1" Type="${documentRels}/worksheet" Target="worksheets/sheet1.xml"/>
       <Relationship Id="rId2" Type="${documentRels}/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`,
     'xl/worksheets/sheet1.xml': sheetData('表格验收'),
-    'xl/worksheets/sheet2.xml': sheetData('第二张工作表'),
+    'xl/worksheets/sheet2.xml': sheetData('第二张工作表', resultRows),
   });
   await Promise.all([
     writeFile(join(workspace, 'runner.js'), script.replaceAll('\n', '\r\n')),
@@ -109,12 +116,48 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
   await preview.getByRole('cell', { name: '42', exact: true }).waitFor();
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-excel-preview.png') });
+  const windowWidth = await page.evaluate(() => innerWidth);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
+  const grid = preview.getByRole('region', { name: '工作表单元格', exact: true });
+  const scrollSheet = () => grid.evaluate(element => {
+    const toolbar = element.previousElementSibling;
+    const head = element.querySelector('thead');
+    const corner = head.querySelector('td');
+    const row = element.querySelector('tbody th');
+    const before = [toolbar.offsetTop, head.getBoundingClientRect().top, corner.getBoundingClientRect().left];
+    element.scrollTo(220, 240);
+    const bounds = corner.getBoundingClientRect();
+    const pinned = [toolbar.offsetTop, head.getBoundingClientRect().top, bounds.left];
+    return { top: element.scrollTop, left: element.scrollLeft, before, pinned,
+      rowAligned: Math.abs(row.getBoundingClientRect().left - bounds.left) < 1,
+      cornerVisible: document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2) === corner };
+  });
+  const scrolled = await scrollSheet();
+  assert.ok(scrolled.top > 0 && scrolled.left > 0 && scrolled.rowAligned && scrolled.cornerVisible);
+  assert.deepEqual(scrolled.pinned, scrolled.before, 'Worksheet navigation and grid headers stay visible at 125% zoom.');
+  if (screenshot) {
+    const png = await app.evaluate(async ({ BrowserWindow }) =>
+      (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
+    await writeFile(screenshot.replace(/\.png$/, '-excel-preview-scrolled-125.png'), Buffer.from(png, 'base64'));
+  }
+  await preview.getByRole('button', { name: '下一组行', exact: true }).click();
+  await grid.getByRole('rowheader', { name: '51', exact: true }).waitFor();
+  assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [0, 0]);
+  await preview.getByRole('button', { name: '上一组行', exact: true }).click();
+  await preview.getByRole('button', { name: '下一组列', exact: true }).click();
+  await grid.getByRole('columnheader', { name: 'Q', exact: true }).waitFor();
+  await preview.getByRole('button', { name: '上一组列', exact: true }).click();
+  const { left, top } = await scrollSheet();
   await pin.click();
   await canvasTabs.getByRole('button', { name: '报告.pdf', exact: true }).click();
   await secondPage.waitFor();
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
   await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
+  assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [left, top]);
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(width => innerWidth === width, windowWidth);
 
   await open('runner.js');
   const keyword = preview.locator('.code-file .hljs-keyword').filter({ hasText: /^const$/ });
