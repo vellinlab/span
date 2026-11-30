@@ -2245,16 +2245,13 @@ summary.extension-heading { cursor: pointer; }
 .code-file :is(.hljs-number, .hljs-symbol, .hljs-deletion) { color: #e6b498; }
 .code-file :is(.hljs-title, .hljs-name, .hljs-type, .hljs-attribute, .hljs-built_in) { color: #a7c9ec; }
 
-.pdf-preview { min-width: 0; }
 .document-toolbar, .document-pagination { display: flex; align-items: center; gap: 4px; color: var(--secondary); }
 .document-toolbar { flex-wrap: wrap; margin-bottom: 8px; font-size: var(--text-ui); }
 .document-toolbar select { max-width: 100%; padding: 4px 6px; background: var(--panel); color: var(--foreground); }
 .document-pagination .icon-button { width: 24px; height: 24px; }
-.pdf-page canvas { display: block; margin-inline: auto; background: white; }
-.pdf-page canvas[hidden] { display: none; }
 .word-preview img { display: block; max-width: 100%; height: auto; }
 .word-preview table { border-collapse: collapse; }
-.preview-content[data-kind="xlsx"], .excel-preview {
+.preview-content:is([data-kind="xlsx"], [data-kind="pdf"]), .excel-preview, .pdf-preview {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -2262,16 +2259,19 @@ summary.extension-heading { cursor: pointer; }
   min-inline-size: 0;
   overflow: hidden;
 }
-.preview-content[data-kind="xlsx"] { padding: 0; }
-.preview-content[data-kind="xlsx"] > p, .excel-preview > p { padding: 12px var(--preview-gutter); }
-.excel-preview .document-toolbar {
+.preview-content:is([data-kind="xlsx"], [data-kind="pdf"]) { padding: 0; }
+.preview-content:is([data-kind="xlsx"], [data-kind="pdf"]) > p, .excel-preview > p { padding: 12px var(--preview-gutter); }
+:is(.excel-preview, .pdf-preview) .document-toolbar {
   flex: none;
   margin: 0;
   padding: 6px 10px;
   border-block-end: 1px solid var(--line);
 }
-.excel-scroll { flex: 1; min-block-size: 0; overflow: auto; scrollbar-width: thin; }
-.excel-scroll:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+:is(.excel-scroll, .pdf-page) { flex: 1; min-block-size: 0; overflow: auto; scrollbar-width: thin; }
+:is(.excel-scroll, .pdf-page):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.pdf-toolbar { justify-content: space-between; font-variant-numeric: tabular-nums; }
+.pdf-page { padding: 14px var(--preview-gutter); scrollbar-gutter: stable both-edges; }
+.pdf-page canvas { display: block; max-inline-size: 100%; block-size: auto; margin-inline: auto; background: white; }
 .excel-scroll table { border-collapse: separate; border-spacing: 0; font-size: var(--text-ui); }
 .excel-scroll thead { position: sticky; inset-block-start: 0; z-index: 2; }
 .excel-scroll :is(th, td) {

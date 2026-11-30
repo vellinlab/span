@@ -22,15 +22,25 @@ function officeFile(document, parts) {
 
 function testPdf() {
   const stream = color => {
-    const code = `${color} rg 0 0 240 300 re f\n`;
+    const code = [
+      '1 1 1 rg 0 0 240 640 re f',
+      `${color} rg 0 568 240 72 re f`,
+      '1 1 1 rg BT /F1 16 Tf 20 602 Td (Workspace Review) Tj ET',
+      '0.2 0.2 0.2 rg BT /F1 10 Tf 20 542 Td (Package verification) Tj ET',
+      ...Array.from({ length: 12 }, (_, index) => {
+        const y = 508 - index * 38;
+        return `0.92 0.93 0.92 rg 20 ${y} 200 1 re f 0.2 0.2 0.2 rg BT /F1 8 Tf 20 ${y + 12} Td (Check ${index + 1}) Tj ET`;
+      }),
+    ].join('\n') + '\n';
     return `<< /Length ${code.length} >>\nstream\n${code}endstream`;
   };
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 300] /Resources <<>> /Contents 5 0 R >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 300] /Resources <<>> /Contents 6 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 640] /Resources << /Font << /F1 7 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 640] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>',
     stream('0.8 0.1 0.2'), stream('0.1 0.8 0.2'),
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
   ];
   let file = '%PDF-1.4\n';
   const offsets = objects.map((object, index) => {
@@ -39,10 +49,18 @@ function testPdf() {
     return String(offset).padStart(10, '0') + ' 00000 n ';
   });
   const xref = file.length;
-  return file + `xref\n0 7\n0000000000 65535 f \n${offsets.join('\n')}\ntrailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const count = objects.length + 1;
+  return file + `xref\n0 ${count}\n0000000000 65535 f \n${offsets.join('\n')}\ntrailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
 }
 
 export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspace, screenshot) {
+  const captureZoomed = async suffix => {
+    if (!screenshot) return;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const png = await app.evaluate(async ({ BrowserWindow }) =>
+      (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
+    await writeFile(screenshot.replace(/\.png$/, suffix + '.png'), Buffer.from(png, 'base64'));
+  };
   const script = [
     'const value = 7;', '',
     '// Review this file beside the conversation. The long comment exercises reading and horizontal scrolling in a narrower preview.',
@@ -93,20 +111,49 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     return cmap.byteLength > 1024 && font.byteLength > 1024;
   }));
   await open('报告.pdf');
+  const windowWidth = await page.evaluate(() => innerWidth);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
   const firstPage = preview.locator('canvas[aria-label="PDF 第 1 页"]');
   await firstPage.waitFor();
   const pixel = el => el.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(2, 2, 1, 1).data));
   const first = await pixel(firstPage);
   assert.ok(first[0] > first[1] + 80, `Expected the first PDF page's red fill, got ${first}`);
-  await preview.getByRole('button', { name: 'PDF 下一页', exact: true }).click();
+  const fit = preview.getByRole('combobox', { name: 'PDF 页面适配', exact: true });
+  const pdfReader = preview.getByRole('region', { name: 'PDF 页面', exact: true });
+  const nextPage = preview.getByRole('button', { name: 'PDF 下一页', exact: true });
+  const pager = await nextPage.boundingBox();
+  assert.equal(await fit.inputValue(), 'width');
+  await pdfReader.press('PageDown');
+  await page.waitForFunction(() => document.querySelector('.pdf-page')?.scrollTop > 0);
+  assert.deepEqual(await nextPage.boundingBox(), pager, 'The page controls stay in place while reading the PDF.');
+  await captureZoomed('-pdf-width-scrolled-125');
+  await fit.selectOption('page');
+  await page.waitForFunction(() => {
+    const reader = document.querySelector('.pdf-page');
+    return reader.querySelector('canvas') && reader.scrollHeight - reader.clientHeight <= 1 && reader.scrollTop === 0;
+  });
+  await captureZoomed('-pdf-fit-page-125');
+  await nextPage.click();
   const secondPage = preview.locator('canvas[aria-label="PDF 第 2 页"]');
   await secondPage.waitFor();
   const second = await pixel(secondPage);
   assert.ok(second[1] > second[0] + 80, `Expected the second PDF page's green fill, got ${second}`);
+  await fit.selectOption('width');
+  await page.waitForFunction(() => {
+    const reader = document.querySelector('.pdf-page');
+    return reader.scrollHeight - reader.clientHeight > 140;
+  });
+  const pinnedPdfTop = await pdfReader.evaluate(reader => {
+    reader.scrollTop = 120;
+    return reader.scrollTop;
+  });
   const pin = preview.getByRole('button', { name: '固定预览', exact: true });
   const canvasTabs = preview.getByRole('group', { name: '右侧标签', exact: true });
   await pin.click();
   await open('说明.docx');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(width => innerWidth === width, windowWidth);
   await preview.locator('.word-preview strong').filter({ hasText: /^画布文档验收$/ }).waitFor();
   await preview.getByRole('cell', { name: 'Word 表格', exact: true }).waitFor();
   assert.equal(await preview.getByRole('link').count(), 0);
@@ -116,7 +163,6 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
   await preview.getByRole('cell', { name: '42', exact: true }).waitFor();
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-excel-preview.png') });
-  const windowWidth = await page.evaluate(() => innerWidth);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
   const grid = preview.getByRole('region', { name: '工作表单元格', exact: true });
@@ -137,11 +183,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const scrolled = await scrollSheet();
   assert.ok(scrolled.top > 0 && scrolled.left > 0 && scrolled.rowAligned && scrolled.cornerVisible);
   assert.deepEqual(scrolled.pinned, scrolled.before, 'Worksheet navigation and grid headers stay visible at 125% zoom.');
-  if (screenshot) {
-    const png = await app.evaluate(async ({ BrowserWindow }) =>
-      (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
-    await writeFile(screenshot.replace(/\.png$/, '-excel-preview-scrolled-125.png'), Buffer.from(png, 'base64'));
-  }
+  await captureZoomed('-excel-preview-scrolled-125');
   await preview.getByRole('button', { name: '下一组行', exact: true }).click();
   await grid.getByRole('rowheader', { name: '51', exact: true }).waitFor();
   assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [0, 0]);
@@ -153,6 +195,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await pin.click();
   await canvasTabs.getByRole('button', { name: '报告.pdf', exact: true }).click();
   await secondPage.waitFor();
+  assert.ok(Math.abs(await pdfReader.evaluate(reader => reader.scrollTop) - pinnedPdfTop) <= 1);
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
   await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
   assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [left, top]);
