@@ -1,4 +1,4 @@
-import { memo, useId, useMemo, useRef, useState } from 'react';
+import { memo, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Folder, Pin } from 'lucide-react';
 import { mergeSessions, sessionKey, sessionTitle } from './agent.js';
 import { catalogRowHeight, useCatalogViewport } from './catalog-viewport.js';
@@ -56,12 +56,14 @@ const CatalogRow = memo(function CatalogRow({ row, id, index, top, active, selec
 });
 
 export const SessionCatalog = memo(function SessionCatalog({
-  sessions, project, projectIdentity, remote, scope, archived, pending, query, selected, disabled, more, searchResult, open, loadMore, scrollPosition,
+  ref, sessions, project, projectIdentity, remote, scope, archived, pending, query, selected, disabled, more, searchResult,
+  open, loadMore, returnToSearch, scrollPosition,
 }) {
   const filter = query.toLocaleLowerCase();
   const scrollScope = JSON.stringify([scope, archived, query]);
   const view = filter ? 'search' : archived ? 'archive' : 'browse';
   const prefix = useId();
+  const tree = useRef(null);
   const typeahead = useRef({ text: '', time: 0 });
   const [collapsed, setCollapsed] = useState({});
   const [activeKey, setActiveKey] = useState(null);
@@ -79,6 +81,17 @@ export const SessionCatalog = memo(function SessionCatalog({
     ensureVisible(target);
   }
 
+  useImperativeHandle(ref, () => ({
+    focusFirstResult() {
+      if (!filter || !tree.current) return false;
+      const index = rows.findIndex(row => row.entry);
+      if (index < 0) return false;
+      tree.current.focus({ preventScroll: true });
+      move(index);
+      return true;
+    },
+  }));
+
   function setExpanded(row, expanded) {
     setCollapsed(previous => {
       const next = new Set(previous[view]?.scope === scrollScope ? previous[view].keys : undefined);
@@ -94,7 +107,13 @@ export const SessionCatalog = memo(function SessionCatalog({
   }
 
   function onKeyDown(event) {
-    if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key === 'Escape' && returnToSearch) {
+      event.preventDefault();
+      event.stopPropagation();
+      returnToSearch();
+      return;
+    }
     const index = active ?? visibleRange().start;
     const row = rows[index];
     if (!row) return;
@@ -156,7 +175,8 @@ export const SessionCatalog = memo(function SessionCatalog({
   }
   return <div className="side-list workspaces" data-testid="session-catalog" ref={scroll} data-items={rows.length}
     aria-busy={(filter ? searchResult?.pending : pending) || undefined}>
-    {rows.length > 0 && <div className="catalog-tree" role="tree" aria-label={archived ? '已归档会话' : '工作区会话'} tabIndex={0}
+    {rows.length > 0 && <div ref={tree} className="catalog-tree" role="tree"
+      aria-label={archived ? '已归档会话' : '工作区会话'} aria-keyshortcuts={returnToSearch ? 'Escape' : undefined} tabIndex={0}
       aria-activedescendant={active === undefined ? undefined : `${prefix}-${active}`}
       onFocus={() => {
         const { start, end } = visibleRange();
