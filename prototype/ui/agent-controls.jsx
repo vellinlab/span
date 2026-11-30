@@ -504,7 +504,7 @@ function FeedbackPanel({ send }) {
   </form>;
 }
 
-export function AgentPanel({ panel, work, provider, reasoning, reasoningArchived, reasoningProgress, latestMessageAction,
+export function AgentPanel({ panel, work, provider, reasoning, reasoningArchived, reasoningProgress,
   onClose, onGoalAction, report, openSession, openTrace, openArtifact, canPreviewArtifact, openImage }) {
   const close = useRef(null);
   const content = useRef(null);
@@ -582,7 +582,6 @@ export function AgentPanel({ panel, work, provider, reasoning, reasoningArchived
       {memberSession && <button type="button" className="panel-link" disabled={!canResumeMember}
         onClick={() => openSession(memberSession)}>打开会话</button>}
       {readingMemberHistory && <LatestMessageButton className="subagent-latest" label="滚到子代理最新消息" scroll={memberScroll} />}
-      {latestMessageAction}
       {!panel.returnTo && <button ref={close} className="icon-button" type="button" aria-label="关闭面板" onClick={() => onClose()}>
         <X size={15} />
       </button>}

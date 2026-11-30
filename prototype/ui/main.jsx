@@ -1235,19 +1235,12 @@ function App() {
   const connectionError = connection === 'offline' && error;
   const sessionActions = refKey && (api?.sessions.rename || api?.sessions.fork || api?.sessions.archive);
   const conversationPanel = accountPanel ? null : panel;
-  const latestInPanel = !interaction && conversationPanel && !['compute', 'subagent'].includes(conversationPanel.kind);
-  const hasJumpSlot = rows.length > 0 && !interaction;
-  const latestInConversation = !conversationPanel && suggestions.length === 0;
-  const canJumpToLatest = showLatest && rows.length > 0;
+  const hasJumpSlot = rows.length > 0;
   const returnToLatest = () => {
     jumpToLatest.current = true;
     setShowLatest(false);
     if (reasoningArchived) closePanel({ restoreFocus: false });
   };
-  const latestMessageAction = canJumpToLatest && <LatestMessageButton scroll={scroll} iconOnly
-    running={running && !interaction && !work.stopping}
-    className={interaction || latestInPanel ? 'icon-button transcript-jump-in-card' : 'transcript-jump'}
-    onJump={returnToLatest} />;
 
   async function archiveFromTitle() {
     if (!await work.archive()) return;
@@ -1392,6 +1385,11 @@ function App() {
                   canOpenSession={!running && !loading && connection === 'ready'} />
                 : <div className="timeline" role="log" aria-label="会话记录" aria-live="off" data-testid="transcript" data-items={0} />}
             </div>
+            <div className="composer-overlay-anchor reading-column" aria-hidden="true" />
+            {hasJumpSlot && <div className="transcript-jump-slot">
+              {showLatest && <LatestMessageButton scroll={scroll} iconOnly className="transcript-jump"
+                running={running && !interaction && !work.stopping} onJump={returnToLatest} />}
+            </div>}
             <div className="composer-wrap reading-column">
               {!rows.length && !session && !loading && !error && <div className="welcome"><h1>开始新会话</h1></div>}
               {error && <div className="error">
@@ -1409,12 +1407,9 @@ function App() {
                 <button className="icon-button" type="button" aria-label="关闭错误提示" onClick={clearError}><X size={16} /></button>
               </div>}
               {loading && !rows.length && <div className="live" role="status"><i />{rememberedReading?.anchor ? '正在恢复阅读位置' : '正在加载会话'}</div>}
-              {hasJumpSlot && <div className="transcript-jump-slot">{latestInConversation && latestMessageAction}</div>}
-              <div className="composer-overlay-anchor" aria-hidden="true" />
               <div className="composer-overlay">
                 <AgentPanel panel={conversationPanel} work={work} reasoning={reasoningDetails} reasoningArchived={reasoningArchived}
                   reasoningProgress={reasoningExpanded ? liveReasoning : undefined}
-                  latestMessageAction={latestInPanel ? latestMessageAction : undefined}
                   onClose={closePanel} onGoalAction={onGoalAction} report={report} openSession={openRef} openTrace={openTrace}
                   openArtifact={openArtifact} canPreviewArtifact={canPreviewArtifact} openImage={previewImage} />
                 {suggestions.length > 0 && <div className="command-list popup-surface" id={commandListId} role="listbox" aria-label="会话命令">
@@ -1429,7 +1424,7 @@ function App() {
                 </div>}
               </div>
               <Interactions requests={work.requests} respond={work.respond} item={interactionItem} host={host}
-                focusTarget={interactionRegion} returnFocus={input} latestMessageAction={latestMessageAction} />
+                focusTarget={interactionRegion} returnFocus={input} />
               {showReasoning && <ReasoningStrip turnId={liveReasoning.turnId} itemKey={liveReasoning.key}
                 preview={liveReasoning.preview} completed={liveReasoning.final}
                 expanded={reasoningExpanded} hadFocus={reasoningHadFocus} toggle={onReasoningToggle} />}
