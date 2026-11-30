@@ -954,7 +954,10 @@ try {
     `Goal and conversation reading space with a long draft and a visible terminal at 125%: ${JSON.stringify(zoomedGoal)}`);
   await editGoal.press('Enter');
   await goalInput.fill(longGoal);
-  assert.ok(await goalInput.evaluate(field => field === document.activeElement && field.clientHeight >= 42));
+  const zoomedEditor = await goalInput.evaluate(field => ({ focused: field === document.activeElement, height: field.clientHeight }));
+  assert.ok(zoomedEditor.focused && zoomedEditor.height >= 42,
+    `Goal editor reading space and focus at 125%: ${JSON.stringify(zoomedEditor)}`);
+  assert.ok(await jumpPlacement(), 'The centered jump button stays reachable while editing a Goal at 125%');
   await goalInput.press('Escape');
   await goalPanel.waitFor({ state: 'detached' });
   assert.ok(await goal.evaluate(button => button === document.activeElement));

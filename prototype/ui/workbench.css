@@ -1825,10 +1825,12 @@ p { margin-block: 0 12px; }
     --panel-height: clamp(106px, 100% - 90px, 320px);
     & .agent-panel-content { padding-block: 8px; }
   }
-  .agent-panel[data-kind="goal"]:has(.goal-objective) {
-    --panel-height: clamp(116px, 100% - 90px, 400px);
+  .agent-panel[data-kind="goal"] {
     & > header, & .goal-actions, & .agent-panel-content { padding-block: 2px; }
     & :is(header, .goal-actions) button:focus-visible { outline-offset: -2px; }
+  }
+  .agent-panel[data-kind="goal"]:has(.goal-objective) {
+    --panel-height: clamp(116px, 100% - 90px, 400px);
   }
   .composer-wrap:has(.agent-panel:is([data-kind="goal"], [data-kind="reasoning"])) {
     padding-block-end: 8px;
@@ -1888,7 +1890,7 @@ p { margin-block: 0 12px; }
   .agent-panel[data-kind="goal"]:has(.goal-objective) {
     --panel-height: clamp(100px, 100% - 90px, 400px);
   }
-  .agent-panel[data-kind="goal"]:has(.goal-editor) { --panel-height: clamp(120px, 100% - 37px, 400px); }
+  .agent-panel[data-kind="goal"]:has(.goal-editor) { --panel-height: clamp(124px, 100% - 37px, 400px); }
   .goal-editor { padding-block: 4px; }
 }
 .settings-grid, .usage-panel, .agent-groups, .delegation-form { display: grid; gap: 10px; }
