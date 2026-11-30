@@ -1220,20 +1220,16 @@ try {
   assert.ok(await closeSettings.evaluate(element => document.activeElement === element));
   await page.keyboard.press('Tab');
   assert.ok(await modelSetting.evaluate(element => document.activeElement === element));
-  const settingsLayout = await settings.evaluate(panel => {
+  assert.ok(await settings.evaluate(panel => {
     const body = panel.querySelector('.agent-panel-content');
     const selects = [...body.querySelectorAll('select')].map(element => element.getBoundingClientRect());
     const composer = document.querySelector('.composer').getBoundingClientRect();
     const bounds = panel.getBoundingClientRect();
-    return {
-      controls: selects.length,
-      aligned: selects.every(select => select.left === selects[0].left && select.right === selects[0].right),
-      overflow: [body.scrollWidth - body.clientWidth, body.scrollHeight - body.clientHeight],
-      docks: Math.abs(bounds.left - composer.left) <= 1 &&
-        Math.abs(bounds.right - composer.right) <= 1 && bounds.bottom < composer.top,
-    };
-  });
-  assert.deepEqual(settingsLayout, { controls: 5, aligned: true, overflow: [0, 0], docks: true });
+    return selects.length === 5 && selects.every(select => select.left === selects[0].left && select.right === selects[0].right)
+      && body.scrollWidth === body.clientWidth && body.scrollHeight === body.clientHeight
+      && Math.abs(bounds.left - composer.left) <= 1
+      && Math.abs(bounds.right - composer.right) <= 1 && bounds.bottom < composer.top;
+  }), 'The compact settings should align with the composer and show all five settings without scrolling');
   if (screenshot) {
     const previousSpacing = await page.addStyleTag({ content: `
       .agent-panel[data-kind="settings"] { width: min(100%, 420px); }
