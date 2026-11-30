@@ -144,6 +144,9 @@ export const TerminalPanel = memo(function TerminalPanel({
       if (!fitPending) fit.fit();
     };
     const renderService = terminal._core?._renderService;
+    const viewport = terminal._core?._viewport;
+    let syncViewport;
+    let viewportSyncDeferred = false;
     let intersection = { isIntersecting: true };
     const outsideViewport = { isIntersecting: false };
     const setIntersection = typeof renderService?._handleIntersectionChange === 'function'
@@ -156,11 +159,22 @@ export const TerminalPanel = memo(function TerminalPanel({
         if (!hidden.current) setIntersection(entry);
       };
       if (typeof renderService._renderRows === 'function') {
+        if (typeof viewport?._sync === 'function' && typeof viewport.queueSync === 'function') {
+          syncViewport = viewport._sync.bind(viewport);
+          viewport._sync = row => { if (!viewportSyncDeferred) syncViewport(row); };
+        }
         const drawRows = renderService._renderRows.bind(renderService);
         renderService._renderRows = (start, end) => {
           // A frame can already be queued when the window is hidden.
-          if (hidden.current) terminal.refresh(start, end);
-          else drawRows(start, end);
+          if (hidden.current) {
+            terminal.refresh(start, end);
+            return;
+          }
+          if (viewportSyncDeferred && !renderService._isPaused) {
+            viewportSyncDeferred = false;
+            viewport.queueSync();
+          }
+          drawRows(start, end);
         };
       }
     }
@@ -290,11 +304,13 @@ export const TerminalPanel = memo(function TerminalPanel({
       prioritizeInputUntil = performance.now() + INPUT_PRIORITY_MS;
       update('write', { data });
     });
-    const viewport = terminal._core?._viewport;
     const size = terminal.onResize(value => {
       // xterm 6's pending scrollbar sync can use the row cached before buffer reflow.
       // Let it read the buffer's adjusted viewport row after the grid changes.
       if (viewport && '_latestYDisp' in viewport) viewport._latestYDisp = undefined;
+      // The paused renderer still reports its old canvas height. Syncing against
+      // it clamps the scroll position and feeds the wrong row back into the buffer.
+      if (syncViewport && renderService._isPaused) viewportSyncDeferred = true;
       update('resize', value);
     });
     const observer = new ResizeObserver(() => {
