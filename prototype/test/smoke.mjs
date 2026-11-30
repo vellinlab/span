@@ -2651,7 +2651,7 @@ try {
   assert.deepEqual(pasted, {
     heading: '工作台会话验收', nested: '审批出现后，仍可看到原先阅读的段落。',
     value: '已通过', alignment: 'right',
-    command: 'git diff --check -- prototype/ui/transcript.jsx prototype/core/src/fixture.rs',
+    command: 'git diff --check -- prototype/ui/transcript.jsx prototype/core/src/fixture.rs prototype/ui/workbench.css',
     link: 'https://example.com/span',
   });
   assert.ok(await composer.evaluate(element => document.activeElement === element));

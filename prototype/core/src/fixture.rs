@@ -45,7 +45,7 @@ const READING_REVIEW: &str = r#"# 工作台会话验收
 ### 复查命令
 
 ```sh
-git diff --check -- prototype/ui/transcript.jsx prototype/core/src/fixture.rs
+git diff --check -- prototype/ui/transcript.jsx prototype/core/src/fixture.rs prototype/ui/workbench.css
 ```
 
 > 如需继续验证，用同一个窗口复查切换会话后的焦点。
