@@ -2973,25 +2973,34 @@ try {
   await page.waitForFunction(() => innerWidth === 1240 && innerHeight === 840);
   console.log('Verified the wider preview, pointer and keyboard resizing, and draft preservation across expanded and split layouts.');
 
+  const notesPath = 'workbench-guides/interface-review/' + notesName;
   const holdNotesPreview = async () => {
-    await app.evaluate(({ BrowserWindow }) => {
+    await app.evaluate(({ BrowserWindow, ipcMain }, { cwd, path }) => {
       const { ipc } = BrowserWindow.getAllWindows()[0].webContents;
+      const channel = 'span:request';
+      // The test holds one file reply while the renderer can still send other requests.
+      const forward = ipcMain._invokeHandlers.get(channel);
+      if (!forward) throw new Error('The workbench request handler is unavailable');
       let receive;
       let release;
       const request = new Promise(resolve => { receive = resolve; });
       const reply = new Promise(resolve => { release = resolve; });
       globalThis.spanNotesPreview = { request, release };
-      ipc.handleOnce('span:request', (_event, method, params) => {
+      ipc.handle(channel, (event, method, params) => {
+        if (method !== 'files.preview' || params?.path !== path || params.cwd !== cwd) return forward(event, method, params);
+        ipc.removeHandler(channel);
         receive({ method, path: params?.path });
         return reply;
       });
-    });
+    }, { cwd: reviewWorkspace, path: notesPath });
+    const entries = await page.evaluate(cwd => window.span.request('files.list', { cwd, path: '' }), reviewWorkspace);
+    assert.ok(entries.some(entry => entry.name === 'workbench-guides'));
     await notesFile.press('Enter');
     const request = await app.evaluate(() => Promise.race([
       globalThis.spanNotesPreview.request,
       new Promise(resolve => setTimeout(resolve, 5000).unref()),
     ]));
-    assert.deepEqual(request, { method: 'files.preview', path: 'workbench-guides/interface-review/' + notesName });
+    assert.deepEqual(request, { method: 'files.preview', path: notesPath });
   };
   const releaseNotesPreview = async () => {
     await app.evaluate(() => {
