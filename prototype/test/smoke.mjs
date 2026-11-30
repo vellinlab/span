@@ -35,6 +35,22 @@ async function captureZoomedWindow(page, suffix) {
   await writeFile(screenshot.replace(/\.png$/, suffix + '.png'), Buffer.from(png, 'base64'));
 }
 
+async function checkQuotaFill(meter, remaining) {
+  const png = await meter.screenshot();
+  const fill = await app.evaluate(({ nativeImage }, data) => {
+    const image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'));
+    const { width, height } = image.getSize();
+    const pixels = image.toBitmap();
+    const row = 4 * Math.floor(height / 2) * width;
+    let filled = 0;
+    for (let x = 0; x < width; x++) {
+      if (pixels[row + x * 4 + 1] > 160) filled++;
+    }
+    return 100 * filled / width;
+  }, png.toString('base64'));
+  assert.ok(Math.abs(fill - remaining) <= 2, `Quota meter shows ${fill.toFixed(1)}% fill, expected ${remaining}%`);
+}
+
 async function checkAlignment(page) {
   const { reading, composer, brand, sidebar, controls, send, pageWidth } = await page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
@@ -1179,6 +1195,8 @@ try {
   assert.equal(await subscription.locator('.quota-heading time').count(), 2);
   assert.equal(await subscription.getByText('刷新用量', { exact: true }).count(), 0);
   assert.equal(await subscription.getByRole('region', { name: '会话用量', exact: true }).count(), 0);
+  await checkQuotaFill(shortQuota, 76);
+  await checkQuotaFill(weeklyQuota, 87);
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-subscription-remaining.png') });
   const originalWidth = await page.evaluate(() => innerWidth);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
@@ -1206,6 +1224,7 @@ try {
   assert.equal(await weeklyQuota.getAttribute('aria-valuetext'), '剩余 58%');
   assert.equal(await subscription.getByRole('progressbar').count(), 1);
   await quota.getByText('58%', { exact: true }).waitFor();
+  await checkQuotaFill(weeklyQuota, 58);
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-subscription-pro.png') });
   await rm(proPlan);
   await refreshSubscription.click();
