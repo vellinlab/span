@@ -43,7 +43,11 @@ function testPdf() {
 }
 
 export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspace, screenshot) {
-  const script = 'const value = 7;\nconsole.log(value);\n';
+  const script = [
+    'const value = 7;', '',
+    '// Review this file beside the conversation. The long comment exercises reading and horizontal scrolling in a narrower preview.',
+    'console.log(value);', '',
+  ].join('\n');
   const wordFile = officeFile('word/document.xml', {
     'word/document.xml': `<w:document xmlns:w="${word}" xmlns:r="${documentRels}"><w:body>
       <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>画布文档验收</w:t></w:r></w:p>
@@ -117,6 +121,19 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await keyword.waitFor();
   assert.ok(await keyword.evaluate(node => getComputedStyle(node).color !== getComputedStyle(node.parentElement).color));
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-code-highlight.png') });
+  const lineNumbers = preview.locator('.code-line-numbers');
+  assert.equal(await lineNumbers.getAttribute('data-line-numbers'), '1\n2\n3\n4');
+  assert.ok(await lineNumbers.evaluate((gutter, source) => {
+    const file = gutter.closest('.code-file');
+    const viewport = file.closest('.preview-content');
+    const left = gutter.getBoundingClientRect().left;
+    viewport.scrollLeft = viewport.scrollWidth;
+    return viewport.scrollLeft > 0 && Math.abs(gutter.getBoundingClientRect().left - left) <= 1 &&
+      Math.abs(gutter.offsetHeight - 4 * parseFloat(getComputedStyle(file).lineHeight)) <= 1 &&
+      file.textContent.replaceAll('\r\n', '\n') === source;
+  }, script), 'Code numbers stay aligned through blank lines and horizontal scrolling, and the selectable text stays intact.');
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-code-line-numbers-scrolled.png') });
+  await lineNumbers.evaluate(gutter => { gutter.closest('.preview-content').scrollLeft = 0; });
   await preview.getByRole('button', { name: '在画布中编辑', exact: true }).click();
   const editor = preview.getByRole('textbox', { name: '画布内容', exact: true });
   const mode = preview.getByRole('group', { name: '画布视图', exact: true });

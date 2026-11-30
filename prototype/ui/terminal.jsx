@@ -290,7 +290,13 @@ export const TerminalPanel = memo(function TerminalPanel({
       prioritizeInputUntil = performance.now() + INPUT_PRIORITY_MS;
       update('write', { data });
     });
-    const size = terminal.onResize(value => update('resize', value));
+    const viewport = terminal._core?._viewport;
+    const size = terminal.onResize(value => {
+      // xterm 6's pending scrollbar sync can use the row cached before buffer reflow.
+      // Let it read the buffer's adjusted viewport row after the grid changes.
+      if (viewport && '_latestYDisp' in viewport) viewport._latestYDisp = undefined;
+      update('resize', value);
+    });
     const observer = new ResizeObserver(() => {
       fitPending = true;
       if (hidden.current) return;

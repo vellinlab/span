@@ -2188,7 +2188,22 @@ summary.extension-heading { cursor: pointer; }
 .canvas-confirm { flex-wrap: wrap; background: var(--panel); }
 .canvas-confirm span { margin-inline-end: auto; }
 .canvas-confirm button { background: var(--selected); }
-.code-file { font: 12px/19px var(--mono); tab-size: 4; }
+:is(.preview-content, .canvas-rendered):has(> .code-file) { padding-inline-start: 0; }
+.code-file { display: flex; inline-size: max-content; min-inline-size: 100%; font: 12px/19px var(--mono); tab-size: 4; }
+.code-line-numbers {
+  position: sticky;
+  inset-inline-start: 0;
+  flex: none;
+  min-inline-size: 32px;
+  padding-inline: 8px;
+  border-inline-end: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  text-align: end;
+  user-select: none;
+}
+.code-line-numbers::before { content: attr(data-line-numbers) / ""; }
+.code-file > code { padding-inline-start: 12px; }
 .code-file :is(.hljs-comment, .hljs-quote) { color: #98a498; }
 .code-file :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal) { color: #d9b5ef; }
 .code-file :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: #b7d3a1; }
