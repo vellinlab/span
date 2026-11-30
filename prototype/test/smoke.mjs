@@ -348,7 +348,26 @@ try {
     return Math.abs(dock.bottom - main.bottom) <= 1 && dock.top - main.top >= 219 &&
       dock.height > 130 && composer.bottom <= dock.top;
   }), 'The taller terminal respects the conversation space at 125% zoom.');
-  await reportReady.waitFor();
+  try {
+    await reportReady.waitFor();
+  } catch (error) {
+    await captureZoomedWindow(page, '-terminal-dock-125-failed');
+    const dock = await mountedTerminal.evaluate(element => {
+      const viewport = element.querySelector('.xterm-viewport');
+      const screen = element.querySelector('.xterm-screen');
+      return {
+        height: element.clientHeight,
+        devicePixelRatio,
+        scrollTop: viewport?.scrollTop,
+        scrollHeight: viewport?.scrollHeight,
+        viewportHeight: viewport?.clientHeight,
+        screen: screen?.getBoundingClientRect().toJSON(),
+        lines: [...element.querySelectorAll('.xterm-rows > div')].map(row => row.textContent),
+      };
+    });
+    console.error('Terminal state after resizing at 125%', JSON.stringify(dock));
+    throw error;
+  }
   await captureZoomedWindow(page, '-terminal-dock-125');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
@@ -2158,7 +2177,7 @@ try {
     const image = join(profile, imageName);
     const removedName = '较长文件名用于核对会话附件的省略和键盘移除.txt';
     const removed = join(profile, removedName);
-    await Promise.all([writeFile(reference, '附件验收'), writeFile(removed, '这份文件应从草稿移除'), writeFile(image, samplePng)]);
+    await Promise.all([writeFile(reference, '附件验收'), writeFile(removed, '这份文件应从草稿移除'), page.screenshot({ path: image })]);
     const pick = async paths => {
       await app.evaluate(({ dialog }, filePaths) => {
         dialog.showOpenDialog = async (_window, options) => ({
@@ -2255,17 +2274,45 @@ try {
     assert.ok(await page.locator('main').evaluate(element => element.inert));
     const originalUrl = await image.getAttribute('src');
     assert.match(originalUrl, /^blob:/);
+    const actualSize = preview.getByRole('button', { name: '原始尺寸', exact: true });
+    const imageViewport = preview.locator('.preview-content[data-kind="image"]');
+    const storedImageSize = await image.evaluate(node => `${node.naturalWidth} × ${node.naturalHeight} px`);
+    await preview.getByText(storedImageSize, { exact: true }).waitFor();
+    assert.equal(await actualSize.getAttribute('aria-pressed'), 'false');
+    assert.ok(await image.evaluate(node => node.clientWidth < node.naturalWidth &&
+      node.parentElement.scrollWidth === node.parentElement.clientWidth &&
+      node.parentElement.scrollHeight === node.parentElement.clientHeight));
+    if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-image-preview-fit.png') });
+    await actualSize.press('Enter');
+    assert.equal(await actualSize.getAttribute('aria-pressed'), 'true');
+    assert.ok(await image.evaluate(node => node.clientWidth === node.naturalWidth && node.clientHeight === node.naturalHeight));
+    await imageViewport.press('ArrowRight');
+    await page.waitForFunction(() => document.querySelector('#file-preview .preview-content').scrollLeft > 0);
+    const imagePosition = await imageViewport.evaluate(reader => {
+      reader.scrollTo(reader.scrollWidth, reader.scrollHeight);
+      return { left: reader.scrollLeft, top: reader.scrollTop };
+    });
+    assert.ok(imagePosition.left > 0 && imagePosition.top > 0);
+    if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-image-preview-detail.png') });
     await page.getByRole('button', { name: '返回会话', exact: true }).click();
     await image.waitFor({ state: 'detached' });
     assert.deepEqual(await imageReleases.evaluate(state => state.released), [originalUrl]);
     assert.equal(await transcript.evaluate(element => element.scrollTop), readingTop);
     await restorePreview.click();
     await waitForImage();
+    assert.equal(await actualSize.getAttribute('aria-pressed'), 'true');
+    await page.waitForFunction(({ left, top }) => {
+      const reader = document.querySelector('#file-preview .preview-content');
+      return reader.scrollLeft === left && reader.scrollTop === top;
+    }, imagePosition);
     const resumedUrl = await image.getAttribute('src');
     assert.match(resumedUrl, /^blob:/);
     assert.notEqual(resumedUrl, originalUrl);
     const closeImage = preview.getByRole('button', { name: '关闭预览' });
     assert.ok(await closeImage.evaluate(element => element === document.activeElement));
+    await actualSize.press('Enter');
+    assert.equal(await actualSize.getAttribute('aria-pressed'), 'false');
+    assert.ok(await imageViewport.evaluate(reader => reader.scrollLeft === 0 && reader.scrollTop === 0));
     await closeImage.press('Escape');
     await preview.waitFor({ state: 'detached' });
     assert.deepEqual(await imageReleases.evaluate(state => {
