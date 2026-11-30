@@ -125,9 +125,16 @@ async function check(binary, legacy, screenshot) {
     const verifyRestoredOutput = async () => {
       await navigation.getByText('16385–20001 行', { exact: true }).waitFor();
       await lines.getByText(lastLine, { exact: true }).waitFor();
-      assert.deepEqual(await viewport.evaluate(element => ({ page: Number(element.dataset.page),
-        atEnd: element.scrollHeight - element.clientHeight - element.scrollTop <= 1, left: element.scrollLeft })),
-      { page: saved.page, atEnd: true, left: saved.left });
+      await viewport.evaluate(async () => {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+      });
+      const restored = await viewport.evaluate(element => ({ page: Number(element.dataset.page),
+        top: element.scrollTop, end: element.scrollHeight - element.clientHeight, left: element.scrollLeft }));
+      assert.equal(restored.page, saved.page);
+      assert.equal(restored.left, saved.left);
+      assert.ok(Math.abs(restored.end - restored.top) <= 1,
+        `Expected restored output at ${restored.end}, got ${restored.top}`);
       assert.ok(await lines.count() <= 40);
     };
     await summary.press('Enter');
