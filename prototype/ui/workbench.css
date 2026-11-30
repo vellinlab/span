@@ -659,29 +659,33 @@ p { margin-block: 0 12px; }
 .prose th, .prose td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 .prose th { background: var(--selected); }
 .prose tr:last-child td { border-bottom: none; }
-.agent-reply > .prose .table-scroll {
-  inline-size: fit-content;
-  max-inline-size: 100%;
-  margin-block: 12px 15px;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  font-variant-numeric: tabular-nums;
+:is(.agent-reply, .preview-content, .canvas-rendered) > .prose {
+  & .table-scroll {
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    margin-block: 12px 15px;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    font-variant-numeric: tabular-nums;
+    scrollbar-width: thin;
+    scrollbar-color: #697477 transparent;
+  }
+  & .table-scroll:has(> table > thead > tr > :nth-child(4)) { inline-size: 100%; }
+  & :is(th, td) { padding: 9px 14px 9px 0; vertical-align: top; }
+  @container (max-width: 600px) {
+    & :is(th, td) { padding-inline-end: 9px; }
+  }
+  & :is(th, td):last-child { padding-inline-end: 0; }
+  & th {
+    padding-block: 6px;
+    border-block-end-color: #ffffff26;
+    color: var(--foreground);
+    background: transparent;
+    font-weight: 600;
+  }
 }
-.agent-reply > .prose .table-scroll:has(> table > thead > tr > :nth-child(4)) { inline-size: 100%; }
-.agent-reply > .prose :is(th, td) { padding: 9px 14px 9px 0; vertical-align: top; }
-.agent-reply > .prose :is(th, td):last-child { padding-inline-end: 0; }
-.agent-reply > .prose th {
-  padding-block: 6px;
-  border-block-end-color: #ffffff26;
-  color: var(--foreground);
-  background: transparent;
-  font-weight: 600;
-}
-@container (max-width: 600px) {
-  .agent-reply > .prose :is(th, td) { padding-inline-end: 9px; }
-}
-.agent-reply > .prose :is(.code-card pre, .table-scroll) {
+.agent-reply > .prose .code-card pre {
   scrollbar-width: thin;
   scrollbar-color: #697477 transparent;
 }
