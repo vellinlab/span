@@ -693,6 +693,8 @@ export const Transcript = memo(function Transcript({
     let readingWidth = columnWidth();
     const rememberPosition = () => {
       if (reflowFrame.current !== undefined || latest.current?.restore) return;
+      const size = viewportSize.current;
+      if (element.clientHeight !== size.height || element.clientWidth !== size.width) return;
       // A scroll event during a resize can be ignored while the row measurements catch up.
       // Reconcile the settled viewport even if there is no pending jump to the end.
       positioningAtEnd.current = false;
