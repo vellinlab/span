@@ -2584,10 +2584,10 @@ try {
       const expectedCode = await code.textContent();
       const copiedCode = await app.evaluate(async ({ clipboard }, expected) => {
         const deadline = Date.now() + 1500;
-        let text = clipboard.readText().replaceAll('\r\n', '\n');
+        let text = (await clipboard.readText()).replaceAll('\r\n', '\n');
         while (text !== expected && Date.now() < deadline) {
           await new Promise(resolve => setTimeout(resolve, 25));
-          text = clipboard.readText().replaceAll('\r\n', '\n');
+          text = (await clipboard.readText()).replaceAll('\r\n', '\n');
         }
         return text;
       }, expectedCode);
