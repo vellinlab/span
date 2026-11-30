@@ -269,7 +269,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const codeTop = await codeReader.evaluate(reader => reader.scrollTop);
   await pin.click();
   await open('runner.js');
-  await preview.locator('.code-file .hljs-keyword').filter({ hasText: /^const$/ }).waitFor();
+  await source.filter({ hasText: 'const value = 7;' }).waitFor();
   assert.equal(await wrap.getAttribute('aria-pressed'), 'false');
   await canvasTabs.getByRole('button', { name: 'release-check.js', exact: true }).click();
   await source.locator('[data-line="24"]').waitFor({ state: 'attached' });
