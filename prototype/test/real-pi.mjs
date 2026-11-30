@@ -373,7 +373,7 @@ export default function (pi) {
     await failed.getByText('失败', { exact: true }).waitFor();
     assert.equal(await failed.locator('summary .card-icon.lucide-circle-alert').count(), 1);
     await failed.locator('summary .card-failure-preview').filter({ hasText: missingFile }).waitFor();
-    const target = failed.locator('summary > .file-reference-name');
+    const target = failed.locator('summary .file-reference-name');
     assert.equal(await target.getAttribute('title'), missingPath);
     assert.equal(await target.textContent(), missingFile);
     assert.ok(await failed.locator('summary').evaluate(element => {

@@ -184,8 +184,10 @@ function Card({ icon: Icon, type, title, status, recordedStatus, statusText, sta
   const completionMark = status === 'completed' && !awaiting && !statusNote && (type === 'command' || type === 'tool');
   const name = path && (attachmentName(path.replace(path.startsWith('/') ? /\/+$/ : /[\\/]+$/, '')) || path);
   const head = <><CardIcon size={15} className="card-icon" aria-hidden="true" />
-    <span className="card-title" ref={titleRef} title={title}>{title}</span>
-    {name ? <FileReferenceName name={name} path={path} /> : hint && <span className="card-hint" title={hint}>{hint}</span>}
+    <span className="card-subject">
+      <span className="card-title" ref={titleRef} title={title}>{title}</span>
+      {name ? <FileReferenceName name={name} path={path} /> : hint && <span className="card-hint" title={hint}>{hint}</span>}
+    </span>
     {(statusLabel || statusNote) && <span className="card-status" data-status={status} data-recorded={recordedStatus || undefined}
       data-compact={completionMark || undefined} title={completionMark ? statusLabel : undefined}>
       {completionMark ? <Check size={13} role="img" aria-label={statusLabel} /> : <>
@@ -195,7 +197,7 @@ function Card({ icon: Icon, type, title, status, recordedStatus, statusText, sta
       </>}
     </span>}</>;
   return <div className="activity" ref={reasoningItem ? trackReasoningFocus : undefined} data-card={type}
-    data-failed={failed || undefined} data-awaiting={awaiting}>
+    data-failed={failed || undefined} data-diagnostic={Boolean(failurePreview) || undefined} data-awaiting={awaiting}>
     {children ? <details open={expanded} onToggle={event => {
       const details = event.currentTarget;
       if (details.open === expanded) return;
@@ -204,7 +206,7 @@ function Card({ icon: Icon, type, title, status, recordedStatus, statusText, sta
       toggle(details.open);
     }}>
       <summary><ChevronRight size={13} className="card-chevron" />{head}
-        {failurePreview && <bdi className="card-failure-preview" title={failurePreview}>{failurePreview}</bdi>}
+        {!expanded && failurePreview && <bdi className="card-failure-preview" title={failurePreview}>{failurePreview}</bdi>}
       </summary>
       {expanded && <div className="card-body">{children(titleRef)}</div>}
     </details> : <div className="card-heading"><span className="card-placeholder" />{head}</div>}
@@ -381,7 +383,7 @@ const TranscriptRow = memo(function TranscriptRow({
   const icon = row.kind === 'reasoning' && row.final ? Check : row.kind === 'tool' && row.query ? Search : cardIcons[row.kind] ?? CodeXml;
   return <Card type={row.kind} icon={icon} status={status} recordedStatus={recordedStatus}
     statusText={statusText} statusNote={statusNote} awaiting={status === 'failed' ? undefined : awaiting}
-    failurePreview={expanded ? undefined : activityFailurePreview(row, status)}
+    failurePreview={activityFailurePreview(row, status)}
     revealDiagnostic={row.kind === 'tool' && status === 'failed' && Boolean(row.errorMessage)}
     title={title} hint={hint} path={path} expanded={expanded} scroll={scroll}
     reasoningItem={row.kind === 'reasoning' ? row.key : undefined} toggle={open => toggle(row.key, open)}>{detail}</Card>;

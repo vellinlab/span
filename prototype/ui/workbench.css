@@ -678,6 +678,7 @@ p { margin-block: 0 12px; }
 .turn-process .card-chevron { order: 1; }
 .card-chevron, .card-icon { color: var(--muted); }
 .card-placeholder { width: 13px; flex: none; }
+.card-subject { display: contents; }
 .card-title, .card-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-title { font-weight: 500; }
 .activity[data-failed="true"] { border-inline-start-color: color-mix(in srgb, var(--failure) 48%, transparent); }
@@ -689,12 +690,12 @@ p { margin-block: 0 12px; }
 .activity[data-awaiting="input"] :is(.card-icon, .card-status) { color: var(--accent); }
 .activity[data-card="command"] .card-title { font: var(--text-meta)/20px var(--mono); font-weight: 400; }
 .card-hint { color: var(--muted); }
-.activity :is(summary, .card-heading) > .file-reference-name {
+.card-subject > .file-reference-name {
   color: var(--muted);
   font: var(--text-meta)/20px var(--mono);
   white-space: nowrap;
 }
-.activity :is(summary, .card-heading):has(> .file-reference-name) > .card-title { flex: none; max-width: 48%; }
+.card-subject:has(> .file-reference-name) > .card-title { flex: none; max-width: 48%; }
 .activity[data-card="notice"] .card-title { flex: none; }
 .activity[data-card="reasoning"] .card-title { color: var(--muted); }
 .card-status {
@@ -713,6 +714,23 @@ p { margin-block: 0 12px; }
 :is(.card-status, .agent-state)[data-status="completed"] { color: var(--accent); }
 .card-status[data-compact] { color: var(--muted); }
 :is(.card-status, .agent-state)[data-recorded="true"] { color: var(--muted); }
+@container (max-width: 450px) {
+  .activity[data-diagnostic] > details > summary {
+    display: grid;
+    grid-template-columns: 13px 15px minmax(0, 1fr) max-content;
+    row-gap: 0;
+    padding-block-end: 4px;
+  }
+  .activity[data-diagnostic] .card-subject {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    grid-area: 1 / 3 / 2 / -1;
+  }
+  .activity[data-diagnostic] .card-failure-preview { position: static; grid-area: 2 / 3; }
+  .activity[data-diagnostic] .card-status { grid-area: 2 / 4; margin: 0; }
+}
 .card-body {
   margin: 2px 0 6px 30px;
   padding: 7px 12px;
