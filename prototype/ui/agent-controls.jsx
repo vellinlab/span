@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Archive, ArrowLeft, BookOpen, Brain, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleGauge, ClipboardCheck, Ellipsis,
-  GitFork, Goal, ListTree, MessageSquare, Pencil, Pin, Plug, RefreshCw, Shield, SlidersHorizontal, Trash2, Users, X, Zap,
+  Archive, ArrowLeft, BookOpen, Brain, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleGauge, ClipboardCheck,
+  GitFork, Goal, Grid2X2, ListTree, MessageSquare, Pencil, Pin, Plug, RefreshCw, Shield, SlidersHorizontal, Trash2, Users, X, Zap,
 } from 'lucide-react';
 import { ReasoningText } from './reasoning.jsx';
 import { LatestMessageButton } from './transcript-navigation.jsx';
@@ -675,9 +675,9 @@ export const AgentMenu = memo(function AgentMenu({ api, hasGoal, models, modelId
     onKeyDown={onKeyDown}>
     <button ref={trigger} className="composer-control" type="button" aria-label="功能菜单" aria-expanded={open}
       aria-controls={open ? menuId : undefined}
-      aria-description={description} title={description}
+      aria-description={description} title="功能菜单"
       onClick={() => setOpen(value => !value)}>
-      <Ellipsis className="agent-menu-icon" size={16} aria-hidden="true" />
+      <Grid2X2 className="agent-menu-icon" size={15} aria-hidden="true" />
       <span className="agent-menu-label">功能</span>
       <ChevronDown className="agent-menu-chevron" size={12} aria-hidden="true" />
     </button>

@@ -770,6 +770,7 @@ try {
   }));
   assert.equal(await page.locator('#reasoning-panel').count(), 0);
   const reasoningJump = page.getByRole('button', { name: '滚到最新消息' });
+  const agentToggle = page.getByRole('button', { name: '功能菜单', exact: true });
   const jumpPlacement = (placement = 'center') => reasoningJump.evaluate((button, placement) => {
     const conversation = button.closest('.conversation');
     const { top, bottom, left, right } = button.getBoundingClientRect();
@@ -928,6 +929,11 @@ try {
   assert.ok(await liveReasoning.evaluate(element => element === document.activeElement));
   assert.ok(await jumpPlacement(), 'At 125% the jump button fits between the transcript and composer without covering text');
   await jumpDots.waitFor();
+  const compactMenuIcon = agentToggle.locator('.agent-menu-icon');
+  await compactMenuIcon.waitFor();
+  assert.equal(await compactMenuIcon.locator('circle').count(), 0,
+    'The compact feature menu uses a different symbol from the running jump indicator');
+  assert.equal(await agentToggle.getAttribute('title'), '功能菜单');
   await captureZoomedWindow(page, '-jump-running-125');
   await reasoningJump.hover();
   await jumpArrow.waitFor();
@@ -1096,7 +1102,6 @@ try {
 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
   await page.waitForFunction(() => Math.abs(innerWidth - 740) <= 2 && Math.abs(innerHeight - 520) <= 2);
-  const agentToggle = page.getByRole('button', { name: '功能菜单', exact: true });
   const agentMenu = page.locator('.agent-menu-entries');
   const createGoal = agentMenu.getByRole('button', { name: '会话目标', exact: true });
   const usageEntry = agentMenu.getByRole('button', { name: '用量', exact: true });
