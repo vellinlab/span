@@ -2037,10 +2037,10 @@ summary.extension-heading { cursor: pointer; }
 }
 .terminal-panel[data-reserve-conversation] { --terminal-conversation-min: 380px; }
 @media (max-height: 450px) {
+  .terminal-panel { --terminal-default: clamp(88px, 100vh - 328px, 106px); }
   .terminal-panel[data-reserve-conversation] { --terminal-default: 88px; }
 }
 @media (max-height: 376px) {
-  .terminal-panel { --terminal-default: clamp(88px, 100vh - 270px, 106px); }
   .terminal-panel header { min-height: 30px; }
 }
 .terminal-panel[hidden] { display: none; }

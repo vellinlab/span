@@ -944,12 +944,14 @@ try {
   await composer.focus();
   assert.equal(await draftHeight(), 46);
   assert.ok(await jumpPlacement(), 'The centered jump button stays reachable with Goal details open at 125%');
-  assert.ok(await goalPanel.evaluate(panel => {
+  const zoomedGoal = await goalPanel.evaluate(panel => {
     const above = panel.getBoundingClientRect().top - document.querySelector('.timeline').getBoundingClientRect().top;
     const details = panel.querySelector('.agent-panel-content');
-    const line = parseFloat(getComputedStyle(details.querySelector('.goal-objective')).lineHeight);
-    return above >= 34 && details.clientHeight - 4 >= line;
-  }), 'Keep the Goal and conversation readable with a long draft and a visible terminal at 125%.');
+    return { above, detail: details.clientHeight - 4, line: parseFloat(getComputedStyle(details.querySelector('.goal-objective')).lineHeight) };
+  });
+  await captureZoomedWindow(page, '-goal-jump-125');
+  assert.ok(zoomedGoal.above >= 34 && zoomedGoal.detail >= zoomedGoal.line,
+    `Goal and conversation reading space with a long draft and a visible terminal at 125%: ${JSON.stringify(zoomedGoal)}`);
   await editGoal.press('Enter');
   await goalInput.fill(longGoal);
   assert.ok(await goalInput.evaluate(field => field === document.activeElement && field.clientHeight >= 42));
