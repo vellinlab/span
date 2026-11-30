@@ -389,12 +389,48 @@ try {
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
   assert.equal(await dockHeight(), expandedDockHeight);
   await reportReady.waitFor();
+  await showDockReport('Report after collapse');
+  const latestReport = terminalLine('Report after collapse');
+  const visibleRows = mountedTerminal.locator('.xterm-rows > div');
+  const unzoomedRows = await visibleRows.count();
+  for (let sample = 0; sample < 3; sample++) {
+    await terminalToggle.press('Enter');
+    await mountedTerminal.waitFor({ state: 'hidden' });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+    await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
+    await terminalToggle.press('Enter');
+    await mountedTerminal.waitFor({ state: 'visible' });
+    try {
+      await page.waitForFunction(rows => document.querySelectorAll('#workbench-terminal .xterm-rows > div').length < rows, unzoomedRows);
+      await latestReport.waitFor({ timeout: 4000 });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await latestReport.count(), 1);
+    } catch (error) {
+      await captureZoomedWindow(page, '-terminal-dock-collapsed-zoom-failed');
+      throw error;
+    }
+    if (sample === 0) await captureZoomedWindow(page, '-terminal-dock-collapsed-zoom');
+    // Verify that the re-synced scrollbar can still scroll away from and back
+    // to the latest output, in the zoomed viewport.
+    await mountedTerminal.locator('.xterm-screen').hover();
+    for (const [delta, state] of [[-640, 'hidden'], [640, 'visible']]) {
+      // A single wheel event can move only a few rows on Windows.
+      for (let tick = 0; tick < 3; tick++) {
+        await page.mouse.wheel(0, delta);
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+      }
+      await latestReport.waitFor({ state, timeout: 4000 });
+    }
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+    await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
+    await latestReport.waitFor();
+  }
   await dockGrip.dblclick();
   assert.equal(await dockHeight(), defaultDockHeight);
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), dockWindowSize);
   await page.waitForFunction(([width, height]) => Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2,
     dockWindowSize);
-  console.log('Verified terminal dock keyboard and drag sizing, preservation across collapse and zoom, and the default reset.');
+  console.log('Verified terminal dock sizing and reset, zoom before and after reveal, and terminal wheel scrolling at 125%.');
   await terminal.focus();
 
   if (!verifySandbox && !exerciseWebgl) {
