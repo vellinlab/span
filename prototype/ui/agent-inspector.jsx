@@ -13,13 +13,14 @@ import { observeWindowHidden } from './window-visibility.js';
 
 const number = new Intl.NumberFormat('zh-CN');
 
-function UsageMeter({ label, period, amount, valueText = amount, value, max, nearLimit, children }) {
+function UsageMeter({ label, period, resetTime, amount, valueText = amount, value, max, nearLimit, children }) {
   const showMeter = value !== undefined && max !== undefined;
   const fullLabel = period ? `${label} · ${period}` : label;
   return <div className="quota" data-near-limit={nearLimit ?? (showMeter && value >= max * 0.9)}>
     <div className="quota-heading">
       <span className="quota-label" title={fullLabel}>
         <span className="quota-name">{label}</span>{period && <span className="quota-period">· {period}</span>}
+        {resetTime}
       </span>
       <span className="usage-value">{amount}</span>
     </div>
@@ -71,17 +72,19 @@ function UsagePanel({ usage, refreshing, accountQuota, scope }) {
       {scope !== 'account' && <h3>{account?.plan ? `账号额度 · ${account.plan}` : '账号额度'}</h3>}
       {limits.map(limit => {
         const reset = Number.isFinite(limit.resetsAt) ? new Date(limit.resetsAt * 1000) : null;
+        const resetTime = reset && Number.isFinite(reset.valueOf()) &&
+          <time dateTime={reset.toISOString()} title={reset.toLocaleString('zh-CN')}>
+            {reset.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} 重置
+          </time>;
         const remaining = remainingQuota(limit.used);
         const percentage = `${number.format(remaining)}%`;
         const period = quotaPeriod(limit.windowMinutes);
         const specific = limit.scope === 'specific';
         return <UsageMeter key={limit.id} label={specific ? limit.label : period || limit.label}
-          period={specific ? period : undefined}
+          period={specific ? period : undefined} resetTime={scope === 'account' ? resetTime : undefined}
           amount={scope === 'account' ? percentage : `剩余 ${percentage}`} valueText={`剩余 ${percentage}`}
           value={remaining} max={100} nearLimit={remaining <= 10}>
-          {reset && Number.isFinite(reset.valueOf()) && <time dateTime={reset.toISOString()} title={reset.toLocaleString('zh-CN')}>
-            {reset.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} 重置
-          </time>}
+          {scope !== 'account' && resetTime}
         </UsageMeter>;
       })}
     </section>}

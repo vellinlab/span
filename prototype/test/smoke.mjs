@@ -1176,7 +1176,7 @@ try {
   assert.equal(await shortQuota.getAttribute('aria-valuetext'), '剩余 76%');
   assert.equal(await weeklyQuota.getAttribute('aria-valuetext'), '剩余 87%');
   assert.equal(await subscription.getByRole('progressbar').count(), 2);
-  assert.equal(await subscription.locator('time').count(), 2);
+  assert.equal(await subscription.locator('.quota-heading time').count(), 2);
   assert.equal(await subscription.getByText('刷新用量', { exact: true }).count(), 0);
   assert.equal(await subscription.getByRole('region', { name: '会话用量', exact: true }).count(), 0);
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-subscription-remaining.png') });
@@ -1190,10 +1190,11 @@ try {
       && body.scrollWidth === body.clientWidth && body.scrollHeight === body.clientHeight
       && [...panel.querySelectorAll('.quota-heading')].every(row => {
         const [label, percentage] = row.children;
+        const time = label.querySelector('time');
         return label.getBoundingClientRect().right < percentage.getBoundingClientRect().left
-          && label.offsetHeight === percentage.offsetHeight;
+          && label.offsetHeight === percentage.offsetHeight && time.scrollWidth === time.clientWidth;
       });
-  }), 'Both plan windows fit without wrapping or scrolling at 125% zoom');
+  }), 'Both plan windows and their reset times fit on one line each at 125% zoom');
   await captureZoomedWindow(page, '-subscription-125');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, originalWidth);
