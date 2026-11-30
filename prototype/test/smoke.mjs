@@ -413,10 +413,14 @@ try {
     // Verify that the re-synced scrollbar can still scroll away from and back
     // to the latest output, in the zoomed viewport.
     await mountedTerminal.locator('.xterm-screen').hover();
-    await page.mouse.wheel(0, -180);
-    await latestReport.waitFor({ state: 'hidden', timeout: 4000 });
-    await page.mouse.wheel(0, 180);
-    await latestReport.waitFor({ timeout: 4000 });
+    for (const [delta, state] of [[-640, 'hidden'], [640, 'visible']]) {
+      // A single wheel event can move only a few rows on Windows.
+      for (let tick = 0; tick < 3; tick++) {
+        await page.mouse.wheel(0, delta);
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+      }
+      await latestReport.waitFor({ state, timeout: 4000 });
+    }
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
     await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
     await latestReport.waitFor();
