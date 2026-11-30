@@ -736,14 +736,13 @@ try {
     const { top, bottom, left, right } = button.getBoundingClientRect();
     const x = (left + right) / 2, y = (top + bottom) / 2;
     if (button.closest('.composer') || !button.contains(document.elementFromPoint(x, y))) return false;
-    if (!['center', 'compact'].includes(placement)) {
+    if (placement !== 'center') {
       const header = button.closest(placement)?.querySelector('header').getBoundingClientRect();
       return header && top >= header.top && bottom <= header.bottom && left >= header.left && right <= header.right;
     }
     const timeline = conversation.querySelector('.timeline').getBoundingClientRect();
     const controls = conversation.querySelector('.reasoning-strip, .goal-strip, .composer').getBoundingClientRect();
-    return bottom <= controls.top && Math.abs(x - (timeline.left + timeline.right) / 2) <= 1 &&
-      (placement === 'compact' ? Math.abs(bottom - timeline.bottom) <= 5 : top >= timeline.bottom);
+    return top >= timeline.bottom && bottom <= controls.top && Math.abs(x - (timeline.left + timeline.right) / 2) <= 1;
   }, placement);
   const toolbarBeforeScrolling = await page.locator('.composer-bar').boundingBox();
   assert.equal(await reasoningJump.count(), 0);
@@ -885,7 +884,7 @@ try {
   await reasoningBody.press('Escape');
   await liveReasoning.waitFor();
   assert.ok(await liveReasoning.evaluate(element => element === document.activeElement));
-  assert.ok(await jumpPlacement('compact'), 'At 125% the jump button stays centered above the composer and outside the draft');
+  assert.ok(await jumpPlacement(), 'At 125% the jump button fits between the transcript and composer without covering text');
   await jumpDots.waitFor();
   await captureZoomedWindow(page, '-jump-running-125');
   await reasoningJump.hover();

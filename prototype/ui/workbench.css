@@ -457,7 +457,6 @@ p { margin-block: 0 12px; }
 @media (forced-colors: active) {
   .transcript-viewport::before, .transcript-viewport::after { visibility: hidden; }
 }
-.transcript-jump-slot { position: relative; }
 .transcript-jump {
   display: grid;
   place-items: center;
@@ -471,6 +470,9 @@ p { margin-block: 0 12px; }
   color: var(--foreground);
 }
 .transcript-jump:hover:not(:disabled) { background: var(--surface); }
+@container conversation (max-height: 340px) {
+  .transcript-jump { width: 24px; height: 24px; margin-bottom: 3px; }
+}
 .jump-dots { display: none; align-items: center; gap: 2px; }
 .jump-latest[data-running]:not(:hover, :focus) .jump-arrow { display: none; }
 .jump-latest[data-running]:not(:hover, :focus) .jump-dots { display: inline-flex; }
@@ -484,7 +486,6 @@ p { margin-block: 0 12px; }
   0%, 60%, 100% { opacity: 0.55; transform: translateY(0); }
   30% { opacity: 1; transform: translateY(-2px); }
 }
-.transcript-jump-slot > .transcript-jump { position: var(--jump-position, static); inset: auto 0 0; z-index: 1; }
 .transcript-jump-in-card { color: var(--secondary); }
 .agent-panel > header .transcript-jump-in-card { margin-inline-start: auto; }
 @media (forced-colors: active) {
@@ -1065,15 +1066,6 @@ p { margin-block: 0 12px; }
 .composer-wrap:has(.approval) .composer:not(:focus-within) {
   background: var(--panel);
 }
-@media (max-height: 600px) {
-  .transcript-jump-slot { --jump-position: absolute; }
-}
-@container conversation (max-height: 340px) {
-  .transcript-jump-slot { --jump-position: absolute; }
-}
-/* Keep inline disclosures and their keyboard focus within the reading viewport. */
-.conversation:has(> .transcript-viewport > .timeline[data-inspecting-history], > .transcript-viewport .card-heading:focus-visible)
-  .transcript-jump-slot { --jump-position: absolute; }
 .composer textarea {
   display: block;
   width: 100%;
