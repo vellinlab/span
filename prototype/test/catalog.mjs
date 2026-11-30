@@ -280,7 +280,12 @@ try {
   await page.waitForFunction(() => document.activeElement === document.querySelector('.session-search input'));
   assert.equal(await headerTop(), zoomedBrowsingTop);
   await search.fill('目录会话 01');
-  await tree.getByRole('treeitem', { name: '目录会话 0100' }).waitFor();
+  for (const title of ['目录会话 0100', '目录会话 0102']) {
+    const label = tree.getByRole('treeitem', { name: title, exact: true }).locator('span');
+    await label.waitFor();
+    assert.ok(await label.evaluate(element => element.scrollWidth <= element.clientWidth),
+      `Search result shows the whole title at 125%: ${title}`);
+  }
   const closeSearch = page.getByRole('button', { name: '关闭搜索', exact: true });
   assert.ok(await search.evaluate(input => {
     const row = input.closest('.session-search');
