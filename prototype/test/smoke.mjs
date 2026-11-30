@@ -771,22 +771,17 @@ try {
     const conversation = button.closest('.conversation');
     const { top, bottom, left, right } = button.getBoundingClientRect();
     const x = (left + right) / 2, y = (top + bottom) / 2;
-    if (!button.contains(document.elementFromPoint(x, y))) return false;
-    if (placement === 'compact') {
-      const draft = button.closest('.composer-draft');
-      const input = draft?.querySelector('textarea').getBoundingClientRect();
-      return input && left > input.right && Math.abs(input.top - top) <= 1 && !button.closest('.composer-bar');
-    }
+    if (button.closest('.composer') || !button.contains(document.elementFromPoint(x, y))) return false;
     if (placement !== 'center') {
       const header = button.closest(placement)?.querySelector('header').getBoundingClientRect();
       return header && top >= header.top && bottom <= header.bottom && left >= header.left && right <= header.right;
     }
     const timeline = conversation.querySelector('.timeline').getBoundingClientRect();
     const controls = conversation.querySelector('.reasoning-strip, .goal-strip, .composer').getBoundingClientRect();
-    return top >= timeline.bottom && bottom <= controls.top &&
-      Math.abs(x - (timeline.left + timeline.right) / 2) <= 1 && !button.closest('.composer-bar');
+    return top >= timeline.bottom && bottom <= controls.top && Math.abs(x - (timeline.left + timeline.right) / 2) <= 1;
   }, placement);
   const toolbarBeforeScrolling = await page.locator('.composer-bar').boundingBox();
+  const viewportBeforeScrolling = await transcript.boundingBox();
   assert.equal(await reasoningJump.count(), 0);
   await transcript.hover({ position: { x: 12, y: 80 } });
   const beforeReasoningScroll = await transcript.evaluate(element => element.scrollTop);
@@ -798,6 +793,28 @@ try {
   await reasoningJump.waitFor();
   assert.ok(await jumpPlacement(), 'The jump button is centered below the transcript without covering messages');
   assert.deepEqual(await page.locator('.composer-bar').boundingBox(), toolbarBeforeScrolling);
+  assert.deepEqual(await transcript.boundingBox(), viewportBeforeScrolling,
+    'Showing the jump button keeps the reading viewport fixed');
+  const jumpDots = reasoningJump.locator('.jump-dots');
+  const jumpArrow = reasoningJump.locator('.jump-arrow');
+  await page.mouse.move(0, 0);
+  await jumpDots.waitFor();
+  assert.ok(await jumpDots.evaluate(element => [...element.children].every(dot => getComputedStyle(dot).animationName === 'jump-dot')));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  try {
+    await jumpDots.waitFor();
+    assert.ok(await jumpDots.evaluate(element => [...element.children].every(dot => getComputedStyle(dot).animationName === 'none')));
+  } finally {
+    await page.emulateMedia({ reducedMotion: null });
+  }
+  await reasoningJump.hover();
+  await jumpArrow.waitFor();
+  await jumpDots.waitFor({ state: 'hidden' });
+  await page.mouse.move(0, 0);
+  await jumpDots.waitFor();
+  await reasoningJump.focus();
+  await jumpArrow.waitFor();
+  await composer.focus();
   const reasoningAnchor = await transcript.evaluate(element => element.scrollTop);
   const liveGoalRect = await goal.boundingBox();
   await composer.fill('/goal resume');
@@ -906,7 +923,12 @@ try {
   await reasoningBody.press('Escape');
   await liveReasoning.waitFor();
   assert.ok(await liveReasoning.evaluate(element => element === document.activeElement));
-  assert.ok(await jumpPlacement('compact'), 'In a short window the jump button shares the top of the composer without taking a row');
+  assert.ok(await jumpPlacement(), 'At 125% the jump button fits between the transcript and composer without covering text');
+  await jumpDots.waitFor();
+  await captureZoomedWindow(page, '-jump-running-125');
+  await reasoningJump.hover();
+  await jumpArrow.waitFor();
+  await captureZoomedWindow(page, '-jump-arrow-125');
   const compactTerminalHeight = await page.locator('.terminal-panel').evaluate(panel => panel.clientHeight);
   await goal.press('Enter');
   await goal.waitFor({ state: 'hidden' });
@@ -1048,6 +1070,8 @@ try {
   assert.ok(await composer.evaluate(element => element === document.activeElement));
   assert.ok(Math.abs(await transcript.evaluate(element => element.scrollTop) - restoredReasoningAnchor) <= 2);
   assert.ok(await jumpPlacement('#reasoning-panel'), 'The archived process header keeps the jump button reachable');
+  await jumpArrow.waitFor();
+  assert.equal(await jumpDots.count(), 0);
   await reasoningJump.press('Enter');
   await reasoningPanel.waitFor({ state: 'detached' });
   await reasoningJump.waitFor({ state: 'detached' });

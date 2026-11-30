@@ -465,7 +465,7 @@ function sameTranscriptProps(previous, next) {
 
 export const Transcript = memo(function Transcript({
   rows, liveReasoningItem, activeTurnId, viewKey, remembered, remember, historyCursors, cursor, loadOlder, loading, jumpToLatest, scroll,
-  onScrollPosition, openSession, openTrace, openArtifact, canPreviewArtifact, openImage, canOpenSession, showLatest, requests,
+  onScrollPosition, openSession, openTrace, openArtifact, canPreviewArtifact, openImage, canOpenSession, showLatest, hasJumpSlot, requests,
   label = '会话记录', testId = 'transcript',
 }) {
   const waiting = useMemo(() => {
@@ -528,7 +528,8 @@ export const Transcript = memo(function Transcript({
     count: layout.count, getScrollElement: () => scroll.current,
     getItemKey: layout.getItemKey, estimateSize: liveReasoningItem ? estimate : layout.estimateSize,
     rangeExtractor: target >= 0 ? rangeExtractor : defaultRangeExtractor,
-    overscan: 6, paddingStart: 20, paddingEnd: 14,
+    // The persistent slot between the transcript and composer already provides bottom spacing.
+    overscan: 6, paddingStart: 20, paddingEnd: hasJumpSlot ? 0 : 14,
     anchorTo: 'end', followOnAppend: !inspectedCard,
     // Keep prepend anchoring and hold the disclosure when it reveals rows at the end.
     scrollEndThreshold: inspectedCard ? -1 : 40,
