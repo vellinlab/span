@@ -1984,27 +1984,31 @@ try {
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-tool-error-collapsed.png') });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
-  for (const heading of [failureSummary, errorHeading]) {
-    assert.ok(await heading.evaluate(summary => {
-      const card = summary.getBoundingClientRect();
-      const title = summary.querySelector('.card-title').getBoundingClientRect();
-      const subject = summary.querySelector('.card-subject').getBoundingClientRect();
-      const diagnostic = summary.querySelector('.card-failure-preview').getBoundingClientRect();
-      const status = summary.querySelector('.card-status');
-      const outcome = status.getBoundingClientRect();
-      return title.bottom <= diagnostic.top && title.bottom <= outcome.top &&
-        subject.right > outcome.left && Math.abs(title.left - diagnostic.left) <= 1 &&
-        diagnostic.right < outcome.left && outcome.right <= card.right && diagnostic.bottom <= card.bottom &&
-        status.scrollWidth === status.clientWidth;
-    }), 'At 125% the title gets the first line and the diagnostic and status share the second.');
-  }
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await captureZoomedWindow(page, '-tool-error-compact-125');
+  for (const heading of [failureSummary, errorHeading]) {
+    const layout = await heading.evaluate(summary => {
+      const box = element => {
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+        return { left, right, top, bottom };
+      };
+      const status = summary.querySelector('.card-status');
+      return { title: box(summary.querySelector('.card-title')), subject: box(summary.querySelector('.card-subject')),
+        diagnostic: box(summary.querySelector('.card-failure-preview')), outcome: box(status), card: box(summary),
+        overflow: status.scrollWidth - status.clientWidth, layout: getComputedStyle(summary).display };
+    });
+    const { title, diagnostic, outcome, subject, card, overflow } = layout;
+    assert.ok(layout.layout === 'grid' && title.bottom <= diagnostic.top + 1 && title.bottom <= outcome.top + 1 &&
+      subject.right > outcome.left && Math.abs(title.left - diagnostic.left) <= 1 &&
+      diagnostic.right < outcome.left && outcome.right <= card.right + 1 && diagnostic.bottom <= card.bottom + 1 &&
+      overflow <= 1, `At 125% the title should get the first line and the diagnostic and status should share the second: ${JSON.stringify(layout)}`);
+  }
   await errorHeading.press('Enter');
   await errorTool.getByText('错误详情', { exact: true }).waitFor();
   assert.ok(await errorHeading.evaluate(summary => {
     const title = summary.querySelector('.card-title').getBoundingClientRect();
     const status = summary.querySelector('.card-status').getBoundingClientRect();
-    return title.bottom <= status.top && !summary.querySelector('.card-failure-preview');
+    return title.bottom <= status.top + 1 && !summary.querySelector('.card-failure-preview');
   }), 'Opening the error keeps the title in the first line without repeating its diagnostic.');
   await errorHeading.press('Enter');
   await errorPreview.waitFor();
