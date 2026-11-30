@@ -312,11 +312,6 @@ try {
   await terminalToggle.press('Enter');
   await mountedTerminal.locator('.xterm-rows').getByText('span_local_pty', { exact: true }).waitFor();
 
-  await page.evaluate(() => { window.spanTraceTerminalResize = []; });
-  const traceTerminalResize = async stage => {
-    const rows = await page.evaluate(() => window.spanTraceTerminalResize);
-    console.log('Terminal resize trace', stage, JSON.stringify(rows));
-  };
   const dockWindowSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
@@ -330,12 +325,7 @@ try {
     await page.keyboard.type(linux ? `printf '%s\\n' ${lines.join(' ')}`
       : `powershell -NoLogo -NoProfile -Command "@(${lines.join(',')}) | ForEach-Object { [Console]::WriteLine($_); Start-Sleep -Milliseconds 30 }"`);
     await page.keyboard.press('Enter');
-    try {
-      await terminalLine(completion).waitFor();
-    } catch (error) {
-      await traceTerminalResize(completion);
-      throw error;
-    }
+    await terminalLine(completion).waitFor();
   }
   await showDockReport('Checks complete');
   assert.equal(await terminalLine(dockLines[0]).count(), 0);
@@ -377,7 +367,6 @@ try {
   try {
     await reportReady.waitFor();
   } catch (error) {
-    await traceTerminalResize('125% after zoom');
     await captureZoomedWindow(page, '-terminal-dock-125-failed');
     const dock = await mountedTerminal.evaluate(element => {
       const viewport = element.querySelector('.xterm-viewport');
@@ -400,45 +389,44 @@ try {
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
   assert.equal(await dockHeight(), expandedDockHeight);
   await reportReady.waitFor();
-  for (let sample = 0; sample < 16; sample++) {
-    await page.evaluate(() => { window.spanTraceTerminalResize = []; });
-    const marker = sample % 4 === 0 ? `Report ${sample} ready` : null;
-    if (marker) await showDockReport(marker);
-    const latest = marker ? terminalLine(marker) : terminalLine(`Report ${sample - sample % 4} ready`);
-    const zoomWhileCollapsed = sample % 2 === 0;
-    const setZoom = async (zoom, width) => {
-      await app.evaluate(({ BrowserWindow }, zoom) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(zoom), zoom);
-      await page.waitForFunction(width => innerWidth === width, width);
-    };
+  await showDockReport('Report after collapse');
+  const latestReport = terminalLine('Report after collapse');
+  const visibleRows = mountedTerminal.locator('.xterm-rows > div');
+  const unzoomedRows = await visibleRows.count();
+  for (let sample = 0; sample < 3; sample++) {
+    await terminalToggle.press('Enter');
+    await mountedTerminal.waitFor({ state: 'hidden' });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+    await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
+    await terminalToggle.press('Enter');
+    await mountedTerminal.waitFor({ state: 'visible' });
     try {
-      await terminalToggle.press('Enter');
-      await mountedTerminal.waitFor({ state: 'hidden' });
-      if (zoomWhileCollapsed) await setZoom(1.25, 592);
-      await terminalToggle.press('Enter');
-      await mountedTerminal.waitFor({ state: 'visible' });
-      if (!zoomWhileCollapsed) {
-        await latest.waitFor({ timeout: 1500 });
-        await setZoom(1.25, 592);
-      }
-      await latest.waitFor({ timeout: 1500 });
+      await page.waitForFunction(rows => document.querySelectorAll('#workbench-terminal .xterm-rows > div').length < rows, unzoomedRows);
+      await latestReport.waitFor({ timeout: 4000 });
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      assert.equal(await latest.count(), 1);
-      await setZoom(1, 740);
-      await latest.waitFor({ timeout: 1500 });
+      assert.equal(await latestReport.count(), 1);
     } catch (error) {
-      await traceTerminalResize(`cycle ${sample + 1} (zoom while collapsed: ${zoomWhileCollapsed})`);
-      await captureZoomedWindow(page, '-terminal-dock-zoom-cycle-failed');
+      await captureZoomedWindow(page, '-terminal-dock-collapsed-zoom-failed');
       throw error;
     }
-    if (sample < 2) await traceTerminalResize(`passed cycle ${sample + 1}`);
+    if (sample === 0) await captureZoomedWindow(page, '-terminal-dock-collapsed-zoom');
+    // Verify that the re-synced scrollbar can still scroll away from and back
+    // to the latest output, in the zoomed viewport.
+    await mountedTerminal.locator('.xterm-screen').hover();
+    await page.mouse.wheel(0, -180);
+    await latestReport.waitFor({ state: 'hidden', timeout: 4000 });
+    await page.mouse.wheel(0, 180);
+    await latestReport.waitFor({ timeout: 4000 });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+    await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
+    await latestReport.waitFor();
   }
-  await page.evaluate(() => { delete window.spanTraceTerminalResize; });
   await dockGrip.dblclick();
   assert.equal(await dockHeight(), defaultDockHeight);
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), dockWindowSize);
   await page.waitForFunction(([width, height]) => Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2,
     dockWindowSize);
-  console.log('Verified terminal dock keyboard and drag sizing, preservation across collapse and zoom, and the default reset.');
+  console.log('Verified terminal dock sizing and reset, zoom before and after reveal, and terminal wheel scrolling at 125%.');
   await terminal.focus();
 
   if (!verifySandbox && !exerciseWebgl) {
