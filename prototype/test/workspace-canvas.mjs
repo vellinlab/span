@@ -464,6 +464,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     '  - 核对嵌套列表的缩进',
     '- 按 `Ctrl+S` 保存', '',
     '| 平台 | 场景 |', '| --- | --- |', '| Windows | 并排编辑 |', '| EL8 | 文件预览 |', '',
+    '| 平台 | 场景 | 样本数 | 平均耗时 | 最长耗时 |', '| --- | --- | ---: | ---: | ---: |',
+    '| Windows | 并排编辑 | 12 | 24 ms | 31 ms |', '| EL8 | 文件预览 | 12 | 21 ms | 28 ms |', '',
   ].join('\n'));
   await preview.getByRole('button', { name: '展开预览', exact: true }).click();
   await page.locator('.workspace-area[data-preview-overlay]').waitFor();
@@ -494,7 +496,60 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     });
   });
   const canvasLayout = await readingLayout(renderedCanvas);
-  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas-reading.png') });
+  const tableLayout = view => view.evaluate(element => {
+    const prose = element.querySelector('.prose');
+    return [...prose.querySelectorAll('.table-scroll')].map(scroll => {
+      const row = scroll.querySelector('tbody tr');
+      const header = getComputedStyle(scroll.querySelector('th'));
+      const lastCell = getComputedStyle(row.lastElementChild);
+      const table = getComputedStyle(scroll);
+      return {
+        compact: scroll.clientWidth < prose.clientWidth,
+        border: table.borderBlockStartWidth,
+        headerBackground: header.backgroundColor,
+        headerRule: header.borderBlockEndWidth,
+        leadingPadding: lastCell.paddingInlineStart,
+        numberSpacing: lastCell.fontVariantNumeric,
+        valueAlignment: lastCell.textAlign,
+      };
+    });
+  });
+  const plainTable = {
+    border: '0px', headerBackground: 'rgba(0, 0, 0, 0)', headerRule: '1px', leadingPadding: '0px',
+    numberSpacing: 'tabular-nums',
+  };
+  const canvasTables = await tableLayout(renderedCanvas);
+  assert.deepEqual(canvasTables, [
+    { ...plainTable, compact: true, valueAlignment: 'left' },
+    { ...plainTable, compact: false, valueAlignment: 'right' },
+  ]);
+  if (screenshot) {
+    await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas-reading.png') });
+    const oldTables = await page.addStyleTag({ content: `
+      .canvas-rendered > .prose .table-scroll {
+        inline-size: auto; margin-block: 10px; background: var(--surface);
+        border: 1px solid var(--line); border-radius: 8px; font-variant-numeric: normal;
+        scrollbar-width: auto; scrollbar-color: auto;
+      }
+      .canvas-rendered > .prose th { background: var(--selected); border-block-end-color: var(--line); }
+      .canvas-rendered > .prose th, .canvas-rendered > .prose td { padding: 6px 10px; }
+      .canvas-rendered > .prose :is(th, td):last-child { padding-inline-end: 10px; }
+    ` });
+    try {
+      await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas-reading-before.png') });
+    } finally {
+      await oldTables.evaluate(element => element.remove());
+    }
+  }
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  const wideTable = renderedCanvas.locator('.table-scroll').last();
+  assert.ok(await wideTable.evaluate(element => element.scrollWidth > element.clientWidth &&
+    element.clientWidth === element.closest('.prose').clientWidth), 'The wide table scrolls inside the narrow text column.');
+  await wideTable.press('ArrowRight');
+  await page.waitForFunction(element => element.scrollLeft > 0, await wideTable.elementHandle());
+  await grip.dblclick();
+  await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, standardPaneWidth);
   await preview.getByRole('button', { name: '保存', exact: true }).click();
   await preview.getByText('已保存', { exact: true }).waitFor();
   await sidebar.getByRole('button', { name: '验收文稿.md', exact: true }).waitFor();
@@ -520,6 +575,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await fileReading.getByRole('heading', { name: '工作区画布', exact: true }).waitFor();
   assert.deepEqual(await readingLayout(fileReading), canvasLayout,
     'Opening the same document from Files preserves the preview column, typography and list indentation.');
+  assert.deepEqual(await tableLayout(fileReading), canvasTables, 'The file reader and Canvas use the same table layout.');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-file-reading.png') });
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
   await preview.waitFor({ state: 'detached' });
