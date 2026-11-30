@@ -160,7 +160,7 @@ async function check(binary, legacy, screenshot) {
     await page.waitForFunction(() => innerHeight === 520);
     await summary.press('Enter');
     await verifyRestoredOutput();
-    assert.ok(await viewport.evaluate(element => element.clientHeight < tallerOutput),
+    assert.ok(await viewport.evaluate(element => element.clientHeight) < tallerOutput,
       'Restoring the output at its last line also works in a shorter viewport');
     await summary.press('Enter');
     await viewport.waitFor({ state: 'detached' });
