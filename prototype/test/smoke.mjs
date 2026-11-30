@@ -1793,7 +1793,7 @@ try {
   assert.equal(await readFile(join(profile, 'stop-requests'), 'utf8'), '11');
   await rm(join(profile, 'hold-stop'));
   await change.waitFor();
-  assert.equal(await change.locator('summary > .file-reference-name').getAttribute('title'), 'review/notes/review-notes.md');
+  assert.equal(await change.locator('summary .file-reference-name').getAttribute('title'), 'review/notes/review-notes.md');
   await failedCommand.getByText('失败', { exact: true }).waitFor();
   await failedCommand.getByText('退出码 1', { exact: true }).waitFor();
   assert.equal(await failedCommand.getAttribute('data-failed'), 'true');
@@ -1982,6 +1982,34 @@ try {
   await transcript.getByText('已保留错误详情供复核。', { exact: true }).waitFor();
   assert.equal(await errorTool.locator('.tool-output').count(), 0);
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-tool-error-collapsed.png') });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
+  for (const heading of [failureSummary, errorHeading]) {
+    assert.ok(await heading.evaluate(summary => {
+      const card = summary.getBoundingClientRect();
+      const title = summary.querySelector('.card-title').getBoundingClientRect();
+      const subject = summary.querySelector('.card-subject').getBoundingClientRect();
+      const diagnostic = summary.querySelector('.card-failure-preview').getBoundingClientRect();
+      const status = summary.querySelector('.card-status');
+      const outcome = status.getBoundingClientRect();
+      return title.bottom <= diagnostic.top && title.bottom <= outcome.top &&
+        subject.right > outcome.left && Math.abs(title.left - diagnostic.left) <= 1 &&
+        diagnostic.right < outcome.left && outcome.right <= card.right && diagnostic.bottom <= card.bottom &&
+        status.scrollWidth === status.clientWidth;
+    }), 'At 125% the title gets the first line and the diagnostic and status share the second.');
+  }
+  await captureZoomedWindow(page, '-tool-error-compact-125');
+  await errorHeading.press('Enter');
+  await errorTool.getByText('错误详情', { exact: true }).waitFor();
+  assert.ok(await errorHeading.evaluate(summary => {
+    const title = summary.querySelector('.card-title').getBoundingClientRect();
+    const status = summary.querySelector('.card-status').getBoundingClientRect();
+    return title.bottom <= status.top && !summary.querySelector('.card-failure-preview');
+  }), 'Opening the error keeps the title in the first line without repeating its diagnostic.');
+  await errorHeading.press('Enter');
+  await errorPreview.waitFor();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
   await errorHeading.press('Enter');
   const errorDetail = errorTool.locator('pre[aria-label="工具错误"]');
   await errorDetail.waitFor();
