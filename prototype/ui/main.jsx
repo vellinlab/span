@@ -355,11 +355,29 @@ function App() {
   const restoreMarkdownPosition = useCallback(body => {
     if (body && !preview?.parked && preview?.position) restorePreviewPosition(body.parentElement, preview.position);
   }, [preview?.parked, preview?.position]);
+  const restoreDocumentPosition = useCallback(() => {
+    if (previewReader.current && !preview?.parked && preview?.position) {
+      restorePreviewPosition(previewReader.current, preview.position);
+    }
+  }, [preview?.parked, preview?.position]);
 
   const documentScope = preview?.scope;
+  const documentTab = preview?.pinnedId;
+  const spreadsheetPreview = preview?.kind === 'xlsx';
   const imageScale = preview?.kind === 'image' ? preview.view?.imageScale : undefined;
-  const updateDocumentView = useCallback(patch => setPreview(current =>
-    current?.scope === documentScope ? { ...current, view: { ...current.view, ...patch } } : current), [documentScope]);
+  const updateDocumentView = useCallback(patch => {
+    if (spreadsheetPreview) {
+      const saved = tabPosition(documentTab);
+      if (saved) saved.reading = undefined;
+    }
+    setPreview(current => current?.scope === documentScope
+      ? { ...current, view: { ...current.view, ...patch }, position: spreadsheetPreview ? undefined : current.position }
+      : current);
+  }, [documentScope, documentTab, spreadsheetPreview, tabPosition]);
+  const rememberPreviewScroll = documentTab ? event => {
+    const saved = tabPosition(documentTab);
+    if (saved) saved.reading = { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft };
+  } : undefined;
   function changeImageScale(scale) {
     const center = imageViewportCenter(previewReader.current);
     if (center) imageZoomAnchor.current = {
@@ -1448,12 +1466,10 @@ function App() {
                 title={activeCanvas ? '关闭画布' : '关闭预览'} onClick={() => closePreview()}><X size={16} /></button>
             </div>
           </header>
-          <div className="preview-content" key={preview.scope} ref={previewReader} data-kind={preview.kind} tabIndex={0}
+          <div className="preview-content" key={preview.scope} ref={spreadsheetPreview ? undefined : previewReader}
+            data-kind={preview.kind} tabIndex={spreadsheetPreview ? -1 : 0}
             data-image-scale={imageScale}
-            onScroll={preview.pinnedId ? event => {
-              const saved = tabPosition(preview.pinnedId);
-              if (saved) saved.reading = { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft };
-            } : undefined}>
+            onScroll={spreadsheetPreview ? undefined : rememberPreviewScroll}>
             {activeCanvas ? <CanvasEditor tab={activeCanvas} position={canvas.position(activeCanvas.id)}
               update={canvas.update} save={canvas.save}
               closing={canvas.closePrompt === activeCanvas.id} cancelClose={() => canvas.setClosePrompt(null)}
@@ -1474,7 +1490,8 @@ function App() {
                 {preview.kind === 'pdf' ? <PdfPreview data={preview.data} pageNumber={preview.view?.page ?? 1}
                   setPageNumber={page => updateDocumentView({ page })} />
                   : <OfficePreview kind={preview.kind} data={preview.data} view={preview.view ?? {}}
-                    update={updateDocumentView} onReady={restoreMarkdownPosition} />}
+                    update={updateDocumentView} onReady={restoreDocumentPosition}
+                    scroll={spreadsheetPreview ? previewReader : undefined} onScroll={rememberPreviewScroll} />}
               </Suspense> : <TextFile path={preview.path} text={preview.data} />}
           </div>
           {preview.kind === 'image' && preview.blob && <footer className="image-preview-tools">

@@ -2245,7 +2245,7 @@ summary.extension-heading { cursor: pointer; }
 .code-file :is(.hljs-number, .hljs-symbol, .hljs-deletion) { color: #e6b498; }
 .code-file :is(.hljs-title, .hljs-name, .hljs-type, .hljs-attribute, .hljs-built_in) { color: #a7c9ec; }
 
-.pdf-preview, .excel-preview { min-width: 0; }
+.pdf-preview { min-width: 0; }
 .document-toolbar, .document-pagination { display: flex; align-items: center; gap: 4px; color: var(--secondary); }
 .document-toolbar { flex-wrap: wrap; margin-bottom: 8px; font-size: var(--text-ui); }
 .document-toolbar select { max-width: 100%; padding: 4px 6px; background: var(--panel); color: var(--foreground); }
@@ -2254,8 +2254,26 @@ summary.extension-heading { cursor: pointer; }
 .pdf-page canvas[hidden] { display: none; }
 .word-preview img { display: block; max-width: 100%; height: auto; }
 .word-preview table { border-collapse: collapse; }
-.excel-scroll { overflow: auto; scrollbar-width: thin; }
+.preview-content[data-kind="xlsx"], .excel-preview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+.preview-content[data-kind="xlsx"] { padding: 0; }
+.preview-content[data-kind="xlsx"] > p, .excel-preview > p { padding: 12px var(--preview-gutter); }
+.excel-preview .document-toolbar {
+  flex: none;
+  margin: 0;
+  padding: 6px 10px;
+  border-block-end: 1px solid var(--line);
+}
+.excel-scroll { flex: 1; min-block-size: 0; overflow: auto; scrollbar-width: thin; }
+.excel-scroll:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .excel-scroll table { border-collapse: separate; border-spacing: 0; font-size: var(--text-ui); }
+.excel-scroll thead { position: sticky; inset-block-start: 0; z-index: 2; }
 .excel-scroll :is(th, td) {
   min-width: 76px;
   max-width: 240px;
@@ -2268,7 +2286,7 @@ summary.extension-heading { cursor: pointer; }
   text-overflow: ellipsis;
 }
 .excel-scroll th, .excel-scroll thead td { text-align: center; background: var(--panel); font-weight: 500; }
-.excel-scroll tr > :first-child { position: sticky; left: 0; min-width: 34px; color: var(--muted); }
+.excel-scroll tr > :first-child { position: sticky; inset-inline-start: 0; z-index: 1; min-width: 34px; color: var(--muted); }
 .excel-scroll td[data-number] { text-align: end; font-variant-numeric: tabular-nums; }
 
 .workspace-area[data-preview-overlay] .preview {
