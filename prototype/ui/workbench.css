@@ -2227,7 +2227,17 @@ summary.extension-heading { cursor: pointer; }
 @container file-preview (max-width: 340px) {
   .canvas-tab-list { gap: 2px; }
   .canvas-tab-list button, .canvas-preview-tab { gap: 3px; padding-inline: 5px; }
-  .canvas-mode-switch button > span { display: none; }
+  .canvas-toolbar:has(> input) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .canvas-toolbar:has(> input) .canvas-mode-switch {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  .canvas-toolbar > input { inline-size: 100%; }
+  .canvas-toolbar:has(> input) :is(input, .canvas-save) { min-height: 28px; }
+  .canvas-toolbar:not(:has(> input)) .canvas-mode-switch button > span { display: none; }
 }
 @media (forced-colors: active) {
   .canvas-mode-switch button[aria-pressed="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
