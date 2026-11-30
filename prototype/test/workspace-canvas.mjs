@@ -433,16 +433,21 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.mouse.move(0, 0);
   await activeTab.focus();
   assert.notEqual(await tabBarColor(), idleTabBar, 'Keyboard focus keeps the tab scrollbar visible.');
-  await canvasFilename.fill('验收文稿.md');
-  assert.ok(await mode.evaluate(group => {
+  const narrowNamingToolbar = minWidth => mode.evaluate((group, minWidth) => {
     const toolbar = group.closest('.canvas-toolbar');
     const name = toolbar.querySelector('input');
-    return name.clientWidth >= 80 && toolbar.scrollWidth === toolbar.clientWidth &&
+    const field = name.getBoundingClientRect();
+    const save = toolbar.querySelector('.canvas-save').getBoundingClientRect();
+    return field.width >= minWidth && toolbar.scrollWidth === toolbar.clientWidth &&
+      field.top >= group.getBoundingClientRect().bottom && field.right <= save.left &&
+      Math.abs((field.top + field.bottom) - (save.top + save.bottom)) <= 2 &&
       [...toolbar.querySelectorAll('button')].every(button => {
         const { x, y, width, height } = button.getBoundingClientRect();
         return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-      }) && [...group.querySelectorAll('button > span')].every(label => getComputedStyle(label).display === 'none');
-  }), 'The narrow toolbar leaves room to type the filename and keeps mode and save buttons reachable.');
+      }) && [...group.querySelectorAll('button > span')].every(label => getComputedStyle(label).display !== 'none');
+  }, minWidth);
+  assert.ok(await narrowNamingToolbar(160), 'A new Canvas gives its filename and save action their own row.');
+  await canvasFilename.fill('验收文稿.md');
   await editor.press('Control+Home');
   await editor.press('Shift+ArrowRight');
   const sourceSelection = await editor.evaluate(element => [element.selectionStart, element.selectionEnd]);
@@ -563,11 +568,17 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await readFile(join(workspace, 'runner.js'), 'utf8'), external);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   await preview.getByRole('button', { name: '继续编辑', exact: true }).click();
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
   await preview.getByRole('button', { name: '另存副本', exact: true }).click();
-  await preview.getByRole('textbox', { name: '文件名', exact: true }).fill('runner-copy.js');
-  await preview.getByRole('button', { name: '保存', exact: true }).click();
+  assert.ok(await narrowNamingToolbar(130), 'The narrow copy prompt fits the filename and both actions.');
+  await canvasFilename.fill('runner-copy.js');
+  await canvasFilename.press('Enter');
   await preview.getByText('已保存', { exact: true }).waitFor();
+  assert.equal(await canvasFilename.count(), 0);
   assert.match(await readFile(join(workspace, 'runner-copy.js'), 'utf8'), /\/\/ canvas\r\n$/);
+  await grip.dblclick();
+  await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, standardPaneWidth);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   await preview.waitFor({ state: 'detached' });
   await open('验收文稿.md');
