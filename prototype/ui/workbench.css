@@ -458,11 +458,10 @@ p { margin-block: 0 12px; }
   .transcript-viewport::before, .transcript-viewport::after { visibility: hidden; }
 }
 .transcript-jump-slot {
-  --jump-size: 28px;
+  --jump-size: 24px;
   display: grid;
-  justify-items: center;
-  min-height: var(--jump-size);
-  margin-block-end: 4px;
+  place-items: center;
+  min-height: calc(var(--jump-size) + 2px);
 }
 .transcript-jump {
   display: grid;
@@ -476,9 +475,6 @@ p { margin-block: 0 12px; }
   color: var(--foreground);
 }
 .transcript-jump:hover:not(:disabled) { background: var(--surface); }
-@container conversation (max-height: 340px) {
-  .transcript-jump-slot { --jump-size: 24px; margin-block-end: 3px; }
-}
 .jump-dots { display: none; align-items: center; gap: 2px; }
 .jump-latest[data-running]:not(:hover, :focus) .jump-arrow { display: none; }
 .jump-latest[data-running]:not(:hover, :focus) .jump-dots { display: inline-flex; }
@@ -1053,8 +1049,9 @@ p { margin-block: 0 12px; }
 .composer-wrap {
   --approval-height: clamp(96px, calc(100cqb - 218px - var(--draft-files-height, 0px)), min(36vh, 300px));
   flex: none;
-  padding-block: 5px 15px;
+  padding-block: var(--composer-top-padding, 5px) 15px;
 }
+.composer-wrap:has(> .transcript-jump-slot) { --composer-top-padding: 0px; }
 .composer-wrap:has(.composer-files) { --draft-files-height: 33px; }
 @container conversation (min-height: 260px) {
   .composer-wrap:has(> .approval[data-kind="input"]) {
@@ -1863,7 +1860,7 @@ p { margin-block: 0 12px; }
 /* Reclaim space from the composer when the docked terminal leaves a short conversation. */
 @container (max-height: 300px) {
   .conversation:not(.conversation-empty) .composer-wrap:not(:has(> .approval[data-kind="approval"])) {
-    padding-block: 3px 6px;
+    padding-block: var(--composer-top-padding, 3px) 6px;
     & > .composer { padding-block: 4px; }
     & > .composer .composer-files:not(:focus-within) { max-height: 28px; }
     & > .composer textarea { min-height: 24px; max-height: 46px; }
