@@ -1227,7 +1227,8 @@ function App() {
   const sessionActions = refKey && (api?.sessions.rename || api?.sessions.fork || api?.sessions.archive);
   const conversationPanel = accountPanel ? null : panel;
   const latestInPanel = !interaction && conversationPanel && !['compute', 'subagent'].includes(conversationPanel.kind);
-  const latestInConversation = rows.length > 0 && !interaction && !conversationPanel && suggestions.length === 0;
+  const hasJumpSlot = rows.length > 0 && !interaction;
+  const latestInConversation = !conversationPanel && suggestions.length === 0;
   const canJumpToLatest = showLatest && rows.length > 0;
   const returnToLatest = () => {
     jumpToLatest.current = true;
@@ -1375,7 +1376,7 @@ function App() {
                   viewKey={refKey} remembered={rememberedReading} remember={rememberReadingView}
                   rows={rows} cursor={work.cursor} historyCursors={work.historyCursors} loadOlder={work.loadOlder} loading={loading}
                   liveReasoningItem={showReasoning ? liveReasoning.key : undefined} activeTurnId={run?.id} requests={work.requests}
-                  hasJumpSlot={latestInConversation}
+                  hasJumpSlot={hasJumpSlot}
                   jumpToLatest={jumpToLatest} scroll={scroll} showLatest={showLatest} onScrollPosition={setShowLatest} openSession={openRef}
                   openArtifact={openArtifact} canPreviewArtifact={canPreviewArtifact} openImage={previewImage} openTrace={openTrace}
                   canOpenSession={!running && !loading && connection === 'ready'} />
@@ -1398,6 +1399,7 @@ function App() {
                 <button className="icon-button" type="button" aria-label="关闭错误提示" onClick={clearError}><X size={16} /></button>
               </div>}
               {loading && !rows.length && <div className="live" role="status"><i />{rememberedReading?.anchor ? '正在恢复阅读位置' : '正在加载会话'}</div>}
+              {hasJumpSlot && <div className="transcript-jump-slot">{latestInConversation && latestMessageAction}</div>}
               <div className="composer-overlay-anchor" aria-hidden="true" />
               <div className="composer-overlay">
                 <AgentPanel panel={conversationPanel} work={work} reasoning={reasoningDetails} reasoningArchived={reasoningArchived}
@@ -1416,7 +1418,6 @@ function App() {
                   </button>)}
                 </div>}
               </div>
-              {latestInConversation && <div className="transcript-jump-slot">{latestMessageAction}</div>}
               <Interactions requests={work.requests} respond={work.respond} item={interactionItem} host={host}
                 focusTarget={interactionRegion} returnFocus={input} latestMessageAction={latestMessageAction} />
               {showReasoning && <ReasoningStrip turnId={liveReasoning.turnId} itemKey={liveReasoning.key}
