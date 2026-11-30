@@ -204,16 +204,22 @@ p { margin-block: 0 12px; }
 :is(.sidebar-grip, .preview-grip):is(:hover, :focus-visible, [data-dragging="true"])::after {
   content: "";
   position: absolute;
-  inset: 0 4px;
-  border-inline-start: 1px solid var(--accent);
+  inset: 0;
+  width: 3px;
+  height: 36px;
+  margin: auto;
+  border-radius: 3px;
+  background: var(--accent);
+  pointer-events: none;
 }
 :is(.sidebar-grip, .preview-grip):focus-visible { outline: none; }
 :is(.sidebar-grip, .preview-grip):focus-visible::after {
-  inset-inline: 3px;
-  border-inline-start-width: 3px;
+  width: 5px;
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
 }
 @media (forced-colors: active) {
-  :is(.sidebar-grip, .preview-grip):focus-visible::after { border-inline-start-color: Highlight; }
+  :is(.sidebar-grip, .preview-grip)::after { forced-color-adjust: none; background: Highlight; outline-color: Highlight; }
 }
 .sidebar nav > button, .side-list button {
   display: flex;
@@ -2146,7 +2152,10 @@ summary.extension-heading { cursor: pointer; }
   overflow-x: auto;
   overflow-anchor: none;
   scrollbar-width: thin;
-  scrollbar-color: #ffffff24 transparent;
+}
+@media (forced-colors: none) {
+  .canvas-tab-list { scrollbar-color: transparent transparent; }
+  .canvas-tab-list:is(:hover, :focus-within) { scrollbar-color: #ffffff45 transparent; }
 }
 .canvas-tab-list button, .canvas-preview-tab {
   display: flex;
