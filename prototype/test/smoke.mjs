@@ -296,6 +296,11 @@ try {
   await terminalToggle.press('Enter');
   await mountedTerminal.locator('.xterm-rows').getByText('span_local_pty', { exact: true }).waitFor();
 
+  await page.evaluate(() => { window.spanTraceTerminalResize = []; });
+  const traceTerminalResize = async stage => {
+    const rows = await page.evaluate(() => window.spanTraceTerminalResize);
+    console.log('Terminal resize trace', stage, JSON.stringify(rows));
+  };
   const dockWindowSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
@@ -309,7 +314,12 @@ try {
     await page.keyboard.type(linux ? `printf '%s\\n' ${lines.join(' ')}`
       : `powershell -NoLogo -NoProfile -Command "@(${lines.join(',')}) | ForEach-Object { [Console]::WriteLine($_); Start-Sleep -Milliseconds 30 }"`);
     await page.keyboard.press('Enter');
-    await terminalLine(completion).waitFor();
+    try {
+      await terminalLine(completion).waitFor();
+    } catch (error) {
+      await traceTerminalResize(completion);
+      throw error;
+    }
   }
   await showDockReport('Checks complete');
   assert.equal(await terminalLine(dockLines[0]).count(), 0);
@@ -351,6 +361,7 @@ try {
   try {
     await reportReady.waitFor();
   } catch (error) {
+    await traceTerminalResize('125% after zoom');
     await captureZoomedWindow(page, '-terminal-dock-125-failed');
     const dock = await mountedTerminal.evaluate(element => {
       const viewport = element.querySelector('.xterm-viewport');
@@ -373,6 +384,23 @@ try {
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
   assert.equal(await dockHeight(), expandedDockHeight);
   await reportReady.waitFor();
+  for (let sample = 0; sample < 5; sample++) {
+    for (const [zoom, width] of [[1.25, 592], [1, 740]]) {
+      await page.evaluate(() => { window.spanTraceTerminalResize = []; });
+      await app.evaluate(({ BrowserWindow }, zoom) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(zoom), zoom);
+      await page.waitForFunction(width => innerWidth === width, width);
+      try {
+        await reportReady.waitFor({ timeout: 1500 });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await reportReady.count(), 1);
+      } catch (error) {
+        await traceTerminalResize(`cycle ${sample + 1} at ${zoom}`);
+        throw error;
+      }
+      await traceTerminalResize(`passed cycle ${sample + 1} at ${zoom}`);
+    }
+  }
+  await page.evaluate(() => { delete window.spanTraceTerminalResize; });
   await dockGrip.dblclick();
   assert.equal(await dockHeight(), defaultDockHeight);
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), dockWindowSize);

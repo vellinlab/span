@@ -134,6 +134,30 @@ export const TerminalPanel = memo(function TerminalPanel({
     terminal.loadAddon(fit);
     terminal.open(host);
     fit.fit();
+    const viewport = terminal._core?._viewport;
+    const trace = (event, data) => {
+      const rows = window.spanTraceTerminalResize;
+      if (!rows) return;
+      const { viewportY, baseY } = terminal.buffer.active;
+      const scrollable = viewport?._scrollableElement;
+      const geometry = scrollable?.getScrollDimensions();
+      rows.push([event, data, window.devicePixelRatio, terminal.cols, terminal.rows, viewportY, baseY,
+        terminal._core._bufferService.isUserScrolling, viewport?._latestYDisp,
+        scrollable?.getScrollPosition().scrollTop, geometry?.height, geometry?.scrollHeight,
+        terminal._core._renderService.dimensions.css.cell.height]);
+      if (rows.length > 80) rows.shift();
+    };
+    if (viewport) {
+      for (const method of ['_sync', '_handleScroll']) {
+        const call = viewport[method].bind(viewport);
+        viewport[method] = (...args) => {
+          trace(method + ':before', method === '_sync' ? args[0] : args[0]?.scrollTop);
+          const result = call(...args);
+          trace(method + ':after');
+          return result;
+        };
+      }
+    }
     instance.current = terminal;
     const selection = terminal.onSelectionChange(() => setHasSelection(terminal.hasSelection()));
     let frame;
@@ -141,7 +165,11 @@ export const TerminalPanel = memo(function TerminalPanel({
     // Keep the PTY at its last visible size until the terminal is revealed.
     const fitWhenVisible = () => {
       fitPending = hidden.current;
-      if (!fitPending) fit.fit();
+      if (!fitPending) {
+        trace('fit:before');
+        fit.fit();
+        trace('fit:after');
+      }
     };
     const renderService = terminal._core?._renderService;
     let intersection = { isIntersecting: true };
@@ -290,11 +318,11 @@ export const TerminalPanel = memo(function TerminalPanel({
       prioritizeInputUntil = performance.now() + INPUT_PRIORITY_MS;
       update('write', { data });
     });
-    const viewport = terminal._core?._viewport;
     const size = terminal.onResize(value => {
       // xterm 6's pending scrollbar sync can use the row cached before buffer reflow.
       // Let it read the buffer's adjusted viewport row after the grid changes.
       if (viewport && '_latestYDisp' in viewport) viewport._latestYDisp = undefined;
+      trace('onResize');
       update('resize', value);
     });
     const observer = new ResizeObserver(() => {
