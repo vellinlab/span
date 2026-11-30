@@ -426,17 +426,12 @@ p { margin-block: 0 12px; }
 @media (forced-colors: active) {
   .transcript-viewport::before, .transcript-viewport::after { visibility: hidden; }
 }
-.transcript-navigation {
-  display: var(--centered-jump-display, grid);
-  place-items: center;
-  height: 32px;
-  padding-block-end: 4px;
-}
 .transcript-jump {
-  display: grid;
+  display: var(--centered-jump-display, grid);
   place-items: center;
   width: 28px;
   height: 28px;
+  margin: 0 auto 4px;
   padding: 0;
   border: 1px solid var(--activity-line);
   border-radius: 50%;
@@ -1027,6 +1022,9 @@ p { margin-block: 0 12px; }
 @container conversation (max-height: 340px) {
   .composer-wrap { --centered-jump-display: none; --compact-jump-display: inline-grid; }
 }
+/* Keep inline disclosures and their keyboard focus within the reading viewport. */
+.conversation:has(> .transcript-viewport > .timeline[data-inspecting-history], > .transcript-viewport .card-heading:focus-visible)
+  .composer-wrap { --centered-jump-display: none; --compact-jump-display: inline-grid; }
 .composer textarea {
   display: block;
   width: 100%;
