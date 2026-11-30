@@ -2607,6 +2607,7 @@ try {
   assert.ok(await failedAgent.evaluate(detail => detail.getBoundingClientRect().bottom <=
     detail.closest('.agent-panel-content').getBoundingClientRect().bottom + 1),
     'Both lines of the failure detail should be visible in the narrow roster');
+  assert.equal(await latest.count(), 0, 'The roster uses the conversation space while its panel is open');
   const rosterBounds = await agents.boundingBox();
   const agentDetails = agents.getByRole('group', { name: '代理与团队明细' });
   await agents.getByRole('button', { name: '关闭面板' }).press('Tab');

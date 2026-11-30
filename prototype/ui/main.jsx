@@ -1236,6 +1236,8 @@ function App() {
   const sessionActions = refKey && (api?.sessions.rename || api?.sessions.fork || api?.sessions.archive);
   const conversationPanel = accountPanel ? null : panel;
   const hasJumpSlot = rows.length > 0;
+  const showConversationJump = showLatest && !suggestions.length &&
+    (!conversationPanel || conversationPanel.kind === 'reasoning' || conversationPanel.kind === 'goal');
   const returnToLatest = () => {
     jumpToLatest.current = true;
     setShowLatest(false);
@@ -1386,7 +1388,7 @@ function App() {
                 : <div className="timeline" role="log" aria-label="会话记录" aria-live="off" data-testid="transcript" data-items={0} />}
             </div>
             {hasJumpSlot && <div className="transcript-jump-slot">
-              {showLatest && <LatestMessageButton scroll={scroll} iconOnly className="transcript-jump"
+              {showConversationJump && <LatestMessageButton scroll={scroll} iconOnly className="transcript-jump"
                 running={running && !interaction && !work.stopping} onJump={returnToLatest} />}
             </div>}
             <div className="composer-wrap reading-column">
