@@ -571,7 +571,11 @@ export default function (pi) {
     });
     const waitForWindowHidden = hidden => resumed.page.waitForFunction(expected => window.testWindowHidden === expected,
       hidden, { polling: 50 });
-    if (ssh) assert.equal((await remoteTeamReaders()).length, 1, 'The member view must have an active SSH reader');
+    if (ssh) {
+      // The cancelled remote command can still be leaving the read gate when the new trace is already visible.
+      const activeReaders = await waitForRemoteTeamReaderCount(1);
+      assert.equal(activeReaders.length, 1, `Expected one active SSH reader after reopening, found ${activeReaders.join(', ') || 'none'}`);
+    }
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize());
     try {
       await waitForWindowHidden(true);
