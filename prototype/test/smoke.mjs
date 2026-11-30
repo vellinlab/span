@@ -400,21 +400,37 @@ try {
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
   assert.equal(await dockHeight(), expandedDockHeight);
   await reportReady.waitFor();
-  for (let sample = 0; sample < 5; sample++) {
-    for (const [zoom, width] of [[1.25, 592], [1, 740]]) {
-      await page.evaluate(() => { window.spanTraceTerminalResize = []; });
+  for (let sample = 0; sample < 16; sample++) {
+    await page.evaluate(() => { window.spanTraceTerminalResize = []; });
+    const marker = sample % 4 === 0 ? `Report ${sample} ready` : null;
+    if (marker) await showDockReport(marker);
+    const latest = marker ? terminalLine(marker) : terminalLine(`Report ${sample - sample % 4} ready`);
+    const zoomWhileCollapsed = sample % 2 === 0;
+    const setZoom = async (zoom, width) => {
       await app.evaluate(({ BrowserWindow }, zoom) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(zoom), zoom);
       await page.waitForFunction(width => innerWidth === width, width);
-      try {
-        await reportReady.waitFor({ timeout: 1500 });
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        assert.equal(await reportReady.count(), 1);
-      } catch (error) {
-        await traceTerminalResize(`cycle ${sample + 1} at ${zoom}`);
-        throw error;
+    };
+    try {
+      await terminalToggle.press('Enter');
+      await mountedTerminal.waitFor({ state: 'hidden' });
+      if (zoomWhileCollapsed) await setZoom(1.25, 592);
+      await terminalToggle.press('Enter');
+      await mountedTerminal.waitFor({ state: 'visible' });
+      if (!zoomWhileCollapsed) {
+        await latest.waitFor({ timeout: 1500 });
+        await setZoom(1.25, 592);
       }
-      await traceTerminalResize(`passed cycle ${sample + 1} at ${zoom}`);
+      await latest.waitFor({ timeout: 1500 });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await latest.count(), 1);
+      await setZoom(1, 740);
+      await latest.waitFor({ timeout: 1500 });
+    } catch (error) {
+      await traceTerminalResize(`cycle ${sample + 1} (zoom while collapsed: ${zoomWhileCollapsed})`);
+      await captureZoomedWindow(page, '-terminal-dock-zoom-cycle-failed');
+      throw error;
     }
+    if (sample < 2) await traceTerminalResize(`passed cycle ${sample + 1}`);
   }
   await page.evaluate(() => { delete window.spanTraceTerminalResize; });
   await dockGrip.dblclick();

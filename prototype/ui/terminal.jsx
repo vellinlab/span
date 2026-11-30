@@ -144,8 +144,9 @@ export const TerminalPanel = memo(function TerminalPanel({
       rows.push([event, data, window.devicePixelRatio, terminal.cols, terminal.rows, viewportY, baseY,
         terminal._core._bufferService.isUserScrolling, viewport?._latestYDisp,
         scrollable?.getScrollPosition().scrollTop, geometry?.height, geometry?.scrollHeight,
-        terminal._core._renderService.dimensions.css.cell.height]);
-      if (rows.length > 80) rows.shift();
+        terminal._core._renderService.dimensions.css.cell.height, terminal._core._renderService.dimensions.css.canvas.height,
+        terminal._core._renderService._isPaused]);
+      if (rows.length > 120) rows.shift();
     };
     if (viewport) {
       for (const method of ['_sync', '_handleScroll']) {
@@ -188,7 +189,10 @@ export const TerminalPanel = memo(function TerminalPanel({
         renderService._renderRows = (start, end) => {
           // A frame can already be queued when the window is hidden.
           if (hidden.current) terminal.refresh(start, end);
-          else drawRows(start, end);
+          else {
+            trace('render', [start, end]);
+            drawRows(start, end);
+          }
         };
       }
     }
@@ -277,12 +281,14 @@ export const TerminalPanel = memo(function TerminalPanel({
       writeOutput(batch);
     }
     applyRenderVisibility.current = () => {
+      trace('visibility:before', hidden.current);
       if (!hidden.current) {
         flushOutput();
         if (fitPending) fitWhenVisible();
       }
       setIntersection?.(hidden.current ? outsideViewport : intersection);
       if (!hidden.current) restoreSelection?.();
+      trace('visibility:after', hidden.current);
     };
     if (hidden.current) applyRenderVisibility.current();
     const unsubscribe = window.span.onEvent(packet => {
