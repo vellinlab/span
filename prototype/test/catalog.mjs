@@ -251,7 +251,18 @@ try {
 
   await search.fill('catalog-0002');
   await waitForCount(2);
-  await tree.getByRole('treeitem', { name: '目录会话 0002' }).click();
+  await search.evaluate(input => input.setSelectionRange(0, 7));
+  await search.dispatchEvent('keydown', { key: 'ArrowDown', isComposing: true });
+  assert.ok(await search.evaluate(input => input === document.activeElement));
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await tree.evaluate(element => element === document.activeElement));
+  assert.equal(await current(), '目录会话 0002');
+  await page.keyboard.press('Escape');
+  assert.ok(await search.evaluate(input => input === document.activeElement));
+  assert.equal(await search.inputValue(), 'catalog-0002');
+  assert.deepEqual(await search.evaluate(input => [input.selectionStart, input.selectionEnd]), [0, 7]);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
   await page.locator('.breadcrumb strong').filter({ hasText: /^目录会话 0002$/ }).waitFor();
   await search.press('Escape');
   await waitForCount(82);
@@ -261,6 +272,8 @@ try {
   await searchTrigger.click();
   await search.fill('归档会话');
   await catalog.getByRole('status').filter({ hasText: '没有匹配的会话' }).waitFor();
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await search.evaluate(input => input === document.activeElement));
   const archived = page.getByRole('button', { name: '已归档', exact: true });
   const browse = page.getByRole('button', { name: '查看会话', exact: true });
   await archived.click();
@@ -301,6 +314,22 @@ try {
     });
     await writeFile(screenshot.replace(/\.png$/, '-search-125.png'), Buffer.from(png, 'base64'));
   }
+  const firstMatch = await tree.locator('.catalog-session').first().getAttribute('aria-label');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await current(), firstMatch);
+  if (screenshot) {
+    await page.evaluate(async () => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
+      return image.toPNG().toString('base64');
+    });
+    await writeFile(screenshot.replace(/\.png$/, '-search-keyboard-125.png'), Buffer.from(png, 'base64'));
+  }
+  await page.keyboard.press('Escape');
+  assert.ok(await search.evaluate(input => input === document.activeElement));
   await search.press('Tab');
   assert.ok(await closeSearch.evaluate(button => button === document.activeElement));
   await closeSearch.press('Escape');

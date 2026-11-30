@@ -157,6 +157,7 @@ function App() {
   const input = useRef(null);
   const choosingFiles = useRef(false);
   const search = useRef(null);
+  const catalog = useRef(null);
   const searchTrigger = useRef(null);
   const restoreSearchFocus = useRef(false);
   const archiveTrigger = useRef(null);
@@ -558,11 +559,13 @@ function App() {
     setConfig(next);
   }
 
+  const focusSearch = useCallback(() => search.current?.focus({ preventScroll: true }), []);
+
   function openSearch() {
     setSidebarOpen(true);
     selectSidebarTab('sessions');
     setSearchOpen(true);
-    requestAnimationFrame(() => search.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(focusSearch);
   }
 
   function closeSearch() {
@@ -1256,7 +1259,13 @@ function App() {
             closeSearch();
           }}>
             <Search size={16} aria-hidden="true" />
-            <input ref={search} aria-label="搜索会话" placeholder="搜索会话…" defaultValue={query}
+            <input ref={search} aria-label="搜索会话" aria-keyshortcuts="ArrowDown"
+              placeholder="搜索会话…" title="按 ↓ 浏览匹配会话" defaultValue={query}
+              onKeyDown={event => {
+                if (event.key !== 'ArrowDown' || event.nativeEvent.isComposing ||
+                  event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                if (catalog.current?.focusFirstResult()) event.preventDefault();
+              }}
               onChange={event => { if (!event.nativeEvent.isComposing) setQuery(event.target.value); }}
               onCompositionEnd={event => setQuery(event.currentTarget.value)} />
             <button className="icon-button" type="button" aria-label="关闭搜索" title="关闭搜索"
@@ -1270,12 +1279,13 @@ function App() {
           <button className="icon-button" aria-label="选择本地工作区" title="选择本地工作区"
             disabled={running || !config} onClick={chooseWorkspace}><FolderOpen size={16} /></button>
         </div>}
-        {tab === 'sessions' && <SessionCatalog sessions={sessions} project={config && (config.ssh || cwd || '工作区')}
+        {tab === 'sessions' && <SessionCatalog ref={catalog} sessions={sessions} project={config && (config.ssh || cwd || '工作区')}
           projectIdentity={windowsWorkspace && workspaceIdentity?.cwd === cwd ? workspaceIdentity.identity : undefined}
           remote={Boolean(config?.ssh)} scope={JSON.stringify([config?.backend, config?.ssh || cwd])}
           archived={work.archived} pending={work.catalogLoading} query={catalogQuery} selected={refKey}
           disabled={running || loading || connection !== 'ready'} more={Boolean(catalogSearch ? catalogSearch.cursor : work.sessionCursor)}
           searchResult={catalogSearch} open={openCatalogSession} loadMore={loadCatalogPage}
+          returnToSearch={searchOpen ? focusSearch : undefined}
           scrollPosition={catalogQuery ? searchScroll : catalogScroll} />}
         {tab === 'hosts' && <form className="host-form" onSubmit={event => {
           event.preventDefault();
