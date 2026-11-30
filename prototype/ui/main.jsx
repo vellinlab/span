@@ -35,6 +35,7 @@ const TerminalPanel = lazy(() => import('./terminal.jsx').then(module => ({ defa
 const PdfPreview = lazy(() => import('./pdf-preview.jsx'));
 const OfficePreview = lazy(() => import('./office-preview.jsx'));
 const documentKinds = new Set(['pdf', 'docx', 'xlsx']);
+const imageScales = [25, 50, 75, 100, 125, 150, 200];
 const connectionLabels = { ready: '已连接', connecting: '正在连接', offline: '连接断开' };
 const routeLabels = { shared: '共享后台', stdio: '独立进程', fixture: '演示数据', remote: '远程服务' };
 const extensionCommands = { '/mcp': 'mcp', '/skills': 'skill', '/plugins': 'plugin', '/apps': 'connector', '/tools': 'tool' };
@@ -55,14 +56,27 @@ const ComposerInput = memo(function ComposerInput({ input, value, placeholder, s
     onFocus={() => suggest(true)} onBlur={() => suggest(false)} onChange={change} onKeyDown={keyDown} onPaste={paste} />;
 });
 
-function PreviewImage({ blob, name, onLoad, onError }) {
+function PreviewImage({ blob, name, scale, onLoad, onError }) {
   const attach = useCallback(image => {
     if (!image) return;
     const url = URL.createObjectURL(blob);
     image.src = url;
     return () => URL.revokeObjectURL(url);
   }, [blob]);
-  return <img ref={attach} alt={name} onLoad={onLoad} onError={onError} />;
+  return <img ref={attach} alt={name} style={scale ? { zoom: scale / 100 } : undefined} onLoad={onLoad} onError={onError} />;
+}
+
+function imageViewportCenter(reader) {
+  const image = reader?.querySelector('img');
+  if (!image?.naturalWidth) return;
+  const { left, top } = reader.getBoundingClientRect();
+  const bounds = image.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return;
+  return {
+    x: left + reader.clientLeft + reader.clientWidth / 2 - bounds.left,
+    y: top + reader.clientTop + reader.clientHeight / 2 - bounds.top,
+    width: bounds.width, height: bounds.height,
+  };
 }
 
 function previewPosition(reader) {
@@ -154,6 +168,7 @@ function App() {
   const previewScope = useRef(0);
   const previewRegion = useRef(null);
   const previewReader = useRef(null);
+  const imageZoomAnchor = useRef(null);
   const previewTrigger = useRef(null);
   const previewFocus = useRef(null);
   const conversationFocus = useRef(null);
@@ -342,8 +357,25 @@ function App() {
   }, [preview?.parked, preview?.position]);
 
   const documentScope = preview?.scope;
+  const imageScale = preview?.kind === 'image' ? preview.view?.imageScale : undefined;
   const updateDocumentView = useCallback(patch => setPreview(current =>
     current?.scope === documentScope ? { ...current, view: { ...current.view, ...patch } } : current), [documentScope]);
+  function changeImageScale(scale) {
+    const center = imageViewportCenter(previewReader.current);
+    if (center) imageZoomAnchor.current = {
+      scope: documentScope, x: center.x / center.width, y: center.y / center.height,
+    };
+    updateDocumentView({ imageScale: scale });
+  }
+  useLayoutEffect(() => {
+    const anchor = imageZoomAnchor.current;
+    imageZoomAnchor.current = null;
+    if (!anchor || anchor.scope !== documentScope) return;
+    const reader = previewReader.current;
+    const center = imageViewportCenter(reader);
+    if (center) reader.scrollBy({ left: anchor.x * center.width - center.x, top: anchor.y * center.height - center.y });
+  }, [documentScope, imageScale]);
+
   useLayoutEffect(() => {
     const saved = tabPosition(preview?.pinnedId);
     if (saved) saved.view = preview.view;
@@ -1417,7 +1449,7 @@ function App() {
             </div>
           </header>
           <div className="preview-content" key={preview.scope} ref={previewReader} data-kind={preview.kind} tabIndex={0}
-            data-actual-size={preview.kind === 'image' && preview.view?.actualSize || undefined}
+            data-image-scale={imageScale}
             onScroll={preview.pinnedId ? event => {
               const saved = tabPosition(preview.pinnedId);
               if (saved) saved.reading = { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft };
@@ -1427,7 +1459,7 @@ function App() {
               closing={canvas.closePrompt === activeCanvas.id} cancelClose={() => canvas.setClosePrompt(null)}
               discard={() => closePreview(true)} />
               : preview.kind === 'image' ? preview.imageError ? <p role="status">无法显示这张图片。</p>
-              : !preview.parked && <PreviewImage name={preview.path} blob={preview.blob} onLoad={event => {
+              : !preview.parked && <PreviewImage name={preview.path} blob={preview.blob} scale={imageScale} onLoad={event => {
                 const image = event.currentTarget;
                 if (preview.position) restorePreviewPosition(image.parentElement, preview.position);
                 const dimensions = `${image.naturalWidth} × ${image.naturalHeight}`;
@@ -1447,10 +1479,11 @@ function App() {
           </div>
           {preview.kind === 'image' && preview.blob && <footer className="image-preview-tools">
             <span title="原始像素尺寸">{preview.imageDimensions && `${preview.imageDimensions} px`}</span>
-            <button type="button" aria-pressed={Boolean(preview.view?.actualSize)} disabled={!preview.imageDimensions}
-              title="在适应窗口和原始尺寸之间切换" onClick={() => updateDocumentView({ actualSize: !preview.view?.actualSize })}>
-              原始尺寸
-            </button>
+            <select aria-label="图片缩放" value={imageScale ?? ''} disabled={!preview.imageDimensions}
+              onChange={event => changeImageScale(Number(event.target.value) || undefined)}>
+              <option value="">适合窗口</option>
+              {imageScales.map(scale => <option key={scale} value={scale}>{scale}%{scale === 100 ? ' · 原始尺寸' : ''}</option>)}
+            </select>
           </footer>}
         </aside>}
       </div>
