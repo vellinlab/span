@@ -1385,11 +1385,11 @@ function App() {
                   canOpenSession={!running && !loading && connection === 'ready'} />
                 : <div className="timeline" role="log" aria-label="会话记录" aria-live="off" data-testid="transcript" data-items={0} />}
             </div>
-            <div className="composer-overlay-anchor reading-column" aria-hidden="true" />
             {hasJumpSlot && <div className="transcript-jump-slot">
               {showLatest && <LatestMessageButton scroll={scroll} iconOnly className="transcript-jump"
                 running={running && !interaction && !work.stopping} onJump={returnToLatest} />}
             </div>}
+            <div className="composer-overlay-anchor reading-column" aria-hidden="true" />
             <div className="composer-wrap reading-column">
               {!rows.length && !session && !loading && !error && <div className="welcome"><h1>开始新会话</h1></div>}
               {error && <div className="error">
