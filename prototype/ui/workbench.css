@@ -453,6 +453,7 @@ p { margin-block: 0 12px; }
   inset-block-end: 0;
   background: linear-gradient(to top, var(--canvas) 2px, transparent);
 }
+.transcript-viewport:has(+ .composer-wrap > .transcript-jump-slot)::after { block-size: min(9px, 25%); }
 .transcript-viewport:has(:focus-visible)::before, .transcript-viewport:has(:focus-visible)::after { visibility: hidden; }
 @media (forced-colors: active) {
   .transcript-viewport::before, .transcript-viewport::after { visibility: hidden; }

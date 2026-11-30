@@ -1227,7 +1227,7 @@ function App() {
   const sessionActions = refKey && (api?.sessions.rename || api?.sessions.fork || api?.sessions.archive);
   const conversationPanel = accountPanel ? null : panel;
   const latestInPanel = !interaction && conversationPanel && !['compute', 'subagent'].includes(conversationPanel.kind);
-  const latestInConversation = !interaction && !conversationPanel && suggestions.length === 0;
+  const latestInConversation = rows.length > 0 && !interaction && !conversationPanel && suggestions.length === 0;
   const canJumpToLatest = showLatest && rows.length > 0;
   const returnToLatest = () => {
     jumpToLatest.current = true;
@@ -1375,6 +1375,7 @@ function App() {
                   viewKey={refKey} remembered={rememberedReading} remember={rememberReadingView}
                   rows={rows} cursor={work.cursor} historyCursors={work.historyCursors} loadOlder={work.loadOlder} loading={loading}
                   liveReasoningItem={showReasoning ? liveReasoning.key : undefined} activeTurnId={run?.id} requests={work.requests}
+                  hasJumpSlot={latestInConversation}
                   jumpToLatest={jumpToLatest} scroll={scroll} showLatest={showLatest} onScrollPosition={setShowLatest} openSession={openRef}
                   openArtifact={openArtifact} canPreviewArtifact={canPreviewArtifact} openImage={previewImage} openTrace={openTrace}
                   canOpenSession={!running && !loading && connection === 'ready'} />
@@ -1415,7 +1416,7 @@ function App() {
                   </button>)}
                 </div>}
               </div>
-              {latestInConversation && rows.length > 0 && <div className="transcript-jump-slot">{latestMessageAction}</div>}
+              {latestInConversation && <div className="transcript-jump-slot">{latestMessageAction}</div>}
               <Interactions requests={work.requests} respond={work.respond} item={interactionItem} host={host}
                 focusTarget={interactionRegion} returnFocus={input} latestMessageAction={latestMessageAction} />
               {showReasoning && <ReasoningStrip turnId={liveReasoning.turnId} itemKey={liveReasoning.key}
