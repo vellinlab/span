@@ -1122,6 +1122,13 @@ function App() {
   const connectionLabel = connectionLabels[connection];
   const connectionError = connection === 'offline' && error;
   const sessionActions = refKey && (api?.sessions.rename || api?.sessions.fork || api?.sessions.archive);
+  const latestMessageAction = showLatest && rows.length > 0 && <LatestMessageButton scroll={scroll} iconOnly
+    className={interaction || keepReasoning ? 'icon-button transcript-jump-in-card' : 'transcript-jump'}
+    onJump={() => {
+      jumpToLatest.current = true;
+      setShowLatest(false);
+      if (reasoningArchived) closePanel({ restoreFocus: false });
+    }} />;
 
   async function archiveFromTitle() {
     if (!await work.archive()) return;
@@ -1273,6 +1280,7 @@ function App() {
               <div className="composer-overlay">
                 <AgentPanel panel={accountPanel ? null : panel} work={work} reasoning={reasoningDetails} reasoningArchived={reasoningArchived}
                   reasoningProgress={reasoningExpanded ? liveReasoning : undefined}
+                  latestMessageAction={keepReasoning ? latestMessageAction : undefined}
                   onClose={closePanel} onGoalAction={onGoalAction} report={report} openSession={openRef} openTrace={openTrace}
                   openArtifact={openArtifact} canPreviewArtifact={canPreviewArtifact} openImage={previewImage} />
                 {suggestions.length > 0 && <div className="command-list popup-surface" id={commandListId} role="listbox" aria-label="会话命令">
@@ -1286,14 +1294,9 @@ function App() {
                   </button>)}
                 </div>}
               </div>
-              {showLatest && rows.length > 0 && <LatestMessageButton scroll={scroll} className="transcript-jump" iconOnly
-                onJump={() => {
-                  jumpToLatest.current = true;
-                  setShowLatest(false);
-                  if (reasoningArchived) closePanel({ restoreFocus: false });
-                }} />}
+              {!interaction && !keepReasoning && latestMessageAction}
               <Interactions requests={work.requests} respond={work.respond} item={interactionItem} host={host}
-                focusTarget={interactionRegion} returnFocus={input} />
+                focusTarget={interactionRegion} returnFocus={input} latestMessageAction={latestMessageAction} />
               {showReasoning && <ReasoningStrip turnId={liveReasoning.turnId} itemKey={liveReasoning.key}
                 preview={liveReasoning.preview} completed={liveReasoning.final}
                 expanded={reasoningExpanded} hadFocus={reasoningHadFocus} toggle={onReasoningToggle} />}

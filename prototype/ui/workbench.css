@@ -398,7 +398,6 @@ p { margin-block: 0 12px; }
 .conversation { position: relative; overflow: hidden; container: conversation / size; }
 .conversation-empty { justify-content: safe center; overflow: auto; }
 .transcript-viewport {
-  anchor-name: --transcript-edge;
   position: relative;
   z-index: 0;
   display: flex;
@@ -428,27 +427,20 @@ p { margin-block: 0 12px; }
   .transcript-viewport::before, .transcript-viewport::after { visibility: hidden; }
 }
 .transcript-jump {
-  position: absolute;
-  z-index: 0;
-  left: 50%;
-  translate: -50% 0;
-  bottom: clamp(
-    calc(anchor(--transcript-edge bottom) + 10px),
-    calc(anchor(--reasoning-popover top, 0px) + 8px),
-    calc(anchor(--transcript-edge top) - 34px)
-  );
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
+  margin: 0 auto 4px;
   padding: 0;
   border: 1px solid var(--activity-line);
   border-radius: 50%;
   background: var(--canvas);
   color: var(--foreground);
-  box-shadow: 0 2px 8px #0004;
 }
 .transcript-jump:hover:not(:disabled) { background: var(--surface); }
+.transcript-jump-in-card { color: var(--secondary); }
+.agent-panel > header .transcript-jump-in-card { margin-inline-start: auto; }
 @media (forced-colors: active) {
   .transcript-jump { border-color: ButtonText; }
 }
@@ -1222,6 +1214,7 @@ p { margin-block: 0 12px; }
 .live { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; min-height: 26px; padding-left: 4px; }
 .approval, .error { margin-bottom: 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
 .approval {
+  position: relative;
   display: flex;
   flex-direction: column;
   /* Leave room for the composer, goal and a line of history above them. */
@@ -1232,6 +1225,13 @@ p { margin-block: 0 12px; }
 }
 .approval header, .approval-actions { display: flex; align-items: center; flex: none; gap: 8px; padding: 6px 10px; }
 .approval header { border-bottom: 1px solid var(--line); }
+.approval:has(> .transcript-jump-in-card) header { padding-inline-end: 36px; }
+.approval > .transcript-jump-in-card {
+  position: absolute;
+  inset: 4px 6px auto auto;
+  width: 24px;
+  height: 24px;
+}
 .approval header svg { color: #e0c78c; }
 .approval header strong { flex: 1; min-width: 0; }
 .approval small { color: var(--muted); font-size: 11px; }
@@ -1293,6 +1293,7 @@ p { margin-block: 0 12px; }
 }
 @container (max-height: 400px) {
   .approval :is(header, .approval-actions) { padding-block: 4px; }
+  .approval > .transcript-jump-in-card { inset-block-start: 3px; }
   .approval-body { gap: 4px; padding-block: 4px; }
 }
 .error { display: flex; align-items: flex-start; gap: 5px; padding: 7px; }
@@ -1602,7 +1603,6 @@ p { margin-block: 0 12px; }
 .agent-panel:is([data-kind="agents"], [data-kind="subagent"]) { width: min(100%, 560px); }
 /* Leave a few lines of the conversation above details while keeping the panel readable. */
 .agent-panel[data-kind="reasoning"] {
-  anchor-name: --reasoning-popover;
   --panel-height: clamp(106px, 100% - 70px, 320px);
 }
 .agent-panel[data-kind="goal"]:has(.goal-objective) { --panel-height: clamp(116px, 100% - 76px, 400px); }
