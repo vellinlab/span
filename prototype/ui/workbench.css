@@ -427,7 +427,7 @@ p { margin-block: 0 12px; }
   .transcript-viewport::before, .transcript-viewport::after { visibility: hidden; }
 }
 .transcript-jump {
-  display: grid;
+  display: var(--centered-jump-display, grid);
   place-items: center;
   width: 28px;
   height: 28px;
@@ -439,6 +439,7 @@ p { margin-block: 0 12px; }
   color: var(--foreground);
 }
 .transcript-jump:hover:not(:disabled) { background: var(--surface); }
+.compact-transcript-jump { display: var(--compact-jump-display, none); }
 .transcript-jump-in-card { color: var(--secondary); }
 .agent-panel > header .transcript-jump-in-card { margin-inline-start: auto; }
 @media (forced-colors: active) {
@@ -1004,9 +1005,27 @@ p { margin-block: 0 12px; }
 .composer-wrap:has(.approval) .composer:not(:focus-within) {
   background: var(--panel);
 }
+.composer-draft {
+  display: flex;
+  align-items: start;
+  gap: 6px;
+}
+.composer-draft .compact-transcript-jump {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--activity-line);
+  border-radius: 50%;
+}
+@media (max-height: 600px) {
+  .composer-wrap { --centered-jump-display: none; --compact-jump-display: inline-grid; }
+}
+@container conversation (max-height: 340px) {
+  .composer-wrap { --centered-jump-display: none; --compact-jump-display: inline-grid; }
+}
 .composer textarea {
   display: block;
   width: 100%;
+  min-width: 0;
   field-sizing: content;
   min-height: 32px;
   max-height: max(48px, min(156px, 25cqb));

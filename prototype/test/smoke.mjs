@@ -700,6 +700,11 @@ try {
     const { top, bottom, left, right } = button.getBoundingClientRect();
     const x = (left + right) / 2, y = (top + bottom) / 2;
     if (!button.contains(document.elementFromPoint(x, y))) return false;
+    if (placement === 'compact') {
+      const draft = button.closest('.composer-draft');
+      const input = draft?.querySelector('textarea').getBoundingClientRect();
+      return input && left > input.right && Math.abs(input.top - top) <= 1 && !button.closest('.composer-bar');
+    }
     if (placement !== 'center') {
       const header = button.closest(placement)?.querySelector('header').getBoundingClientRect();
       return header && top >= header.top && bottom <= header.bottom && left >= header.left && right <= header.right;
@@ -829,6 +834,7 @@ try {
   await reasoningBody.press('Escape');
   await liveReasoning.waitFor();
   assert.ok(await liveReasoning.evaluate(element => element === document.activeElement));
+  assert.ok(await jumpPlacement('compact'), 'In a short window the jump button shares the top of the composer without taking a row');
   const compactTerminalHeight = await page.locator('.terminal-panel').evaluate(panel => panel.clientHeight);
   await goal.press('Enter');
   await goal.waitFor({ state: 'hidden' });

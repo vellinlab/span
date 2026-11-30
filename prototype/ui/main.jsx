@@ -1125,13 +1125,15 @@ function App() {
   const conversationPanel = accountPanel ? null : panel;
   const latestInPanel = !interaction && conversationPanel && !['compute', 'subagent'].includes(conversationPanel.kind);
   const latestInConversation = !interaction && !conversationPanel && suggestions.length === 0;
-  const latestMessageAction = showLatest && rows.length > 0 && <LatestMessageButton scroll={scroll} iconOnly
+  const canJumpToLatest = showLatest && rows.length > 0;
+  const returnToLatest = () => {
+    jumpToLatest.current = true;
+    setShowLatest(false);
+    if (reasoningArchived) closePanel({ restoreFocus: false });
+  };
+  const latestMessageAction = canJumpToLatest && <LatestMessageButton scroll={scroll} iconOnly
     className={interaction || latestInPanel ? 'icon-button transcript-jump-in-card' : 'transcript-jump'}
-    onJump={() => {
-      jumpToLatest.current = true;
-      setShowLatest(false);
-      if (reasoningArchived) closePanel({ restoreFocus: false });
-    }} />;
+    onJump={returnToLatest} />;
 
   async function archiveFromTitle() {
     if (!await work.archive()) return;
@@ -1319,11 +1321,15 @@ function App() {
                     }}><X size={13} /></button>
                   </li>)}
                 </ul>}
-                <ComposerInput input={input} value={draft}
-                  placeholder={canSteer ? '追加指令…' : canQueue ? '排队跟进…' : session ? '继续这个会话…' : '描述要完成的任务…'}
-                  commandsId={activeCommand >= 0 ? commandListId : undefined}
-                  activeCommandId={activeCommand >= 0 ? `${commandListId}-${activeCommand}` : undefined}
-                  suggest={setSuggesting} change={changeDraft} keyDown={onDraftKey} paste={onDraftPaste} />
+                <div className="composer-draft">
+                  <ComposerInput input={input} value={draft}
+                    placeholder={canSteer ? '追加指令…' : canQueue ? '排队跟进…' : session ? '继续这个会话…' : '描述要完成的任务…'}
+                    commandsId={activeCommand >= 0 ? commandListId : undefined}
+                    activeCommandId={activeCommand >= 0 ? `${commandListId}-${activeCommand}` : undefined}
+                    suggest={setSuggesting} change={changeDraft} keyDown={onDraftKey} paste={onDraftPaste} />
+                  {latestInConversation && canJumpToLatest && <LatestMessageButton scroll={scroll} iconOnly
+                    className="icon-button compact-transcript-jump" onJump={returnToLatest} />}
+                </div>
                 <div className="composer-bar">
                   {localFiles && <button type="button" className="icon-button composer-attach" aria-label="添加本机文件"
                     title={canSendImages ? '添加本机文件，也可在输入框粘贴截图' : '添加本机文件'}
