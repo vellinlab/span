@@ -1062,7 +1062,7 @@ p { margin-block: 0 12px; }
   flex: none;
   padding-block: var(--composer-top-padding, 5px) 15px;
 }
-.transcript-jump-slot ~ .composer-wrap {
+.transcript-jump-slot + .composer-wrap {
   --composer-top-padding: 0px;
   --composer-jump-height: calc(var(--jump-size) + 2px);
 }

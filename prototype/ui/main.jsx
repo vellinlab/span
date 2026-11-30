@@ -1389,7 +1389,6 @@ function App() {
               {showLatest && <LatestMessageButton scroll={scroll} iconOnly className="transcript-jump"
                 running={running && !interaction && !work.stopping} onJump={returnToLatest} />}
             </div>}
-            <div className="composer-overlay-anchor reading-column" aria-hidden="true" />
             <div className="composer-wrap reading-column">
               {!rows.length && !session && !loading && !error && <div className="welcome"><h1>开始新会话</h1></div>}
               {error && <div className="error">
@@ -1407,6 +1406,7 @@ function App() {
                 <button className="icon-button" type="button" aria-label="关闭错误提示" onClick={clearError}><X size={16} /></button>
               </div>}
               {loading && !rows.length && <div className="live" role="status"><i />{rememberedReading?.anchor ? '正在恢复阅读位置' : '正在加载会话'}</div>}
+              <div className="composer-overlay-anchor" aria-hidden="true" />
               <div className="composer-overlay">
                 <AgentPanel panel={conversationPanel} work={work} reasoning={reasoningDetails} reasoningArchived={reasoningArchived}
                   reasoningProgress={reasoningExpanded ? liveReasoning : undefined}
