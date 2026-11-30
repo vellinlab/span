@@ -1818,11 +1818,11 @@ p { margin-block: 0 12px; }
   .goal-editor { padding-block: 6px; }
   .goal-editor textarea { padding-block: 4px; }
   .agent-panel[data-kind="reasoning"] {
-    --panel-height: clamp(92px, 100% - 90px, 320px);
+    --panel-height: clamp(106px, 100% - 90px, 320px);
     & .agent-panel-content { padding-block: 8px; }
   }
   .agent-panel[data-kind="goal"]:has(.goal-objective) {
-    --panel-height: clamp(100px, 100% - 90px, 400px);
+    --panel-height: clamp(116px, 100% - 90px, 400px);
     & > header, & .goal-actions, & .agent-panel-content { padding-block: 2px; }
     & :is(header, .goal-actions) button:focus-visible { outline-offset: -2px; }
   }
@@ -1835,6 +1835,9 @@ p { margin-block: 0 12px; }
   }
 }
 @container (max-height: 350px) {
+  .agent-panel[data-kind="reasoning"] {
+    --panel-height: clamp(92px, 100% - 90px, 320px);
+  }
   .reasoning-strip[aria-expanded="true"] { display: none; }
   .composer-wrap:has(#reasoning-panel) .composer textarea {
     max-height: 46px;
@@ -1878,6 +1881,9 @@ p { margin-block: 0 12px; }
     white-space: nowrap;
   }
   .goal-panel-status[data-status="blocked"] { color: var(--failure); }
+  .agent-panel[data-kind="goal"]:has(.goal-objective) {
+    --panel-height: clamp(100px, 100% - 90px, 400px);
+  }
   .agent-panel[data-kind="goal"]:has(.goal-editor) { --panel-height: clamp(120px, 100% - 37px, 400px); }
   .goal-editor { padding-block: 4px; }
 }
