@@ -203,7 +203,7 @@ async function check(binary, label, display, firstOnDisplay, exercise, captureBa
 
     if (exercise) {
       const reply = page.getByTestId('transcript').locator('.agent-reply');
-      await reply.getByRole('table').waitFor();
+      await reply.getByRole('columnheader', { name: '核对项目', exact: true }).waitFor();
       assert.ok([...modules].some(url => /\/markdown-content-/.test(url)));
       assert.equal([...modules].some(url => /\/pi-/.test(url)), false);
       assert.equal(await reply.locator('.markdown-pending').count(), 0);

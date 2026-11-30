@@ -34,10 +34,18 @@ const READING_REVIEW: &str = r#"# 工作台会话验收
 | 会话历史 | 已通过 |
 | 跨主机审批 | 已通过 |
 
+### 性能采样
+
+| 指标类别 | 评估指标 | 单位 | 样本 | 本轮均值 | 上轮均值 | 峰值 |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: |
+| 资源效率 | 平均常驻内存 | MiB | 15 | 344.25 | 368.75 | 3,713.50 |
+| 任务完成 | 端到端耗时 | 秒/题 | 15 | 579.70 | 645.10 | 1,401.25 |
+| 输出开销 | 平均 Token 数 | Token/题 | 15 | 71,800 | 84,900 | 142,665 |
+
 ### 复查命令
 
 ```sh
-git diff --check -- prototype/ui/transcript.jsx prototype/core/src/fixture.rs
+git diff --check -- prototype/ui/transcript.jsx prototype/core/src/fixture.rs prototype/ui/workbench.css
 ```
 
 > 如需继续验证，用同一个窗口复查切换会话后的焦点。

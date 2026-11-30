@@ -2514,8 +2514,12 @@ try {
   const reply = transcript.locator('.agent-reply').filter({ has: titleInReply });
   const readingTitle = reply.getByRole('heading', { level: 1 });
   await readingTitle.waitFor();
-  const table = reply.getByRole('table');
+  const table = reply.getByRole('table').filter({ has: page.getByRole('columnheader', { name: '核对项目' }) });
+  const peakColumn = page.getByRole('columnheader', { name: '峰值' });
+  const wideScroll = reply.locator('.table-scroll').filter({ has: peakColumn });
+  const wideTable = wideScroll.getByRole('table');
   const code = reply.locator('pre');
+  const copyCode = reply.getByRole('button', { name: '复制代码' });
   const captureReading = async suffix => {
     if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, `-reading-${suffix}.png`) });
   };
@@ -2536,17 +2540,25 @@ try {
     assert.ok(tableLayout.compact && tableLayout.rightAligned, 'Short tables keep related values together and preserve Markdown alignment.');
     assert.equal(tableLayout.proseSize, '11px');
     assert.equal(tableLayout.fontSize, tableLayout.proseSize);
+    const wideLayout = await wideTable.evaluate(element => {
+      const scroll = element.parentElement;
+      const numbers = [...element.querySelectorAll('tbody td:nth-child(n+4)')];
+      return {
+        overflow: scroll.scrollWidth > scroll.clientWidth,
+        fitsProse: scroll.clientWidth === element.closest('.prose').clientWidth,
+        numbersOnOneLine: numbers.every(cell => {
+          const text = new Range();
+          text.selectNodeContents(cell);
+          return text.getClientRects().length === 1 && getComputedStyle(cell).textAlign === 'right';
+        }),
+      };
+    });
+    assert.deepEqual(wideLayout, { overflow: width === 740, fitsProse: true, numbersOnOneLine: true });
     const codeOverflow = await code.evaluate(element => element.scrollWidth - element.clientWidth);
     assert.equal(codeOverflow > 0, width === 740, 'The long command scrolls horizontally when the reading column is narrow.');
     const hasNestedList = await reply.locator('ul ul').getByText('审批出现后，仍可看到原先阅读的段落。').count();
     assert.equal(hasNestedList, 1);
     if (width === 740) {
-      assert.ok(await code.evaluate(element => {
-        element.scrollLeft = element.scrollWidth;
-        const atEnd = Math.abs(element.scrollLeft - (element.scrollWidth - element.clientWidth)) <= 1;
-        element.scrollLeft = 0;
-        return atEnd;
-      }), 'The horizontal scroller reaches the full command.');
       await readingTitle.evaluate(async element => {
         // Let the resized transcript reach its new end before starting a separate scroll.
         await new Promise(requestAnimationFrame);
@@ -2560,6 +2572,27 @@ try {
         return top >= 0 && top <= 20;
       });
       await captureReading('narrow');
+      for (const scroller of [wideScroll, code]) {
+        await scroller.scrollIntoViewIfNeeded();
+        await scroller.press('ArrowRight');
+        await page.waitForFunction(element => element.scrollLeft > 0, await scroller.elementHandle());
+        await scroller.evaluate(element => { element.scrollLeft = 0; });
+      }
+      await code.evaluate(element => { element.scrollLeft = element.scrollWidth; });
+      assert.equal(await copyCode.innerText(), '复制');
+      await copyCode.click();
+      const expectedCode = await code.textContent();
+      const copiedCode = await app.evaluate(async ({ clipboard }, expected) => {
+        const deadline = Date.now() + 1500;
+        let text = (await clipboard.readText()).replaceAll('\r\n', '\n');
+        while (text !== expected && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 25));
+          text = (await clipboard.readText()).replaceAll('\r\n', '\n');
+        }
+        return text;
+      }, expectedCode);
+      assert.equal(copiedCode, expectedCode);
+      await code.evaluate(element => { element.scrollLeft = 0; });
       const distanceFromEnd = await transcript.evaluate(element =>
         element.scrollHeight - element.clientHeight - element.scrollTop);
       if (distanceFromEnd >= 40) {
@@ -2574,7 +2607,15 @@ try {
     }
     await captureReading(width === 740 ? 'narrow-end' : 'wide');
   }
-  console.log('Verified the rich answer layout and long code overflow at two window sizes.');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(() => Math.abs(innerWidth * 1.25 - 740) <= 2);
+  await wideScroll.scrollIntoViewIfNeeded();
+  assert.ok(await wideScroll.evaluate(element => element.scrollWidth > element.clientWidth &&
+    element.getBoundingClientRect().right <= element.closest('.prose').getBoundingClientRect().right));
+  await captureZoomedWindow(page, '-reading-table-125');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(() => innerWidth === 740);
+  console.log('Verified compact and wide tables, keyboard scrolling, and code copying at two window sizes.');
 
   await page.getByRole('button', { name: '停止', exact: true }).waitFor({ state: 'detached' });
   const readClipboard = () => app.evaluate(async ({ clipboard }) => {
@@ -2610,7 +2651,7 @@ try {
   assert.deepEqual(pasted, {
     heading: '工作台会话验收', nested: '审批出现后，仍可看到原先阅读的段落。',
     value: '已通过', alignment: 'right',
-    command: 'git diff --check -- prototype/ui/transcript.jsx prototype/core/src/fixture.rs',
+    command: 'git diff --check -- prototype/ui/transcript.jsx prototype/core/src/fixture.rs prototype/ui/workbench.css',
     link: 'https://example.com/span',
   });
   assert.ok(await composer.evaluate(element => document.activeElement === element));
