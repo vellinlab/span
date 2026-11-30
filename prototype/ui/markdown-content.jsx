@@ -21,9 +21,12 @@ const components = {
     const { props } = children;
     const language = props?.className?.replace(/^language-/, '') || '代码';
     return <div className="code-card">
-      <div className="code-heading"><Terminal size={14} />{language}
-        <button className="icon-button right" title="复制代码"
-          onClick={() => window.span.copyText(String(props?.children ?? '')).catch(() => {})}><Copy size={14} /></button>
+      <div className="code-heading"><Terminal size={14} aria-hidden="true" />
+        <span className="code-language" title={language}>{language}</span>
+        <button type="button" className="code-copy right" aria-label="复制代码" title="复制代码"
+          onClick={() => window.span.copyText(String(props?.children ?? '')).catch(() => {})}>
+          <Copy size={13} aria-hidden="true" />复制
+        </button>
       </div>
       <pre>{children}</pre>
     </div>;

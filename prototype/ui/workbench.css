@@ -580,13 +580,26 @@ p { margin-block: 0 12px; }
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 5px 0 10px;
+  padding: 0 5px 0 12px;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
-  font: 12px var(--mono);
+  font-size: var(--text-meta);
+  line-height: 16px;
 }
-.code-card pre { margin: 0; padding: 10px 12px; overflow: auto; font-size: 12px; }
-.table-scroll table { border-collapse: collapse; width: 100%; }
+.code-language { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.code-copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 7px;
+}
+.code-card pre { margin: 0; padding: 10px 12px; overflow: auto; font-size: var(--text-meta); }
+:is(.table-scroll, .code-card pre) { overscroll-behavior-inline: contain; }
+:is(.table-scroll, .code-card pre):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.table-scroll table { border-collapse: collapse; width: 100%; overflow-wrap: normal; }
+.table-scroll thead > tr:has(> :nth-child(4)) > th { min-inline-size: 7em; }
 .prose th, .prose td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 .prose th { background: var(--selected); }
 .prose tr:last-child td { border-bottom: none; }
@@ -601,6 +614,7 @@ p { margin-block: 0 12px; }
 }
 .agent-reply > .prose .table-scroll:has(> table > thead > tr > :nth-child(4)) { inline-size: 100%; }
 .agent-reply > .prose :is(th, td) { padding: 9px 14px 9px 0; vertical-align: top; }
+.agent-reply > .prose :is(th, td):last-child { padding-inline-end: 0; }
 .agent-reply > .prose th {
   padding-block: 6px;
   border-block-end-color: #ffffff26;
