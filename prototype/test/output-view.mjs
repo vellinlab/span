@@ -126,7 +126,8 @@ async function check(binary, legacy, screenshot) {
       await navigation.getByText('16385–20001 行', { exact: true }).waitFor();
       await lines.getByText(lastLine, { exact: true }).waitFor();
       assert.deepEqual(await viewport.evaluate(element => ({ page: Number(element.dataset.page),
-        top: element.scrollTop, left: element.scrollLeft })), saved);
+        atEnd: element.scrollHeight - element.clientHeight - element.scrollTop <= 1, left: element.scrollLeft })),
+      { page: saved.page, atEnd: true, left: saved.left });
       assert.ok(await lines.count() <= 40);
     };
     await summary.press('Enter');
@@ -140,6 +141,20 @@ async function check(binary, legacy, screenshot) {
     await page.getByRole('button', { name: '滚到最新消息' }).click();
     await summary.scrollIntoViewIfNeeded();
     await verifyRestoredOutput();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 680));
+    await page.waitForFunction(() => innerHeight === 680);
+    const tallerOutput = await viewport.evaluate(element => {
+      element.scrollTo({ top: element.scrollHeight });
+      return element.clientHeight;
+    });
+    await summary.press('Enter');
+    await viewport.waitFor({ state: 'detached' });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
+    await page.waitForFunction(() => innerHeight === 520);
+    await summary.press('Enter');
+    await verifyRestoredOutput();
+    assert.ok(await viewport.evaluate(element => element.clientHeight < tallerOutput),
+      'Restoring the output at its last line also works in a shorter viewport');
     await summary.press('Enter');
     await viewport.waitFor({ state: 'detached' });
     const shortTool = timeline.locator('[data-card="tool"]').filter({ hasText: '核对异常项' });

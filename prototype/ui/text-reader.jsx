@@ -8,7 +8,10 @@ const estimateLine = () => LINE_HEIGHT;
 const FIRST_PAGE = [{ start: 0 }];
 
 export function readTextPosition(viewport) {
-  if (viewport) return { page: Number(viewport.dataset.page), top: viewport.scrollTop, left: viewport.scrollLeft };
+  if (!viewport) return;
+  const { scrollTop: top, scrollLeft: left, scrollHeight, clientHeight } = viewport;
+  return { page: Number(viewport.dataset.page), top, left,
+    atEnd: top > 0 && scrollHeight - clientHeight - top <= 1 };
 }
 
 export function rememberReaderPosition(positions, key, position, limit = 64) {
@@ -42,7 +45,10 @@ function TextViewport({ data, text, kind, label, position, page, scroll }) {
 
   useLayoutEffect(() => {
     mounted.current = true;
-    if (initialPosition.current) scroll.current.scrollTo(initialPosition.current);
+    const saved = initialPosition.current;
+    if (saved) scroll.current.scrollTo({
+      left: saved.left, top: saved.atEnd ? scroll.current.scrollHeight : saved.top,
+    });
   }, [scroll]);
   useLayoutEffect(() => {
     if (kind === 'diff') updateDiffScrollBoundary(scroll.current);
