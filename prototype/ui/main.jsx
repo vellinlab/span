@@ -1415,7 +1415,7 @@ function App() {
                   </button>)}
                 </div>}
               </div>
-              {latestInConversation && latestMessageAction}
+              {latestInConversation && rows.length > 0 && <div className="transcript-jump-slot">{latestMessageAction}</div>}
               <Interactions requests={work.requests} respond={work.respond} item={interactionItem} host={host}
                 focusTarget={interactionRegion} returnFocus={input} latestMessageAction={latestMessageAction} />
               {showReasoning && <ReasoningStrip turnId={liveReasoning.turnId} itemKey={liveReasoning.key}

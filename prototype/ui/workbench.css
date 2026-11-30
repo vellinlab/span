@@ -457,12 +457,18 @@ p { margin-block: 0 12px; }
 @media (forced-colors: active) {
   .transcript-viewport::before, .transcript-viewport::after { visibility: hidden; }
 }
+.transcript-jump-slot {
+  --jump-size: 28px;
+  display: grid;
+  justify-items: center;
+  min-height: var(--jump-size);
+  margin-block-end: 4px;
+}
 .transcript-jump {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  margin: 0 auto 4px;
+  width: var(--jump-size);
+  height: var(--jump-size);
   padding: 0;
   border: 1px solid var(--activity-line);
   border-radius: 50%;
@@ -471,7 +477,7 @@ p { margin-block: 0 12px; }
 }
 .transcript-jump:hover:not(:disabled) { background: var(--surface); }
 @container conversation (max-height: 340px) {
-  .transcript-jump { width: 24px; height: 24px; margin-bottom: 3px; }
+  .transcript-jump-slot { --jump-size: 24px; margin-block-end: 3px; }
 }
 .jump-dots { display: none; align-items: center; gap: 2px; }
 .jump-latest[data-running]:not(:hover, :focus) .jump-arrow { display: none; }

@@ -781,6 +781,7 @@ try {
     return top >= timeline.bottom && bottom <= controls.top && Math.abs(x - (timeline.left + timeline.right) / 2) <= 1;
   }, placement);
   const toolbarBeforeScrolling = await page.locator('.composer-bar').boundingBox();
+  const viewportBeforeScrolling = await transcript.boundingBox();
   assert.equal(await reasoningJump.count(), 0);
   await transcript.hover({ position: { x: 12, y: 80 } });
   const beforeReasoningScroll = await transcript.evaluate(element => element.scrollTop);
@@ -792,6 +793,8 @@ try {
   await reasoningJump.waitFor();
   assert.ok(await jumpPlacement(), 'The jump button is centered below the transcript without covering messages');
   assert.deepEqual(await page.locator('.composer-bar').boundingBox(), toolbarBeforeScrolling);
+  assert.deepEqual(await transcript.boundingBox(), viewportBeforeScrolling,
+    'Showing the jump button keeps the reading viewport fixed');
   const jumpDots = reasoningJump.locator('.jump-dots');
   const jumpArrow = reasoningJump.locator('.jump-arrow');
   await page.mouse.move(0, 0);
