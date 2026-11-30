@@ -747,7 +747,8 @@ export const Transcript = memo(function Transcript({
   }
 
   return <div className="timeline" ref={scroll} role="log" aria-label={label} aria-live="off" tabIndex={-1} data-testid={testId}
-    data-items={rows.length} data-reading-history={showLatest && !restore ? 'true' : undefined} onScroll={onScroll}
+    data-items={rows.length} data-reading-history={showLatest && !restore ? 'true' : undefined}
+    data-inspecting-history={inspectedCard ? '' : undefined} onScroll={onScroll}
     onPointerDownCapture={handleScrollInput} onKeyDownCapture={handleScrollInput}
     onWheel={event => {
       handleScrollInput();

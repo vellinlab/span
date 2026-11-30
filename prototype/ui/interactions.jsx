@@ -48,7 +48,7 @@ function ApprovalDetails({ request, item }) {
   </>;
 }
 
-function InteractionCard({ request, count, respond, item, host, focusTarget, restoreFocus }) {
+function InteractionCard({ request, count, respond, item, host, focusTarget, restoreFocus, latestMessageAction }) {
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
@@ -104,10 +104,11 @@ function InteractionCard({ request, count, respond, item, host, focusTarget, res
       </div>
       {actions}
     </form>}
+    {latestMessageAction}
   </section>;
 }
 
-export function Interactions({ requests, respond, item, host, focusTarget, returnFocus }) {
+export function Interactions({ requests, respond, item, host, focusTarget, returnFocus, latestMessageAction }) {
   const request = requests[0];
   const key = request ? JSON.stringify([request.turnId, request.id]) : null;
   const restoreFocus = useRef(false);
@@ -121,6 +122,6 @@ export function Interactions({ requests, respond, item, host, focusTarget, retur
       {request && (request.kind === 'approval' ? '等待审批' : '等待回答')}
     </span>
     {request && <InteractionCard key={key} request={request} count={requests.length} respond={respond} item={item} host={host}
-      focusTarget={focusTarget} restoreFocus={restoreFocus} />}
+      focusTarget={focusTarget} restoreFocus={restoreFocus} latestMessageAction={latestMessageAction} />}
   </>;
 }

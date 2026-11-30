@@ -8,7 +8,10 @@ const estimateLine = () => LINE_HEIGHT;
 const FIRST_PAGE = [{ start: 0 }];
 
 export function readTextPosition(viewport) {
-  if (viewport) return { page: Number(viewport.dataset.page), top: viewport.scrollTop, left: viewport.scrollLeft };
+  if (!viewport) return;
+  const { scrollTop: top, scrollLeft: left, scrollHeight, clientHeight } = viewport;
+  return { page: Number(viewport.dataset.page), top, left,
+    atEnd: top > 0 && scrollHeight - clientHeight - top <= 1 };
 }
 
 export function rememberReaderPosition(positions, key, position, limit = 64) {
@@ -22,10 +25,20 @@ function updateDiffScrollBoundary(viewport) {
   viewport.toggleAttribute('data-scrollable-y', viewport.scrollHeight > viewport.clientHeight);
 }
 
-function observeDiffRect(instance, notify) {
+function observeTextRect(instance, notify) {
   const viewport = instance.scrollElement;
+  const diff = viewport.classList.contains('diff-scroll');
+  let previousHeight = viewport.clientHeight;
   return observeElementRect(instance, rect => {
-    updateDiffScrollBoundary(viewport);
+    const height = viewport.clientHeight;
+    if (height < previousHeight) {
+      const previousEnd = viewport.scrollHeight - previousHeight;
+      if (previousEnd > 0 && viewport.scrollTop >= previousEnd - 1) {
+        viewport.scrollTop = viewport.scrollHeight;
+      }
+    }
+    previousHeight = height;
+    if (diff) updateDiffScrollBoundary(viewport);
     notify(rect);
   });
 }
@@ -35,14 +48,17 @@ function TextViewport({ data, text, kind, label, position, page, scroll }) {
   const mounted = useRef(false);
   const virtual = useVirtualizer({ count: data?.rows.length ?? 0, getScrollElement: () => scroll.current,
     enabled: Boolean(data), estimateSize: estimateLine, overscan: 8,
-    observeElementRect: kind === 'diff' ? observeDiffRect : observeElementRect,
+    observeElementRect: observeTextRect,
     // During a page change the shared ref can still point to the previous viewport.
     initialOffset: () => initialPosition.current?.top ?? (mounted.current ? scroll.current?.scrollTop ?? 0 : 0) });
   const height = data ? virtual.getTotalSize() : 0;
 
   useLayoutEffect(() => {
     mounted.current = true;
-    if (initialPosition.current) scroll.current.scrollTo(initialPosition.current);
+    const saved = initialPosition.current;
+    if (saved) scroll.current.scrollTo({
+      left: saved.left, top: saved.atEnd ? scroll.current.scrollHeight : saved.top,
+    });
   }, [scroll]);
   useLayoutEffect(() => {
     if (kind === 'diff') updateDiffScrollBoundary(scroll.current);
