@@ -1892,7 +1892,7 @@ p { margin-block: 0 12px; }
   }
   .goal-panel-status[data-status="blocked"] { color: var(--failure); }
   .agent-panel[data-kind="goal"]:has(.goal-objective) {
-    --panel-height: clamp(100px, 100% - 90px, 400px);
+    --panel-height: clamp(94px, 100% - 90px, 400px);
   }
   .agent-panel[data-kind="goal"]:has(.goal-editor) { --panel-height: clamp(124px, 100% - 37px, 400px); }
   .goal-editor { padding-block: 4px; }
