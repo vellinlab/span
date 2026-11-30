@@ -1122,8 +1122,9 @@ function App() {
   const connectionLabel = connectionLabels[connection];
   const connectionError = connection === 'offline' && error;
   const sessionActions = refKey && (api?.sessions.rename || api?.sessions.fork || api?.sessions.archive);
+  const latestInPanel = !interaction && (keepReasoning || panel?.kind === 'goal');
   const latestMessageAction = showLatest && rows.length > 0 && <LatestMessageButton scroll={scroll} iconOnly
-    className={interaction || keepReasoning ? 'icon-button transcript-jump-in-card' : 'transcript-jump'}
+    className={interaction || latestInPanel ? 'icon-button transcript-jump-in-card' : 'transcript-jump'}
     onJump={() => {
       jumpToLatest.current = true;
       setShowLatest(false);
@@ -1280,7 +1281,7 @@ function App() {
               <div className="composer-overlay">
                 <AgentPanel panel={accountPanel ? null : panel} work={work} reasoning={reasoningDetails} reasoningArchived={reasoningArchived}
                   reasoningProgress={reasoningExpanded ? liveReasoning : undefined}
-                  latestMessageAction={keepReasoning ? latestMessageAction : undefined}
+                  latestMessageAction={latestInPanel ? latestMessageAction : undefined}
                   onClose={closePanel} onGoalAction={onGoalAction} report={report} openSession={openRef} openTrace={openTrace}
                   openArtifact={openArtifact} canPreviewArtifact={canPreviewArtifact} openImage={previewImage} />
                 {suggestions.length > 0 && <div className="command-list popup-surface" id={commandListId} role="listbox" aria-label="会话命令">
@@ -1294,7 +1295,7 @@ function App() {
                   </button>)}
                 </div>}
               </div>
-              {!interaction && !keepReasoning && latestMessageAction}
+              {!interaction && !latestInPanel && latestMessageAction}
               <Interactions requests={work.requests} respond={work.respond} item={interactionItem} host={host}
                 focusTarget={interactionRegion} returnFocus={input} latestMessageAction={latestMessageAction} />
               {showReasoning && <ReasoningStrip turnId={liveReasoning.turnId} itemKey={liveReasoning.key}

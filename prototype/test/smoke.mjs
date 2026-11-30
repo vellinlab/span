@@ -835,6 +835,7 @@ try {
   await goalPanel.locator('header .goal-panel-status').getByText('进行中', { exact: true }).waitFor();
   await composer.focus();
   assert.equal(await draftHeight(), 46);
+  assert.ok(await jumpPlacement('#goal-panel'), 'The Goal header keeps the jump button reachable at 125%');
   assert.ok(await goalPanel.evaluate(panel => {
     const above = panel.getBoundingClientRect().top - document.querySelector('.timeline').getBoundingClientRect().top;
     const details = panel.querySelector('.agent-panel-content');
