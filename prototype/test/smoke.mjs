@@ -2275,17 +2275,36 @@ try {
     assert.ok(await page.locator('main').evaluate(element => element.inert));
     const originalUrl = await image.getAttribute('src');
     assert.match(originalUrl, /^blob:/);
-    const actualSize = preview.getByRole('button', { name: '原始尺寸', exact: true });
+    const imageZoom = preview.getByRole('combobox', { name: '图片缩放' });
     const imageViewport = preview.locator('.preview-content[data-kind="image"]');
     const storedImageSize = await image.evaluate(node => `${node.naturalWidth} × ${node.naturalHeight} px`);
     await preview.getByText(storedImageSize, { exact: true }).waitFor();
-    assert.equal(await actualSize.getAttribute('aria-pressed'), 'false');
+    assert.equal(await imageZoom.inputValue(), '');
     assert.ok(await image.evaluate(node => node.clientWidth < node.naturalWidth &&
       node.parentElement.scrollWidth === node.parentElement.clientWidth &&
       node.parentElement.scrollHeight === node.parentElement.clientHeight));
     if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-image-preview-fit.png') });
-    await actualSize.press('Enter');
-    assert.equal(await actualSize.getAttribute('aria-pressed'), 'true');
+    const imageCenter = () => image.evaluate(node => {
+      const reader = node.parentElement;
+      const viewport = reader.getBoundingClientRect();
+      const bounds = node.getBoundingClientRect();
+      return {
+        x: (viewport.x + reader.clientWidth / 2 - bounds.x) / bounds.width,
+        y: (viewport.y + reader.clientHeight / 2 - bounds.y) / bounds.height,
+      };
+    });
+    const fitCenter = await imageCenter();
+    await imageZoom.selectOption('75');
+    assert.ok(await image.evaluate(node => {
+      const bounds = node.getBoundingClientRect();
+      return Math.abs(bounds.width - node.naturalWidth * .75) < 1 &&
+        Math.abs(bounds.height - node.naturalHeight * .75) < 1;
+    }), 'The intermediate scale uses 75% of the original image dimensions');
+    const zoomedCenter = await imageCenter();
+    assert.ok(Math.abs(fitCenter.x - zoomedCenter.x) < .01 && Math.abs(fitCenter.y - zoomedCenter.y) < .01,
+      'Changing scale keeps the image point at the center of the viewport');
+    if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-image-preview-75.png') });
+    await imageZoom.selectOption('100');
     assert.ok(await image.evaluate(node => node.clientWidth === node.naturalWidth && node.clientHeight === node.naturalHeight));
     await imageViewport.press('ArrowRight');
     await page.waitForFunction(() => document.querySelector('#file-preview .preview-content').scrollLeft > 0);
@@ -2301,7 +2320,7 @@ try {
     assert.equal(await transcript.evaluate(element => element.scrollTop), readingTop);
     await restorePreview.click();
     await waitForImage();
-    assert.equal(await actualSize.getAttribute('aria-pressed'), 'true');
+    assert.equal(await imageZoom.inputValue(), '100');
     await page.waitForFunction(({ left, top }) => {
       const reader = document.querySelector('#file-preview .preview-content');
       return reader.scrollLeft === left && reader.scrollTop === top;
@@ -2311,8 +2330,8 @@ try {
     assert.notEqual(resumedUrl, originalUrl);
     const closeImage = preview.getByRole('button', { name: '关闭预览' });
     assert.ok(await closeImage.evaluate(element => element === document.activeElement));
-    await actualSize.press('Enter');
-    assert.equal(await actualSize.getAttribute('aria-pressed'), 'false');
+    await imageZoom.selectOption('');
+    assert.equal(await imageZoom.inputValue(), '');
     assert.ok(await imageViewport.evaluate(reader => reader.scrollLeft === 0 && reader.scrollTop === 0));
     await closeImage.press('Escape');
     await preview.waitFor({ state: 'detached' });
