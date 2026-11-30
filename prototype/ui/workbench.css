@@ -426,12 +426,17 @@ p { margin-block: 0 12px; }
 @media (forced-colors: active) {
   .transcript-viewport::before, .transcript-viewport::after { visibility: hidden; }
 }
-.transcript-jump {
+.transcript-navigation {
   display: var(--centered-jump-display, grid);
+  place-items: center;
+  height: 32px;
+  padding-block-end: 4px;
+}
+.transcript-jump {
+  display: grid;
   place-items: center;
   width: 28px;
   height: 28px;
-  margin: 0 auto 4px;
   padding: 0;
   border: 1px solid var(--activity-line);
   border-radius: 50%;
