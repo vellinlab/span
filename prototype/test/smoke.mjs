@@ -348,7 +348,26 @@ try {
     return Math.abs(dock.bottom - main.bottom) <= 1 && dock.top - main.top >= 219 &&
       dock.height > 130 && composer.bottom <= dock.top;
   }), 'The taller terminal respects the conversation space at 125% zoom.');
-  await reportReady.waitFor();
+  try {
+    await reportReady.waitFor();
+  } catch (error) {
+    await captureZoomedWindow(page, '-terminal-dock-125-failed');
+    const dock = await mountedTerminal.evaluate(element => {
+      const viewport = element.querySelector('.xterm-viewport');
+      const screen = element.querySelector('.xterm-screen');
+      return {
+        height: element.clientHeight,
+        devicePixelRatio,
+        scrollTop: viewport?.scrollTop,
+        scrollHeight: viewport?.scrollHeight,
+        viewportHeight: viewport?.clientHeight,
+        screen: screen?.getBoundingClientRect().toJSON(),
+        lines: [...element.querySelectorAll('.xterm-rows > div')].map(row => row.textContent),
+      };
+    });
+    console.error('Terminal state after resizing at 125%', JSON.stringify(dock));
+    throw error;
+  }
   await captureZoomedWindow(page, '-terminal-dock-125');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
