@@ -457,8 +457,9 @@ p { margin-block: 0 12px; }
 @media (forced-colors: active) {
   .transcript-viewport::before, .transcript-viewport::after { visibility: hidden; }
 }
+.transcript-jump-slot { position: relative; }
 .transcript-jump {
-  display: var(--centered-jump-display, grid);
+  display: grid;
   place-items: center;
   width: 28px;
   height: 28px;
@@ -470,11 +471,25 @@ p { margin-block: 0 12px; }
   color: var(--foreground);
 }
 .transcript-jump:hover:not(:disabled) { background: var(--surface); }
-.compact-transcript-jump { display: var(--compact-jump-display, none); }
+.jump-dots { display: none; align-items: center; gap: 2px; }
+.jump-latest[data-running]:not(:hover, :focus) .jump-arrow { display: none; }
+.jump-latest[data-running]:not(:hover, :focus) .jump-dots { display: inline-flex; }
+.jump-dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  .jump-dots i { animation: jump-dot 1.15s ease-in-out infinite; }
+  .jump-dots i:nth-child(2) { animation-delay: 120ms; }
+  .jump-dots i:nth-child(3) { animation-delay: 240ms; }
+}
+@keyframes jump-dot {
+  0%, 60%, 100% { opacity: 0.55; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-2px); }
+}
+.transcript-jump-slot > .transcript-jump { position: var(--jump-position, static); inset: auto 0 0; z-index: 1; }
 .transcript-jump-in-card { color: var(--secondary); }
 .agent-panel > header .transcript-jump-in-card { margin-inline-start: auto; }
 @media (forced-colors: active) {
   .transcript-jump { border-color: ButtonText; }
+  .jump-dots i { forced-color-adjust: none; background: ButtonText; }
 }
 .timeline {
   flex: 1;
@@ -1050,26 +1065,15 @@ p { margin-block: 0 12px; }
 .composer-wrap:has(.approval) .composer:not(:focus-within) {
   background: var(--panel);
 }
-.composer-draft {
-  display: flex;
-  align-items: start;
-  gap: 6px;
-}
-.composer-draft .compact-transcript-jump {
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--activity-line);
-  border-radius: 50%;
-}
 @media (max-height: 600px) {
-  .composer-wrap { --centered-jump-display: none; --compact-jump-display: inline-grid; }
+  .transcript-jump-slot { --jump-position: absolute; }
 }
 @container conversation (max-height: 340px) {
-  .composer-wrap { --centered-jump-display: none; --compact-jump-display: inline-grid; }
+  .transcript-jump-slot { --jump-position: absolute; }
 }
 /* Keep inline disclosures and their keyboard focus within the reading viewport. */
 .conversation:has(> .transcript-viewport > .timeline[data-inspecting-history], > .transcript-viewport .card-heading:focus-visible)
-  .composer-wrap { --centered-jump-display: none; --compact-jump-display: inline-grid; }
+  .transcript-jump-slot { --jump-position: absolute; }
 .composer textarea {
   display: block;
   width: 100%;
