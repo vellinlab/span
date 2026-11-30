@@ -692,13 +692,14 @@ export const Transcript = memo(function Transcript({
     viewportSize.current = { height: element.clientHeight, width: element.clientWidth };
     let readingWidth = columnWidth();
     const rememberPosition = () => {
-      if (reflowFrame.current !== undefined) return;
-      if (positioningAtEnd.current) {
-        positioningAtEnd.current = false;
-        following.current = transcriptIsAtEnd(element);
-        onScrollPosition(!following.current);
-      }
-      textAnchor.current = following.current || latest.current?.restore ? undefined : readTextAnchor(element);
+      if (reflowFrame.current !== undefined || latest.current?.restore) return;
+      // A scroll event during a resize can be ignored while the row measurements catch up.
+      // Reconcile the settled viewport even if there is no pending jump to the end.
+      positioningAtEnd.current = false;
+      const atBottom = transcriptIsAtEnd(element);
+      following.current = atBottom;
+      onScrollPosition(!atBottom);
+      textAnchor.current = atBottom ? undefined : readTextAnchor(element);
     };
     element.addEventListener('scrollend', rememberPosition);
     const observer = new ResizeObserver(() => {

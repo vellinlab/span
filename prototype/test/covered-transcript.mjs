@@ -58,8 +58,31 @@ async function check(binary, label, following, cover = 'preview') {
     await reply.waitFor();
     const latest = page.getByRole('button', { name: '滚到最新消息' });
     if (!following) {
-      await transcript.evaluate(element => { element.scrollTop = 300; });
-      await latest.waitFor();
+      const trace = await transcript.evaluateHandle(element => {
+        const events = [];
+        const record = event => {
+          if (events.length >= 12) events.shift();
+          events.push({ type: event.type, top: element.scrollTop, height: element.clientHeight,
+            end: element.scrollHeight - element.clientHeight, reading: element.dataset.readingHistory ?? null });
+        };
+        element.addEventListener('scroll', record);
+        element.addEventListener('scrollend', record);
+        record({ type: 'before' });
+        element.scrollTop = 300;
+        record({ type: 'after' });
+        return () => {
+          element.removeEventListener('scroll', record);
+          element.removeEventListener('scrollend', record);
+          return events;
+        };
+      });
+      const waitError = await latest.waitFor().catch(error => error);
+      const events = await trace.evaluate(finish => finish());
+      await trace.dispose();
+      if (waitError) throw new Error(`The latest-message button did not appear after scrolling: ${JSON.stringify(events)}`,
+        { cause: waitError });
+      assert.ok(events.some(event => event.type === 'after' && event.end - event.top >= 400),
+        `The initial scroll should leave the latest reply well below the viewport: ${JSON.stringify(events)}`);
     }
     const position = following ? null : await readPosition(transcript);
     const preview = page.getByRole('complementary', { name: '文件预览' });
