@@ -362,7 +362,7 @@ try {
   await dockGrip.press('ArrowUp');
   assert.equal(await dockHeight(), defaultDockHeight + 24);
   const dockHandle = await dockGrip.boundingBox();
-  const handleX = dockHandle.x + dockHandle.width / 2;
+  const handleX = dockHandle.x + 12;
   const handleY = dockHandle.y + dockHandle.height / 2;
   await page.mouse.move(handleX, handleY);
   await page.mouse.down();
@@ -411,6 +411,48 @@ try {
     throw error;
   }
   await captureZoomedWindow(page, '-terminal-dock-125');
+  await dockGrip.focus();
+  const resizeFocus = () => dockGrip.evaluate(element => {
+    const grip = getComputedStyle(element);
+    const marker = getComputedStyle(element, '::after');
+    return {
+      focused: element.matches(':focus-visible'),
+      gripOutline: grip.outlineStyle,
+      markerWidth: marker.width,
+      markerOutline: marker.outlineStyle,
+      markerMatchesOutline: marker.backgroundColor === marker.outlineColor,
+    };
+  });
+  const resizeFocusExpected = {
+    focused: true, gripOutline: 'none', markerWidth: '36px', markerOutline: 'solid', markerMatchesOutline: true,
+  };
+  assert.deepEqual(await resizeFocus(), resizeFocusExpected);
+  await captureZoomedWindow(page, '-terminal-resize-focus-125');
+  if (screenshot) {
+    const previousFocus = await page.addStyleTag({ content: `
+      .terminal-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+      .terminal-grip:focus-visible::after {
+        inset: 4px 0 auto;
+        width: 30px;
+        height: auto;
+        border-radius: 2px;
+        border-top: 2px solid var(--accent);
+        background: none;
+        outline: none;
+      }
+    ` });
+    try {
+      await captureZoomedWindow(page, '-terminal-resize-focus-125-before');
+    } finally {
+      await previousFocus.evaluate(element => element.remove());
+    }
+  }
+  await page.emulateMedia({ forcedColors: 'active' });
+  try {
+    assert.deepEqual(await resizeFocus(), resizeFocusExpected);
+  } finally {
+    await page.emulateMedia({ forcedColors: null });
+  }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
   assert.equal(await dockHeight(), expandedDockHeight);
