@@ -768,6 +768,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
 }
 @container reply-table (180px <= width <= 600px) {
   .table-scroll > table {
+    --table-label-gap: 8px;
     border-collapse: separate;
     border-spacing: 0;
     & > :is(thead, tbody) > tr > :first-child {
@@ -780,8 +781,12 @@ button.transcript-jump:is(:hover, :focus-visible) {
       background-color: var(--reply-table-background, var(--canvas));
       border-inline-end: 1px solid transparent;
     }
-    & > :is(thead, tbody) > tr > :nth-child(2) { padding-inline-start: 8px; }
+    & > :is(thead, tbody) > tr > :nth-child(2) { padding-inline-start: var(--table-label-gap); }
+    & > thead > tr > th:nth-child(2) { min-inline-size: calc(7em + var(--table-label-gap)); }
   }
+}
+@container reply-table (width <= 280px) {
+  .table-scroll > table > tbody > tr > td { padding-block: 6px; }
 }
 @container reply-table (180px <= width <= 600px) and scroll-state(scrollable: inline) {
   .table-scroll > table > :is(thead, tbody) > tr > :first-child { border-inline-end-color: var(--line); }

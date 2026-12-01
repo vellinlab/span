@@ -3454,10 +3454,12 @@ try {
       peakVisible: peak.left >= cells[0].getBoundingClientRect().right + 4 && peak.right <= bounds.right + 1,
       flatAtStart,
       shadowWhileScrolled: getComputedStyle(cells[0]).boxShadow !== 'none',
+      singleLineRows: [...element.querySelectorAll('tbody > tr')].every(row => row.getBoundingClientRect().height <= 40),
     };
   }, progress);
   const readableTableEnd = {
-    labelsStay: true, labelsFit: true, scrolled: true, peakVisible: true, flatAtStart: true, shadowWhileScrolled: true,
+    labelsStay: true, labelsFit: true, scrolled: true, peakVisible: true, flatAtStart: true,
+    shadowWhileScrolled: true, singleLineRows: true,
   };
   assert.deepEqual(await scrollTable(1), readableTableEnd);
   await captureZoomedWindow(page, '-reading-table-scrolled-125');
