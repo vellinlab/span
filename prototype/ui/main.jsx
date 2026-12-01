@@ -1,7 +1,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowUp, ChevronDown, FileText, Folder, FolderOpen,
+  Archive, ArrowUp, ChevronDown, FileText, Folder, FolderOpen, List,
   Maximize2, Minimize2, Network, PanelLeftClose, PanelLeftOpen, PanelRight, PanelsTopLeft,
   Paperclip, Pencil, Pin, Plus, Search, Square, SquarePen, SquareTerminal, WrapText, X,
 } from 'lucide-react';
@@ -1232,6 +1232,7 @@ function App() {
   const workspaceHint = [session?.cwd || cwd, branch && `Git 分支 · ${branch}`].filter(Boolean).join('\n');
   const previewToggleLabel = preview?.parked ? '继续预览' : '返回会话';
   const connectionLabel = connectionLabels[connection];
+  const archiveLabel = work.archived ? '查看会话' : '已归档';
   const connectionError = connection === 'offline' && error;
   const sessionActions = refKey && (api?.sessions.rename || api?.sessions.fork || api?.sessions.archive);
   const conversationPanel = accountPanel ? null : panel;
@@ -1322,7 +1323,10 @@ function App() {
         </nav>
         {tab !== 'hosts' && <div className="section-heading"><strong>{tab === 'files' ? '文件' : work.archived ? '已归档' : '工作区'}</strong>
           {tab === 'sessions' && api?.sessions.archive && <button ref={archiveTrigger} className="archive-toggle" type="button"
-            disabled={connection !== 'ready'} onClick={() => work.list(!work.archived).catch(report)}>{work.archived ? '查看会话' : '已归档'}</button>}
+            aria-label={archiveLabel} title={archiveLabel} disabled={connection !== 'ready'} onClick={() => work.list(!work.archived).catch(report)}>
+            {work.archived ? <List size={15} aria-hidden="true" /> : <Archive size={15} aria-hidden="true" />}
+            <span>{archiveLabel}</span>
+          </button>}
           <button className="icon-button" aria-label="选择本地工作区" title="选择本地工作区"
             disabled={running || !config} onClick={chooseWorkspace}><FolderOpen size={16} /></button>
         </div>}
@@ -1476,12 +1480,14 @@ function App() {
                     options={work.options} expanded={panel?.kind === 'compute'} onSelect={onAgentMenuSelect} />}
                   {connection === 'ready' && <AgentMenu api={api} hasGoal={Boolean(goal)} models={work.models}
                     modelId={work.options.model} modeId={work.options.mode} onSelect={onAgentMenuSelect} />}
-                  {running && api?.turns.stop && <button ref={returnComposerFocus} type="button" className="send stop" aria-label="停止"
-                    aria-disabled={work.stopping || undefined} disabled={!run.id} title={work.stopping ? '正在停止…' : undefined}
-                    onClick={() => work.stop().catch(report)}><Square size={13} fill="currentColor" /></button>}
-                  {(!running || ((canSteer || canQueue) && canSendDraft)) && <button className="send" type="submit" aria-label={running ? canSteer ? '追加' : '排队' : '发送'}
-                    title={canSteer && canQueue ? 'Enter 追加，Alt+Enter 排队' : undefined}
-                    disabled={!canSendDraft || connection !== 'ready' || loading || pastingScreenshot}><ArrowUp size={16} /></button>}
+                  <div className="composer-actions">
+                    {running && api?.turns.stop && <button ref={returnComposerFocus} type="button" className="send stop" aria-label="停止"
+                      aria-disabled={work.stopping || undefined} disabled={!run.id} title={work.stopping ? '正在停止…' : undefined}
+                      onClick={() => work.stop().catch(report)}><Square size={13} fill="currentColor" /></button>}
+                    {(!running || ((canSteer || canQueue) && canSendDraft)) && <button className="send" type="submit" aria-label={running ? canSteer ? '追加' : '排队' : '发送'}
+                      title={canSteer && canQueue ? 'Enter 追加，Alt+Enter 排队' : undefined}
+                      disabled={!canSendDraft || connection !== 'ready' || loading || pastingScreenshot}><ArrowUp size={16} /></button>}
+                  </div>
                 </div>
               </form>
             </div>
