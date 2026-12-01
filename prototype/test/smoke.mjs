@@ -3438,37 +3438,68 @@ try {
   assert.ok(await wideScroll.evaluate(element => element.scrollWidth > element.clientWidth &&
     element.getBoundingClientRect().right <= element.closest('.prose').getBoundingClientRect().right));
   await captureZoomedWindow(page, '-reading-table-125');
-  const scrolledTable = await wideScroll.evaluate(async element => {
+  const scrollTable = progress => wideScroll.evaluate(async (element, progress) => {
     const cells = [...element.querySelectorAll('tr > :first-child')];
     const leftEdges = () => cells.map(cell => cell.getBoundingClientRect().left);
     const before = leftEdges();
-    element.scrollLeft = element.scrollWidth;
-    await new Promise(requestAnimationFrame);
+    const flatAtStart = getComputedStyle(cells[0]).boxShadow === 'none';
+    element.scrollLeft = (element.scrollWidth - element.clientWidth) * progress;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const bounds = element.getBoundingClientRect();
     const peak = element.querySelector('thead th:last-child').getBoundingClientRect();
     return {
       labelsStay: leftEdges().every((left, index) => Math.abs(left - before[index]) <= 1),
       labelsFit: cells.every(cell => cell.getBoundingClientRect().width <= bounds.width / 3),
       scrolled: element.scrollLeft > 0,
-      peakVisible: peak.left >= cells[0].getBoundingClientRect().right && peak.right <= bounds.right + 1,
+      peakVisible: peak.left >= cells[0].getBoundingClientRect().right + 4 && peak.right <= bounds.right + 1,
+      flatAtStart,
+      shadowWhileScrolled: getComputedStyle(cells[0]).boxShadow !== 'none',
+      tallRows: [...element.querySelectorAll('tbody > tr')].flatMap(row => {
+        const height = row.getBoundingClientRect().height;
+        if (height <= 40) return [];
+        const cells = [...row.cells].map(cell => [cell.textContent, cell.getBoundingClientRect().width]);
+        return [{ height, cells }];
+      }),
     };
-  });
-  assert.deepEqual(scrolledTable, { labelsStay: true, labelsFit: true, scrolled: true, peakVisible: true });
+  }, progress);
+  const readableTableEnd = {
+    labelsStay: true, labelsFit: true, scrolled: true, peakVisible: true, flatAtStart: true,
+    shadowWhileScrolled: true, tallRows: [],
+  };
+  const scrolledTable = await scrollTable(1);
   await captureZoomedWindow(page, '-reading-table-scrolled-125');
-  if (screenshot) {
+  assert.deepEqual(scrolledTable, readableTableEnd);
+  const captureUnpinnedTable = async suffix => {
+    if (!screenshot) return;
     const movingLabels = await page.addStyleTag({ content: `
-      .agent-reply > .prose .table-scroll :is(thead, tbody) > tr > :first-child { position: static !important; }
+      .agent-reply > .prose .table-scroll :is(thead, tbody) > tr > :first-child {
+        position: static !important; box-shadow: none !important;
+      }
     ` });
     try {
-      await captureZoomedWindow(page, '-reading-table-scrolled-125-unpinned');
+      await captureZoomedWindow(page, suffix);
     } finally {
       await movingLabels.evaluate(element => element.remove());
     }
-  }
+  };
+  await captureUnpinnedTable('-reading-table-scrolled-125-unpinned');
+  await wideScroll.evaluate(element => { element.scrollLeft = 0; });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
+  await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
+  await wideScroll.evaluate(async element => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const timeline = element.closest('.timeline');
+    timeline.scrollTop += element.getBoundingClientRect().top - timeline.getBoundingClientRect().top - 14;
+  });
+  const atEndCompact = await scrollTable(1);
+  await captureZoomedWindow(page, '-reading-table-scrolled-200');
+  assert.deepEqual(atEndCompact, readableTableEnd,
+    'The first column and last data column fit together when scrolling at 200%.');
+  await captureUnpinnedTable('-reading-table-scrolled-200-unpinned');
   await wideScroll.evaluate(element => { element.scrollLeft = 0; });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(() => innerWidth === 740);
-  console.log('Verified compact and wide tables, keyboard scrolling, and code copying at two window sizes.');
+  console.log('Verified compact and wide tables, frozen row labels at 125% and 200%, keyboard scrolling, and code copying.');
 
   await page.getByRole('button', { name: '停止', exact: true }).waitFor({ state: 'detached' });
   const readClipboard = () => app.evaluate(async ({ clipboard }) => {

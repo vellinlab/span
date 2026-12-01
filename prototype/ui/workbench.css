@@ -763,20 +763,37 @@ button.transcript-jump:is(:hover, :focus-visible) {
     font-weight: 600;
   }
 }
-@container (320px <= width <= 600px) {
-  .agent-reply > .prose .table-scroll:has(> table > thead > tr > :nth-child(4)) > table {
+.agent-reply > .prose .table-scroll:has(> table > thead > tr > :nth-child(4)) {
+  container: reply-table / inline-size scroll-state;
+}
+@container reply-table (180px <= width <= 600px) {
+  .table-scroll > table {
+    --table-label-gap: 8px;
     border-collapse: separate;
     border-spacing: 0;
     & > :is(thead, tbody) > tr > :first-child {
       position: sticky;
       inset-inline-start: 0;
       z-index: 1;
-      max-inline-size: 9em;
+      min-inline-size: min(7em, 29cqi);
+      max-inline-size: min(9em, 29cqi);
       overflow-wrap: anywhere;
-      background-color: var(--canvas);
-      border-inline-end: 1px solid var(--line);
+      background-color: var(--reply-table-background, var(--canvas));
+      border-inline-end: 1px solid transparent;
     }
+    & > :is(thead, tbody) > tr > :nth-child(2) { padding-inline-start: var(--table-label-gap); }
+    & > thead > tr > th:nth-child(2) { min-inline-size: calc(8em + var(--table-label-gap)); }
   }
+}
+@container reply-table (width <= 280px) {
+  .table-scroll > table > tbody > tr > td { padding-block: 6px; }
+}
+@container reply-table (180px <= width <= 600px) and scroll-state(scrollable: inline) {
+  .table-scroll > table > :is(thead, tbody) > tr > :first-child { border-inline-end-color: var(--line); }
+}
+@container reply-table (180px <= width <= 600px) and scroll-state(scrollable: inline-start) {
+  .table-scroll > table > :is(thead, tbody) > tr > :first-child { box-shadow: 4px 0 6px -4px #000a; }
+  .table-scroll:dir(rtl) > table > :is(thead, tbody) > tr > :first-child { box-shadow: -4px 0 6px -4px #000a; }
 }
 .agent-reply > .prose .code-card pre {
   scrollbar-width: thin;
@@ -1864,6 +1881,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .composer-overlay:has(> .agent-panel[data-kind="subagent"]) { container-type: size; }
 .agent-panel[data-kind="subagent"] {
   --subagent-panel-height: min(calc(100cqh - 10px), 55vh, 310px);
+  --reply-table-background: var(--composer);
   max-height: var(--subagent-panel-height);
 }
 .agent-panel[data-kind="subagent"] > header strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
