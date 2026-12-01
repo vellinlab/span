@@ -804,7 +804,7 @@ try {
     const controls = [...conversation.querySelectorAll('.approval, .reasoning-strip, .goal-strip, .composer')]
       .find(element => element.getClientRects().length).getBoundingClientRect();
     const clearance = Math.min(top - timeline.bottom, controls.top - bottom);
-    return clearance >= 4.5 && Math.abs(x - (timeline.left + timeline.right) / 2) <= 1;
+    return clearance >= 3.5 && Math.abs(x - (timeline.left + timeline.right) / 2) <= 1;
   });
   const toolbarBeforeScrolling = await page.locator('.composer-bar').boundingBox();
   const viewportBeforeScrolling = await transcript.boundingBox();

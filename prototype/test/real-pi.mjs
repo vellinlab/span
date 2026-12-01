@@ -393,9 +393,11 @@ export default function (pi) {
       if (!row) return false;
       const reply = row.getBoundingClientRect();
       const composer = document.querySelector('form.composer').getBoundingClientRect();
+      const jumpSlot = document.querySelector('.transcript-jump-slot').getBoundingClientRect();
       return (!fitsOnScreen || log.scrollHeight === log.clientHeight) &&
         log.scrollHeight - log.clientHeight - log.scrollTop <= 2 &&
-        reply.top >= log.getBoundingClientRect().top && reply.bottom <= composer.top && composer.top - reply.bottom <= 36;
+        reply.top >= log.getBoundingClientRect().top && reply.bottom <= jumpSlot.top &&
+        jumpSlot.top - reply.bottom <= 10 && Math.abs(composer.top - jumpSlot.bottom) <= 1;
     }, { answer, fitsOnScreen });
   }
   async function narrow(view) {

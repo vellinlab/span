@@ -438,7 +438,7 @@ p { margin-block: 0 12px; }
 .main, .conversation { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
 .conversation {
   --jump-size: 24px;
-  --jump-gap: 5px;
+  --jump-gap: 4px;
   --jump-slot-height: calc(var(--jump-size) + 2 * var(--jump-gap));
   position: relative;
   overflow: hidden;
