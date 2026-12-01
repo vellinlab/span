@@ -462,15 +462,14 @@ p { margin-block: 0 12px; }
   container: conversation / size;
 }
 .conversation-empty { justify-content: safe center; overflow: auto; }
-.transcript-viewport {
-  position: relative;
-  z-index: 0;
+.transcript-area, .transcript-viewport {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
 }
-.conversation-empty .transcript-viewport { flex: 0 0 0; }
+.transcript-viewport { position: relative; z-index: 0; }
+.conversation-empty .transcript-area { flex: 0 0 0; }
 .transcript-viewport::before, .transcript-viewport::after {
   position: absolute;
   z-index: 1;
@@ -487,18 +486,18 @@ p { margin-block: 0 12px; }
   inset-block-end: 0;
   background: linear-gradient(to top, var(--canvas) 2px, transparent);
 }
-.transcript-viewport:has(~ .transcript-jump-slot)::after { block-size: min(9px, 25%); }
+.transcript-viewport:has(+ .transcript-jump-slot)::after { block-size: min(9px, 25%); }
 .transcript-viewport:has(:focus-visible)::before, .transcript-viewport:has(:focus-visible)::after { visibility: hidden; }
 @media (forced-colors: active) {
   .transcript-viewport::before, .transcript-viewport::after { visibility: hidden; }
 }
-:is(.transcript-jump-slot, .transcript-jump-slot + .composer-wrap) {
+.transcript-area, .composer-wrap {
   --jump-size: 24px;
   --jump-gap: 4px;
   --jump-slot-height: calc(var(--jump-size) + 2 * var(--jump-gap));
 }
 @container conversation (min-height: 420px) {
-  :is(.transcript-jump-slot, .transcript-jump-slot + .composer-wrap) {
+  .transcript-area, .composer-wrap {
     --jump-size: 28px;
     --jump-gap: 6px;
   }
@@ -1121,7 +1120,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
   flex: none;
   padding-block: var(--composer-top-padding, 5px) 15px;
 }
-.transcript-jump-slot + .composer-wrap {
+.transcript-area:has(> .transcript-jump-slot) + .composer-wrap {
   --composer-top-padding: 0px;
   --composer-jump-height: var(--jump-slot-height);
 }
@@ -1505,7 +1504,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
   z-index: 1;
   pointer-events: none;
 }
-.conversation:has(> .transcript-jump-slot > .transcript-jump) .composer-overlay {
+.transcript-area:has(> .transcript-jump-slot > .transcript-jump) + .composer-wrap .composer-overlay {
   inset-block-end: anchor(--transcript-jump-slot top);
 }
 .popup-surface {
@@ -1980,7 +1979,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
   .agent-panel[data-kind="goal"]:has(.goal-objective) {
     --panel-height: clamp(116px, 100% - 90px, 400px);
   }
-  .conversation:has(> .transcript-jump-slot > .transcript-jump) .agent-panel[data-kind="goal"] {
+  .transcript-area:has(> .transcript-jump-slot > .transcript-jump) + .composer-wrap .agent-panel[data-kind="goal"] {
     /* Use the space above the centered button before reducing the reading area. */
     bottom: -1px;
   }
@@ -2022,7 +2021,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
 }
 /* Reclaim space from the composer when the docked terminal leaves a short conversation. */
 @container (max-height: 300px) {
-  .transcript-jump-slot + .composer-wrap > .approval[data-kind="input"] {
+  .transcript-area:has(> .transcript-jump-slot) + .composer-wrap > .approval[data-kind="input"] {
     margin-block-end: 6px;
     & :is(header, .approval-actions) { padding-block: 3px; }
   }
@@ -2058,7 +2057,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
     & td { padding-block: 6px; }
   }
   .transcript-viewport::before,
-  .transcript-viewport:has(~ .transcript-jump-slot)::after { block-size: min(6px, 15%); }
+  .transcript-viewport:has(+ .transcript-jump-slot)::after { block-size: min(6px, 15%); }
   .transcript-viewport:has(+ .transcript-jump-slot > .transcript-jump)::after {
     /* Recede under the floating button while keeping the reading area above it clear. */
     block-size: min(18px, 35%);
