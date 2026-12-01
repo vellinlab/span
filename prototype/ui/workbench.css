@@ -2044,6 +2044,13 @@ button.transcript-jump:is(:hover, :focus-visible) {
   .goal-editor { padding-block: 4px; }
 }
 @container conversation (max-height: 175px) and (max-width: 285px) {
+  .agent-reply > .prose {
+    & > :is(p, ul, ol):not(:last-child) { margin-block-end: 6px; }
+    & > .table-scroll:not(:first-child) { margin-block-start: 6px; }
+    & > .table-scroll:not(:last-child) { margin-block-end: 8px; }
+    & th { padding-block: 3px; }
+    & td { padding-block: 6px; }
+  }
   .transcript-viewport::before,
   .transcript-viewport:has(~ .transcript-jump-slot)::after { block-size: min(6px, 15%); }
   .transcript-viewport:has(+ .transcript-jump-slot > .transcript-jump)::after {
@@ -2251,6 +2258,17 @@ summary.extension-heading { cursor: pointer; }
 .terminal-panel[hidden] { display: none; }
 @media (max-height: 300px) {
   .terminal-panel:not([data-reserve-conversation]) { --terminal-default: 60px; min-height: 60px; }
+}
+@media (max-width: 420px) and (max-height: 300px) {
+  .terminal-panel:not([data-reserve-conversation]) {
+    --terminal-default: 50px;
+    min-height: var(--terminal-default);
+    max-height: 60px;
+    & header { min-height: 24px; padding-inline: 8px; }
+    & header .icon-button { width: 24px; height: 24px; }
+    & header .terminal-insert { min-height: 24px; padding-block: 0; }
+    & .terminal-canvas { padding-block: 2px; }
+  }
 }
 .terminal-grip {
   position: absolute;

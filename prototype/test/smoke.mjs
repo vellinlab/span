@@ -1161,9 +1161,24 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
   await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
   await checkCompactComposer(page, 2);
+  assert.equal(await dockHeight(), 50);
   const compactTranscriptHeight = await transcript.evaluate(element => element.clientHeight);
   assert.ok(compactTranscriptHeight >= 18,
     `The running composer leaves room for a line above the compact terminal: ${compactTranscriptHeight}px.`);
+  await dockGrip.press('End');
+  assert.equal(await dockHeight(), 60, 'The terminal can still use its former height at 200%.');
+  assert.equal(await transcript.evaluate(element => element.clientHeight), compactTranscriptHeight - 10);
+  await dockGrip.press('Enter');
+  assert.equal(await dockHeight(), 50);
+  assert.equal(await transcript.evaluate(element => element.clientHeight), compactTranscriptHeight);
+  await page.waitForFunction(() => {
+    const host = document.querySelector('#workbench-terminal .terminal-canvas');
+    const frame = host.getBoundingClientRect();
+    const screen = host.querySelector('.xterm-screen')?.getBoundingClientRect();
+    const rows = host.querySelector('.xterm-rows');
+    return screen?.height > 0 && screen.bottom <= frame.bottom - 1.5 &&
+      rows && [...rows.children].some(row => row.textContent.trim());
+  }, null, { timeout: 5000 });
   assert.ok(await reasoningJump.evaluate(button => {
     const rect = button.getBoundingClientRect();
     const context = button.closest('.conversation').querySelector('.reasoning-strip').getBoundingClientRect();
