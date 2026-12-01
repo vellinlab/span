@@ -440,7 +440,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     const active = list?.querySelector('[aria-pressed="true"]');
     const dot = active?.querySelector('i');
     const label = active?.querySelector('.file-reference-name');
-    if (!dot || !label?.firstElementChild || list.scrollWidth <= list.clientWidth) return false;
+    const prefix = label?.firstElementChild;
+    if (!dot || !prefix || list.scrollWidth <= list.clientWidth) return false;
     const suffix = document.createRange();
     suffix.selectNode(label.lastChild);
     const outer = list.getBoundingClientRect();
@@ -448,7 +449,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     const marker = dot.getBoundingClientRect();
     return tab.left >= outer.left - 1 && tab.right <= outer.right + 1 &&
       marker.right <= outer.right && suffix.getBoundingClientRect().right < marker.left &&
-      label.textContent.endsWith('.md');
+      label.lastChild.textContent === '.md' &&
+      prefix.clientWidth >= 4 * parseFloat(getComputedStyle(prefix).fontSize) && prefix.scrollWidth > prefix.clientWidth;
   });
   await waitForVisibleDraftTab();
   await tabSwitch.waitFor();
@@ -500,6 +502,13 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       await oldChrome.evaluate(element => element.remove());
     }
   }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(width => Math.abs(innerWidth - width / 1.25) <= 2, standardWidth);
+  await waitForVisibleDraftTab();
+  await captureZoomed('-workspace-canvas-long-tab-125');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
+  await waitForVisibleDraftTab();
   await canvasTabs.hover();
   assert.notEqual(await tabBarColor(), idleTabBar, 'Hovering the tab strip reveals its scrollbar.');
   await page.mouse.move(0, 0);
@@ -511,6 +520,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const selectedDraft = tabPicker.getByRole('button', { pressed: true });
   assert.equal(await selectedDraft.getAttribute('aria-label'), longDraftName);
   assert.equal(await selectedDraft.getAttribute('aria-description'), '未保存');
+  assert.equal(await selectedDraft.locator('.file-reference-name').evaluate(label => label.lastChild.textContent), '编辑复查记录.md');
   await page.waitForFunction(() => document.activeElement.matches('.canvas-tab-picker [aria-pressed="true"]'));
   assert.ok(await tabPicker.evaluate(panel => {
     const header = panel.closest('.preview-tab-header').getBoundingClientRect();
