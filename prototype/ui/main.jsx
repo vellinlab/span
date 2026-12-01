@@ -730,7 +730,7 @@ function App() {
   }, []);
 
   function showPanel(kind, trigger = input.current, options = {}) {
-    if ((kind === 'compute' || options.usageScope) && panel?.kind === kind && panelTrigger.current === trigger) {
+    if ((kind === 'compute' || kind === 'permissions' || options.usageScope) && panel?.kind === kind && panelTrigger.current === trigger) {
       closePanel();
       return;
     }
@@ -954,7 +954,7 @@ function App() {
         return args ? work.send(args, effectiveOptions({ mode })) : true;
       }
       case '/permissions':
-        showPanel('settings');
+        showPanel('permissions');
         return true;
       case '/compact':
         await work.special((client, ref) => client.turns.compact(ref));
@@ -1456,7 +1456,8 @@ function App() {
                   {localFiles && <button type="button" className="icon-button composer-attach" aria-label="添加本机文件"
                     title={canSendImages ? '添加本机文件，也可在输入框粘贴截图' : '添加本机文件'}
                     disabled={!canAttach || pastingScreenshot} onClick={addFiles}><Paperclip size={16} /></button>}
-                  {connection === 'ready' && <ComposerPermission api={api} options={work.options} setOptions={work.setOptions} />}
+                  {connection === 'ready' && <ComposerPermission api={api} options={work.options}
+                    expanded={panel?.kind === 'permissions'} onSelect={onAgentMenuSelect} />}
                   <button type="button" className="composer-control connection" aria-label="主机" data-route={route || undefined}
                     aria-description="切换 Agent 与主机"
                     title={[backendName, host, connectionLabel, routeLabels[route], '切换 Agent 与主机'].filter(Boolean).join(' · ')}
