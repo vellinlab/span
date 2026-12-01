@@ -893,6 +893,21 @@ async function check(binary, label, trial) {
       await progress.waitFor();
       assert.equal(await group.getAttribute('aria-expanded'), 'true');
       assert.ok(await group.evaluate(element => element === document.activeElement));
+      if (label === 'candidate') {
+        await settleFrame(page);
+        const spacing = await progress.evaluate(line => {
+          const row = line.closest('.message');
+          const next = row.nextElementSibling;
+          const bounds = row.getBoundingClientRect();
+          return {
+            height: bounds.height,
+            lineHeight: parseFloat(getComputedStyle(line).lineHeight),
+            gap: next.getBoundingClientRect().top - bounds.bottom,
+          };
+        });
+        assert.ok(Math.abs(spacing.height - 28) <= 1 && spacing.lineHeight === 18 && Math.abs(spacing.gap) <= 1,
+          `Archived progress should keep its text spacing in a shorter row: ${JSON.stringify(spacing)}`);
+      }
       if (screenshot && trial === 0) await page.screenshot({ path: `${screenshot}-${label}-opened.png` });
       await group.press('Enter');
       await progress.waitFor({ state: 'detached' });

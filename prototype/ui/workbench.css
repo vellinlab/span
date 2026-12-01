@@ -552,6 +552,7 @@ p { margin-block: 0 12px; }
 }
 .message { position: absolute; inset: 0 0 auto; padding-block: 9px; }
 .message[data-kind]:not([data-kind="user"], [data-kind="message"]) { padding-block: 3px; }
+.message[data-kind="message"][data-grouped] { padding-block: 5px; }
 .message[data-kind]:not([data-kind="user"]) {
   padding-inline-start: calc(var(--depth, 0) * 15px);
 }
