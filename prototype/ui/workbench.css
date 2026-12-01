@@ -2044,6 +2044,13 @@ button.transcript-jump:is(:hover, :focus-visible) {
   .goal-editor { padding-block: 4px; }
 }
 @container conversation (max-height: 175px) and (max-width: 285px) {
+  .agent-reply > .prose {
+    & > :is(p, ul, ol):not(:last-child) { margin-block-end: 6px; }
+    & > .table-scroll:not(:first-child) { margin-block-start: 6px; }
+    & > .table-scroll:not(:last-child) { margin-block-end: 8px; }
+    & th { padding-block: 3px; }
+    & td { padding-block: 6px; }
+  }
   .transcript-viewport::before,
   .transcript-viewport:has(~ .transcript-jump-slot)::after { block-size: min(6px, 15%); }
   .transcript-viewport:has(+ .transcript-jump-slot > .transcript-jump)::after {
