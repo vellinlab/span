@@ -1397,8 +1397,9 @@ try {
   const activeModel = modelChoices.getByRole('option', { selected: true });
   assert.equal(await activeModel.textContent(), 'Fixture', 'The model list marks the model restored with the session');
   assert.ok(await activeModel.evaluate(element => document.activeElement === element));
-  const longModelOption = 'Fixture Tool-Using Agent Long Context';
-  assert.equal(await modelChoices.getByRole('option', { name: longModelOption, exact: true }).getAttribute('title'), longModelOption);
+  const longModelName = 'Fixture Tool-Using Agent Long Context';
+  const longModelChoice = modelChoices.getByRole('option', { name: longModelName, exact: true });
+  assert.equal(await longModelChoice.getAttribute('title'), longModelName);
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-composer-models.png') });
   await page.keyboard.press('End');
   const textModel = modelChoices.getByRole('option', { name: 'Fixture Text', exact: true });
@@ -2745,10 +2746,9 @@ try {
     await compute.waitFor({ state: 'detached' });
     assert.equal(await composer.inputValue(), splitDraft);
     await captureZoomedWindow(page, '-split-view-125');
-    const longModelName = 'Fixture Tool-Using Agent Long Context';
     await runtime.press('Enter');
     await quickModel.press('Enter');
-    await modelChoices.getByRole('option', { name: longModelName, exact: true }).click();
+    await longModelChoice.click();
     await closeCompute.press('Escape');
     await compute.waitFor({ state: 'detached' });
     assert.ok(await splitModel.evaluate(name => name.clientWidth > 24 && name.scrollWidth > name.clientWidth));
@@ -2757,6 +2757,8 @@ try {
     assert.equal(await runtime.getAttribute('title'), `${longModelName} · 推理 Extended Multi-Stage Context Analysis`);
     await runtime.press('Enter');
     await quickModel.press('Enter');
+    assert.ok(await longModelChoice.evaluate(option => option === document.activeElement && option.getAttribute('aria-selected') === 'true'));
+    await captureZoomedWindow(page, '-composer-models-split-125');
     await page.keyboard.press('Home');
     await page.keyboard.press('Enter');
     await closeCompute.press('Escape');
@@ -2782,7 +2784,40 @@ try {
     await runtime.locator('.composer-runtime-icon').waitFor();
     assert.match(await runtime.getAttribute('aria-description'), /^Fixture · 推理 中/);
     await runtime.press('Enter');
-    await quickModel.waitFor();
+    await quickModel.press('Enter');
+    await page.keyboard.press('Home');
+    for (let index = 0; index < 3; index++) await page.keyboard.press('ArrowDown');
+    assert.ok(await longModelChoice.evaluate(option => option === document.activeElement));
+    await page.keyboard.press('Enter');
+    assert.equal(await quickModel.getAttribute('aria-description'), longModelName);
+    await quickModel.press('Enter');
+    await captureZoomedWindow(page, '-composer-models-200');
+    const narrowModel = await longModelChoice.evaluate(option => {
+      const list = option.parentElement;
+      const visible = list.getBoundingClientRect();
+      const row = option.getBoundingClientRect();
+      const panel = list.closest('.runtime-picker').getBoundingClientRect();
+      const conversation = list.closest('.conversation').getBoundingClientRect();
+      const title = option.querySelector('span > span');
+      const shortTitle = option.nextElementSibling.querySelector('span > span');
+      const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
+      const checkmark = option.querySelector('svg').getBoundingClientRect();
+      return {
+        selectedAndFocused: option === document.activeElement && option.getAttribute('aria-selected') === 'true',
+        withinConversation: panel.top >= conversation.top && panel.bottom <= conversation.bottom,
+        scrollTop: list.scrollTop, rowTop: row.top - visible.top, rowBottom: visible.bottom - row.bottom,
+        listOverflow: list.scrollWidth - list.clientWidth, titleOverflow: title.scrollWidth - title.clientWidth,
+        lines: title.clientHeight / lineHeight, titleWidth: title.clientWidth, shortTitleWidth: shortTitle.clientWidth,
+        checkmarkGap: checkmark.left - title.getBoundingClientRect().right,
+      };
+    });
+    assert.ok(narrowModel.selectedAndFocused && narrowModel.withinConversation && narrowModel.scrollTop > 0 &&
+      narrowModel.rowTop >= -1 && narrowModel.rowBottom >= -1 &&
+      narrowModel.listOverflow === 0 && narrowModel.titleOverflow === 0 && narrowModel.lines >= 2 &&
+      narrowModel.titleWidth === narrowModel.shortTitleWidth && narrowModel.checkmarkGap >= 0,
+    `At 200% the selected long model wraps in view and keeps its check mark clear of the name: ${JSON.stringify(narrowModel)}`);
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Enter');
     await closeCompute.press('Escape');
     await compute.waitFor({ state: 'detached' });
     assert.ok(await runtime.evaluate(element => document.activeElement === element));
