@@ -2071,13 +2071,46 @@ button.transcript-jump:is(:hover, :focus-visible) {
     inset-inline-start: 50%;
     translate: -50% 0;
   }
-  .conversation:has(#reasoning-panel) .transcript-jump,
   .composer-wrap:has(#reasoning-panel) > .goal-strip { display: none; }
   #reasoning-panel {
     bottom: 4px;
     max-height: min(calc(100% - 8px), var(--panel-height));
     & > header { padding-block: 2px; }
     & .agent-panel-content { padding-block: 5px; }
+  }
+  .transcript-area:has(> .transcript-jump-slot > .transcript-jump) + .composer-wrap #reasoning-panel {
+    /* The panel controls share the strip with the centered jump button. */
+    bottom: calc(var(--jump-size) + 2 * var(--jump-gap));
+    max-height: min(calc(100% - var(--jump-size) - 3 * var(--jump-gap)), var(--panel-height));
+    & > header {
+      position: absolute;
+      inset: calc(100% + var(--jump-gap) + 1px) 0 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) var(--jump-size) minmax(0, 1fr);
+      align-items: center;
+      height: var(--jump-size);
+      padding: 0;
+      border: 0;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    & > header > strong {
+      display: block;
+      overflow: hidden;
+      padding-inline-start: 6px;
+      font-size: var(--text-meta);
+      font-weight: 400;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    & > header > :is(.reasoning-panel-progress, .panel-meta) { display: none; }
+    & > header > .icon-button {
+      grid-column: 3;
+      justify-self: end;
+      height: var(--jump-size);
+      pointer-events: auto;
+    }
+    & .agent-panel-content { padding-block: 4px; }
   }
   .composer-wrap { --short-draft-max-height: 24px; }
   .conversation:not(.conversation-empty) .composer-wrap:not(:has(> .approval[data-kind="approval"])) .composer-input {

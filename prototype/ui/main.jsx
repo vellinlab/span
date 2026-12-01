@@ -1262,7 +1262,7 @@ function App() {
   const returnToLatest = () => {
     jumpToLatest.current = true;
     setShowLatest(false);
-    if (reasoningArchived) closePanel({ restoreFocus: false });
+    if (reasoningOpen) closePanel({ restoreFocus: false });
   };
 
   async function archiveFromTitle() {
