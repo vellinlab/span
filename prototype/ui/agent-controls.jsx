@@ -59,7 +59,7 @@ export function commonAgentCommands(api, models, options) {
     ...(model?.tiers.length ? [['/fast', '切换速度档位']] : []),
     ...(api.modes?.some(mode => mode.id === 'plan') ? [['/plan', '切换规划模式，可附带任务']] : []),
     ...(api.permissions?.length ? [['/permissions', '选择会话权限']] : []),
-    ...(api.turns.compact ? [['/compact', '压缩上下文']] : []),
+    ...(api.turns.compact ? [['/compact', '腾出上下文窗口空间']] : []),
     ...(api.turns.review ? [['/review', '审查代码变更']] : []),
     ...(api.repository ? [['/diff', '查看工作区 Git 改动'], ['/diff turn', '查看最近一次会话补丁']] : []),
     ...(api.sessions.fork ? [['/fork', '复制当前会话']] : []),
