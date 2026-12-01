@@ -384,11 +384,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   }), 'The current file name fits in the narrow sidebar at 200%.');
   await captureZoomed('-code-header-overlay-200');
   const fileList = sidebar.locator('.file-list');
-  await fileList.hover();
-  await page.mouse.wheel(0, 360);
+  await currentFile.press('End');
   await page.waitForFunction(() => {
     const list = document.querySelector('.file-list');
-    return list.scrollHeight - list.clientHeight - list.scrollTop <= 1;
+    const last = Number(list.dataset.items) - 1;
+    return list.contains(document.activeElement) && Number(document.activeElement.dataset.fileIndex) === last;
   });
   const sidebarScrollTop = () => fileList.evaluate(async list => {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
