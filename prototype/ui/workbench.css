@@ -2331,6 +2331,15 @@ summary.extension-heading { cursor: pointer; }
 }
 :is(.excel-scroll, .pdf-page) { flex: 1; min-block-size: 0; overflow: auto; scrollbar-width: thin; }
 :is(.excel-scroll, .pdf-page):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+@media (forced-colors: none) {
+  .preview > header:has(+ .preview-content:focus-visible),
+  .document-toolbar:has(+ :is(.excel-scroll, .pdf-page):focus-visible) {
+    border-block-end-color: var(--accent);
+    box-shadow: inset 0 -1px var(--accent);
+  }
+  .preview-content:focus-visible,
+  .document-toolbar + :is(.excel-scroll, .pdf-page):focus-visible { outline: none; }
+}
 .pdf-toolbar { justify-content: space-between; font-variant-numeric: tabular-nums; }
 .pdf-page { padding: 14px var(--preview-gutter); scrollbar-gutter: stable both-edges; }
 .pdf-page canvas { display: block; max-inline-size: 100%; block-size: auto; margin-inline: auto; background: white; }
