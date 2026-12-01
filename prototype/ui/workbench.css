@@ -2268,7 +2268,7 @@ summary.extension-heading { cursor: pointer; }
 .canvas-confirm span { margin-inline-end: auto; }
 .canvas-confirm button { background: var(--selected); }
 :is(.preview-content, .canvas-rendered):has(> .code-file) { padding-inline-start: 0; }
-.code-file { display: flex; inline-size: max-content; min-inline-size: 100%; font: 12px/19px var(--mono); tab-size: 4; }
+.code-file { display: flex; inline-size: max-content; min-inline-size: 100%; font: 12px/19px var(--mono); }
 .code-line-numbers, .code-line::before {
   border-inline-end: 1px solid var(--line);
   background: var(--panel);
@@ -2290,7 +2290,12 @@ summary.extension-heading { cursor: pointer; }
 .code-file[data-wrap] > code { display: block; padding-inline-start: 0; white-space: normal; }
 .code-line { display: grid; grid-template-columns: max(32px, calc(var(--line-number-width) + 17px)) minmax(0, 1fr); }
 .code-line::before { content: attr(data-line) / ""; padding-inline: 8px; }
-.code-line > span { padding-inline-start: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-line > span {
+  padding-inline-start: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-indent: min(var(--continuation-indent), 20%) hanging;
+}
 .code-file :is(.hljs-comment, .hljs-quote) { color: #98a498; }
 .code-file :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal) { color: #d9b5ef; }
 .code-file :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: #b7d3a1; }

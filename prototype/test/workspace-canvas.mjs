@@ -69,13 +69,14 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const longCode = [
     'const workspace = {',
     '  target: "Windows and EL8",',
-    '  notes: "Compare the file preview, the session layout, and the terminal output at both window scales.",',
+    '\t  notes: "Compare the file preview, the session layout, and the terminal output at both window scales.",',
     '};',
     '',
     '/* Keep multiline comments readable:',
     '   Each source line has one number, even when some of its text continues on another visual line.',
     '*/',
     '',
+    '                    // A deeply nested source line still needs room for the rest of its text when the preview pane is narrow.',
     ...Array.from({ length: 70 }, (_, index) => `const result${index + 1} = verify(workspace);`),
     '',
   ].join('\n');
@@ -235,7 +236,39 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     return reader.scrollWidth === reader.clientWidth && longLine.offsetHeight > parseFloat(getComputedStyle(code).lineHeight)
       && Boolean(comment) && code.textContent.replaceAll('\r\n', '\n') === text;
   }, longCode), 'Wrapping keeps source lines and highlighting intact at 125% zoom.');
+  const wrapIndents = await source.evaluate(code => [
+    [3, 6], [7, 3], [10, 20],
+  ].map(([line, columns]) => {
+    const content = code.querySelector(`[data-line="${line}"] > span`);
+    const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const textRects = [];
+    for (let node; (node = walker.nextNode());) {
+      for (let index = 0; index < node.length; index++) {
+        if (/\s/.test(node.data[index])) continue;
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        textRects.push(range.getBoundingClientRect());
+      }
+    }
+    const first = textRects[0];
+    const continuation = textRects.find(rect => rect.top > first.top + first.height / 2);
+    const padding = parseFloat(getComputedStyle(content).paddingLeft);
+    const origin = content.getBoundingClientRect().left + padding;
+    const expected = Math.min(columns * first.width, 12 * first.width, (content.clientWidth - padding) * 0.2);
+    return { line, first: first.left - origin, sourceIndent: columns * first.width,
+      continuation: continuation ? continuation.left - origin : null, expected };
+  }));
+  for (const row of wrapIndents) {
+    assert.ok(Math.abs(row.first - row.sourceIndent) <= 1 && row.continuation !== null &&
+      Math.abs(row.continuation - row.expected) <= 1, `Source and continuation indentation: ${JSON.stringify(row)}`);
+  }
   await captureZoomed('-code-wrapped-125');
+  if (screenshot) {
+    const oldIndent = await page.addStyleTag({ content: '.code-line > span { text-indent: 0; }' });
+    try { await captureZoomed('-code-wrapped-125-before'); }
+    finally { await oldIndent.evaluate(element => element.remove()); }
+  }
   await source.evaluate(code => {
     code.closest('.preview-content').focus({ preventScroll: true });
     const range = document.createRange();
