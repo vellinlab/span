@@ -1366,7 +1366,12 @@ try {
     return document.activeElement === log && log.scrollHeight - log.clientHeight - log.scrollTop < 40;
   });
   assert.equal(await composer.inputValue(), longDraft);
-  await transcript.evaluate((log, top) => { log.scrollTop = top; }, beforeFeedback.top);
+  await transcript.hover({ position: { x: 12, y: 14 } });
+  await page.mouse.wheel(0, -640);
+  await page.waitForFunction(() => {
+    const log = document.querySelector('.timeline');
+    return log.scrollHeight - log.clientHeight - log.scrollTop >= 400;
+  });
   await reasoningJump.waitFor();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
