@@ -1229,6 +1229,18 @@ try {
   await goal.focus();
   await draftPreview.waitFor();
   assert.equal(await draftPreview.textContent(), `${longDraft.split('\n')[0]}…`);
+  const currentStep = '确认目标卡片和输入区之间的间距。';
+  const compactStep = liveReasoning.locator('.reasoning-preview');
+  assert.equal(await compactStep.getAttribute('title'), currentStep);
+  assert.ok(await compactStep.locator('bdi').evaluate(text => {
+    const view = text.parentElement.getBoundingClientRect();
+    const opening = document.createRange();
+    opening.setStart(text.firstChild, 0);
+    opening.setEnd(text.firstChild, '确认目标卡片'.length);
+    const prefix = opening.getBoundingClientRect();
+    return text.getBoundingClientRect().width > view.width &&
+      prefix.left >= view.left - 1 && prefix.right <= view.right + 1;
+  }), 'The clipped step keeps its action and object visible beside the delivery receipt.');
   assert.deepEqual(await compactReadingPosition(), beforeFeedback, 'Showing the receipt keeps the history line and viewport fixed.');
   const compactFrame = await captureZoomedWindow(page, '-composer-running-200');
   if (compactFrame) {
@@ -1268,6 +1280,24 @@ try {
   }
   await compactReceipt.waitFor({ state: 'detached' });
   assert.deepEqual(await compactReadingPosition(), beforeFeedback, 'Clearing the receipt keeps the history line and viewport fixed.');
+  await liveReasoning.press('Enter');
+  await compactProgress.getByText(currentStep, { exact: true }).waitFor();
+  const fullStep = reasoningBody.getByText(currentStep, { exact: false });
+  await fullStep.waitFor();
+  await reasoningBody.press('End');
+  assert.ok(await fullStep.evaluate(async paragraph => {
+    await new Promise(requestAnimationFrame);
+    const viewport = paragraph.closest('.agent-panel-content').getBoundingClientRect();
+    const { top, bottom } = paragraph.getBoundingClientRect();
+    return top >= viewport.top - 0.5 && bottom <= viewport.bottom + 0.5;
+  }), 'The full progress paragraph fits inside the scrollable detail viewport at 200%.');
+  await goal.waitFor({ state: 'hidden' });
+  await reasoningJump.waitFor({ state: 'hidden' });
+  await captureZoomedWindow(page, '-progress-details-200');
+  await reasoningBody.press('Escape');
+  await reasoningPanel.waitFor({ state: 'detached' });
+  assert.ok(await liveReasoning.evaluate(button => button === document.activeElement));
+  assert.deepEqual(await compactReadingPosition(), beforeFeedback, 'Reading the full step leaves the history in place.');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
   await liveReasoning.press('Enter');

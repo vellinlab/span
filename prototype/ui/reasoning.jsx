@@ -3,6 +3,16 @@ import { Check, ChevronDown, ListChecks } from 'lucide-react';
 import { Markdown, StreamingMarkdown } from './markdown.jsx';
 import { hasReasoningSection } from './timeline.js';
 
+let sentenceSegmenter;
+
+export const ReasoningPreview = memo(function ReasoningPreview({ text, id }) {
+  sentenceSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'sentence' });
+  const first = sentenceSegmenter.segment(text)[Symbol.iterator]().next().value;
+  // Retain the action at the start of a single step and the newest update in a longer report.
+  return <span id={id} className="reasoning-preview" data-clip-start={first?.segment.length < text.length || undefined}
+    title={text}><bdi>{text}</bdi></span>;
+});
+
 const ReasoningSections = memo(function ReasoningSections({ row, scroll }) {
   return <div className="reasoning-sections">{row.sections.map((text, index) => hasReasoningSection(row, index) &&
     <div key={index} className="reasoning-section">{scroll
@@ -60,7 +70,7 @@ export const ReasoningStrip = memo(function ReasoningStrip({ turnId, itemKey, pr
     aria-label="实时任务进度" aria-describedby={completed ? 'live-reasoning-preview live-reasoning-status' : 'live-reasoning-preview'} aria-expanded={expanded}
     aria-controls={expanded ? 'reasoning-panel' : undefined} onClick={toggle}>
     <Icon size={15} aria-hidden="true" />
-    <span id="live-reasoning-preview" className="reasoning-preview" title={preview}><bdi>{preview}</bdi></span>
+    <ReasoningPreview id="live-reasoning-preview" text={preview} />
     {completed && <span id="live-reasoning-status" className="reasoning-status">已完成</span>}
     {feedback && <span className="reasoning-feedback" aria-hidden="true" title={feedback}>{feedback}</span>}
     <ChevronDown size={13} className="reasoning-chevron" aria-hidden="true" />

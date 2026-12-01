@@ -1450,9 +1450,10 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .reasoning-strip[data-completed] { --progress-icon: var(--accent); }
 .reasoning-strip > svg:first-child { color: var(--progress-icon, var(--secondary)); }
 .reasoning-strip[aria-expanded="true"] .reasoning-chevron { transform: rotate(180deg); }
-.reasoning-preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-/* Clip the start of the isolated text in either reading direction. */
-.reasoning-preview:has(> bdi:dir(rtl)) { direction: ltr; }
+.reasoning-preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+.reasoning-preview:has(> bdi:dir(rtl)) { direction: rtl; }
+.reasoning-preview[data-clip-start] { direction: rtl; text-align: left; }
+.reasoning-preview[data-clip-start]:has(> bdi:dir(rtl)) { direction: ltr; }
 .goal-strip {
   display: flex;
   align-items: center;
@@ -2066,6 +2067,14 @@ button.transcript-jump:is(:hover, :focus-visible) {
     inset-inline-start: 50%;
     translate: -50% 0;
   }
+  .conversation:has(#reasoning-panel) .transcript-jump,
+  .composer-wrap:has(#reasoning-panel) > .goal-strip { display: none; }
+  #reasoning-panel {
+    bottom: 4px;
+    max-height: min(calc(100% - 8px), var(--panel-height));
+    & > header { padding-block: 2px; }
+    & .agent-panel-content { padding-block: 5px; }
+  }
   .composer-wrap { --short-draft-max-height: 24px; }
   .conversation:not(.conversation-empty) .composer-wrap:not(:has(> .approval[data-kind="approval"])) .composer-input {
     & > textarea:not(:focus):has(+ .composer-draft-preview) { opacity: 0; }
@@ -2078,6 +2087,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
     overflow: hidden;
     clip-path: inset(50%);
   }
+  .reasoning-strip[aria-expanded="false"] { gap: 6px; padding-inline: 7px; }
   .reasoning-strip[aria-expanded="false"] > .reasoning-feedback {
     display: block;
     max-inline-size: 45%;
