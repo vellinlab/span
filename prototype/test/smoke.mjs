@@ -1189,6 +1189,29 @@ try {
   await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
   await checkCompactComposer(page, 2);
   await checkCompactTitlebar(page);
+  const compactCatalog = page.getByTestId('session-catalog');
+  const compactSelection = compactCatalog.locator('.catalog-session[aria-current="true"]');
+  const catalogLayout = await compactSelection.evaluate(session => {
+    const workspace = session.closest('.catalog-group').querySelector('.catalog-workspace');
+    const catalog = session.closest('.workspaces');
+    const workspaceName = workspace.querySelector('span');
+    const sessionName = session.querySelector('span');
+    const chevron = workspace.querySelector('.group-chevron');
+    const rect = element => element.getBoundingClientRect();
+    const arrow = rect(chevron);
+    const target = document.elementFromPoint((arrow.left + arrow.right) / 2, (arrow.top + arrow.bottom) / 2);
+    const fits = label => label.clientWidth > 0 && label.scrollWidth === label.clientWidth;
+    return {
+      workspace: workspaceName.textContent,
+      session: sessionName.textContent,
+      namesFit: fits(workspaceName) && fits(sessionName),
+      rowsVisible: rect(workspace).top >= rect(catalog).top && rect(session).bottom <= rect(catalog).bottom,
+      nested: rect(sessionName).left - rect(workspaceName).left >= 6,
+      expandTarget: arrow.width > 0 && arrow.left > rect(workspaceName).right && workspace.contains(target),
+    };
+  });
+  assert.ok(catalogLayout.namesFit && catalogLayout.rowsVisible && catalogLayout.nested && catalogLayout.expandTarget,
+    `At 200% the workspace and current session fit beside the scroll bar: ${JSON.stringify(catalogLayout)}`);
   assert.equal(await dockHeight(), 50);
   const compactTranscriptHeight = await transcript.evaluate(element => element.clientHeight);
   assert.ok(compactTranscriptHeight >= 18,
