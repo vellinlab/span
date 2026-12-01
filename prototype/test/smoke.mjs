@@ -35,6 +35,25 @@ async function captureZoomedWindow(page, suffix) {
   await writeFile(screenshot.replace(/\.png$/, suffix + '.png'), Buffer.from(png, 'base64'));
 }
 
+async function checkCompactComposer(page, actionCount) {
+  const layout = await page.locator('.composer-bar').evaluate(bar => {
+    const bounds = bar.getBoundingClientRect();
+    const actions = bar.querySelector('.composer-actions');
+    const actionBounds = actions.getBoundingClientRect();
+    const center = rect => (rect.top + rect.bottom) / 2;
+    const controls = [...bar.children].filter(element => element.matches('button, .agent-menu'))
+      .map(element => element.getBoundingClientRect());
+    return {
+      actions: actions.querySelectorAll('button').length,
+      aligned: controls.every(rect => Math.abs(center(rect) - center(actionBounds)) <= 1),
+      fits: controls.every(rect => rect.left >= bounds.left && rect.right <= actionBounds.left)
+        && Math.abs(actionBounds.right - bounds.right) <= 1,
+    };
+  });
+  assert.deepEqual(layout, { actions: actionCount, aligned: true, fits: true },
+    'At 200% the composer keeps its controls in one row, with the main actions on the right.');
+}
+
 async function checkQuotaFill(meter, remaining) {
   const png = await meter.screenshot();
   const fill = await app.evaluate(({ nativeImage }, data) => {
@@ -1115,6 +1134,12 @@ try {
   assert.equal(await draftHeight(), 24);
   assert.equal(await composer.inputValue(), longDraft);
   assert.equal(await page.locator('.terminal-panel').evaluate(panel => panel.clientHeight), compactTerminalHeight);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
+  await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
+  await checkCompactComposer(page, 2);
+  await captureZoomedWindow(page, '-composer-running-200');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
   await liveReasoning.press('Enter');
   await compactProgress.waitFor();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
@@ -2783,6 +2808,10 @@ try {
     await page.waitForFunction(() => innerWidth >= 360 && innerWidth < 395);
     await runtime.locator('.composer-runtime-icon').waitFor();
     assert.match(await runtime.getAttribute('aria-description'), /^Fixture · 推理 中/);
+    await composer.fill(splitDraft);
+    await checkCompactComposer(page, 1);
+    await captureZoomedWindow(page, '-composer-ready-200');
+    await composer.fill('');
     await runtime.press('Enter');
     await quickModel.press('Enter');
     await page.keyboard.press('Home');
@@ -2833,6 +2862,30 @@ try {
     }), 'At 200% zoom the feature menu fits the conversation and scrolls to the selected entry');
     await compactAgentMenu.locator('button').last().press('Escape');
     await compactAgentMenu.waitFor({ state: 'detached' });
+    const sidebarHeading = page.locator('.sidebar .section-heading');
+    const checkSidebarHeading = async (heading, action) => {
+      await sidebarHeading.getByText(heading, { exact: true }).waitFor();
+      const toggle = sidebarHeading.getByRole('button', { name: action, exact: true });
+      assert.equal(await toggle.getAttribute('title'), action);
+      assert.ok(await toggle.evaluate(button => {
+        const row = button.parentElement;
+        const heading = row.querySelector('strong');
+        const folder = button.nextElementSibling;
+        const [titleBounds, actionBounds, folderBounds, rowBounds] = [heading, button, folder, row]
+          .map(element => element.getBoundingClientRect());
+        return getComputedStyle(button.querySelector('span')).display === 'none' &&
+          button.querySelector('svg').getBoundingClientRect().width > 0 &&
+          titleBounds.height <= 21 && titleBounds.right <= actionBounds.left &&
+          actionBounds.right <= folderBounds.left && folderBounds.right <= rowBounds.right;
+      }), 'The sidebar heading and both actions fit without breaking Chinese labels.');
+      return toggle;
+    };
+    const archive = await checkSidebarHeading('工作区', '已归档');
+    await archive.press('Enter');
+    const browse = await checkSidebarHeading('已归档', '查看会话');
+    await captureZoomedWindow(page, '-sidebar-archive-200');
+    await browse.press('Enter');
+    await sidebarHeading.getByText('工作区', { exact: true }).waitFor();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), previousSize);
   }
