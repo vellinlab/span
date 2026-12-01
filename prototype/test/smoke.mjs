@@ -2796,19 +2796,22 @@ try {
       const list = option.parentElement;
       const visible = list.getBoundingClientRect();
       const row = option.getBoundingClientRect();
+      const panel = list.closest('.runtime-picker').getBoundingClientRect();
+      const conversation = list.closest('.conversation').getBoundingClientRect();
       const title = option.querySelector('span > span');
       const shortTitle = option.nextElementSibling.querySelector('span > span');
       const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
       const checkmark = option.querySelector('svg').getBoundingClientRect();
       return {
         selectedAndFocused: option === document.activeElement && option.getAttribute('aria-selected') === 'true',
+        withinConversation: panel.top >= conversation.top && panel.bottom <= conversation.bottom,
         scrollTop: list.scrollTop, rowTop: row.top - visible.top, rowBottom: visible.bottom - row.bottom,
         listOverflow: list.scrollWidth - list.clientWidth, titleOverflow: title.scrollWidth - title.clientWidth,
         lines: title.clientHeight / lineHeight, titleWidth: title.clientWidth, shortTitleWidth: shortTitle.clientWidth,
         checkmarkGap: checkmark.left - title.getBoundingClientRect().right,
       };
     });
-    assert.ok(narrowModel.selectedAndFocused && narrowModel.scrollTop > 0 &&
+    assert.ok(narrowModel.selectedAndFocused && narrowModel.withinConversation && narrowModel.scrollTop > 0 &&
       narrowModel.rowTop >= -1 && narrowModel.rowBottom >= -1 &&
       narrowModel.listOverflow === 0 && narrowModel.titleOverflow === 0 && narrowModel.lines >= 2 &&
       narrowModel.titleWidth === narrowModel.shortTitleWidth && narrowModel.checkmarkGap >= 0,
