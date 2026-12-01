@@ -1137,6 +1137,20 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .composer-wrap:has(.approval) .composer:not(:focus-within) {
   background: var(--panel);
 }
+.composer-input { position: relative; }
+.composer-input :is(textarea, .composer-draft-preview) {
+  padding: 1px 2px;
+  line-height: 22px;
+}
+.composer-draft-preview {
+  display: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
 .composer textarea {
   display: block;
   width: 100%;
@@ -1144,8 +1158,6 @@ button.transcript-jump:is(:hover, :focus-visible) {
   field-sizing: content;
   min-height: 32px;
   max-height: max(48px, min(156px, 25cqb));
-  padding: 1px 2px;
-  line-height: 22px;
   background: transparent;
   border: none;
   outline: none;
@@ -2043,6 +2055,10 @@ button.transcript-jump:is(:hover, :focus-visible) {
     translate: -50% 0;
   }
   .composer-wrap { --short-draft-max-height: 24px; }
+  .conversation:not(.conversation-empty) .composer-wrap:not(:has(> .approval[data-kind="approval"])) .composer-input {
+    & > textarea:not(:focus):has(+ .composer-draft-preview) { opacity: 0; }
+    & > textarea:not(:focus) + .composer-draft-preview { display: block; }
+  }
   .composer-wrap:has(> .reasoning-strip[aria-expanded="false"]) .composer-status[data-reasoning-feedback] {
     position: absolute;
     inline-size: 1px;

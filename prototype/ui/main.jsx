@@ -51,9 +51,24 @@ function workspaceRelativePath(cwd, filename) {
 }
 
 const ComposerInput = memo(function ComposerInput({ input, value, placeholder, suggest, change, keyDown, paste, commandsId, activeCommandId }) {
-  return <textarea ref={input} rows={1} placeholder={placeholder} aria-label="消息" value={value}
-    aria-autocomplete="list" aria-controls={commandsId} aria-activedescendant={activeCommandId}
-    onFocus={() => suggest(true)} onBlur={() => suggest(false)} onChange={change} onKeyDown={keyDown} onPaste={paste} />;
+  const preview = useRef(null);
+  const draft = value.trim();
+  const firstLine = draft.match(/^[^\r\n]{1,160}/u)?.[0];
+  return <div className="composer-input">
+    <textarea ref={input} rows={1} placeholder={placeholder} aria-label="消息" value={value}
+      aria-autocomplete="list" aria-controls={commandsId} aria-activedescendant={activeCommandId}
+      onPointerDown={event => {
+        const field = event.currentTarget;
+        if (event.button !== 0 || field === field.ownerDocument.activeElement || !preview.current?.getClientRects().length) return;
+        // A click on the preview resumes editing at the original selection.
+        event.preventDefault();
+        field.focus({ preventScroll: true });
+      }}
+      onFocus={() => suggest(true)} onBlur={() => suggest(false)} onChange={change} onKeyDown={keyDown} onPaste={paste} />
+    {firstLine && <span ref={preview} className="composer-draft-preview" aria-hidden="true" dir="auto">
+      {firstLine.trimEnd()}{firstLine.length < draft.length ? '…' : ''}
+    </span>}
+  </div>;
 });
 
 function PreviewImage({ blob, name, scale, onLoad, onError }) {
