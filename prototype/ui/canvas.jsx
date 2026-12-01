@@ -1,6 +1,6 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Copy, Eye, Pencil, Save, X } from 'lucide-react';
-import { FileReferenceName } from './file-reference-name.jsx';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, Copy, Eye, Pencil, Save, X } from 'lucide-react';
+import { FileReferenceName, WorkspaceFileIcon } from './file-reference-name.jsx';
 import { FileMarkdown } from './markdown.jsx';
 import { TextFile } from './text-file.jsx';
 
@@ -78,8 +78,13 @@ export function useCanvas(refreshDirectory) {
 }
 
 export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previewName, previewPath }) {
+  const id = useId();
+  const group = useRef(null);
   const list = useRef(null);
   const current = useRef(null);
+  const picker = useRef(null);
+  const popover = useRef(null);
+  const [overflow, setOverflow] = useState(false);
   const selection = active ?? previewPath;
   const count = tabs.length;
   useLayoutEffect(() => {
@@ -92,15 +97,26 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
       if (bounds.left < viewport.left) strip.scrollLeft += Math.floor(bounds.left - viewport.left);
       else if (bounds.right > viewport.right) strip.scrollLeft += Math.ceil(bounds.right - viewport.right);
     };
-    reveal(current.current);
+    const measure = () => {
+      const width = group.current.clientWidth;
+      // Include the picker's space so it cannot cause its own overflow.
+      const next = width > 0 && strip.childElementCount > 1 && strip.scrollWidth > width;
+      const focused = document.activeElement;
+      if (!next && width && picker.current && (focused === picker.current || popover.current?.contains(focused))) {
+        const tab = current.current?.matches('button') ? current.current : strip.querySelector('button');
+        tab?.focus({ preventScroll: true });
+      }
+      setOverflow(next);
+      reveal(focused?.parentElement === strip ? focused : current.current);
+    };
+    measure();
     let frame;
     const scheduleReveal = () => {
       if (frame !== undefined) return;
       // Wait for the resized scrollport to settle before moving within it.
       frame = requestAnimationFrame(() => {
         frame = undefined;
-        const focused = document.activeElement;
-        reveal(focused?.parentElement === strip ? focused : current.current);
+        measure();
       });
     };
     const resize = new ResizeObserver(scheduleReveal);
@@ -115,20 +131,41 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
   }, [selection, count]);
-  return <div ref={list} className="canvas-tab-list" role="group" aria-label="右侧标签">
-    {tabs.map(tab => {
-      const name = tab.name.split('/').at(-1) || '未命名画布';
-      const path = tab.path || tab.name;
-      const selected = tab.id === active;
-      const dirty = canvasDirty(tab);
-      return <button type="button" key={tab.id} title={path} ref={selected ? current : null}
+  const entries = tabs.map(tab => ({ tab, name: tab.name.split('/').at(-1) || '未命名画布',
+    path: tab.path || tab.name, selected: tab.id === active, dirty: canvasDirty(tab) }));
+  return <div ref={group} className="canvas-tabs" onKeyDown={event => {
+    if (event.key === 'Escape' && popover.current?.matches(':popover-open')) event.stopPropagation();
+  }}>
+    <div ref={list} className="canvas-tab-list" role="group" aria-label="右侧标签">
+      {entries.map(({ tab, name, path, selected, dirty }) => <button type="button" key={tab.id} title={path} ref={selected ? current : null}
         aria-label={name} aria-description={dirty ? '未保存' : undefined} aria-pressed={selected} onClick={() => select(tab)}>
         <FileReferenceName name={name} path={path} />{dirty && <i title="未保存" aria-hidden="true" />}
-      </button>;
-    })}
-    {!active && previewName && <span className="canvas-preview-tab" ref={current} aria-current="true">
-      <FileReferenceName name={previewName} path={previewPath} />
-    </span>}
+      </button>)}
+      {!active && previewName && <span className="canvas-preview-tab" ref={current} aria-current="true">
+        <FileReferenceName name={previewName} path={previewPath} />
+      </span>}
+    </div>
+    {overflow && <>
+      <button ref={picker} type="button" className="icon-button canvas-tab-switch" popoverTarget={id}
+        aria-label="切换右侧标签" title="切换右侧标签"><ChevronDown size={15} aria-hidden="true" /></button>
+      <div ref={popover} id={id} className="canvas-tab-picker popup-surface" popover="auto" role="region"
+        aria-label="已打开的右侧标签" onToggle={event => {
+          if (event.nativeEvent.newState !== 'open') return;
+          const panel = event.currentTarget;
+          (panel.querySelector('[aria-pressed="true"]') || panel.querySelector('button'))?.focus();
+        }}>
+        {entries.map(({ tab, name, path, selected, dirty }) => <button type="button" key={tab.id} title={path}
+          aria-label={name} aria-description={dirty ? '未保存' : undefined} aria-pressed={selected} onClick={() => {
+            popover.current.hidePopover();
+            select(tab);
+          }}>
+          <WorkspaceFileIcon path={path} size={15} />
+          <FileReferenceName name={name} path={path} />
+          {dirty && <i title="未保存" aria-hidden="true" />}
+          {selected && <Check className="canvas-tab-check" size={14} aria-hidden="true" />}
+        </button>)}
+      </div>
+    </>}
   </div>;
 });
 

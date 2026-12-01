@@ -427,9 +427,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
   const activeTab = canvasTabs.getByRole('button', { pressed: true });
+  const tabSwitch = preview.getByRole('button', { name: '切换右侧标签', exact: true });
   assert.equal(await activeTab.getAttribute('aria-description'), '未保存');
   assert.ok(await canvasTabs.evaluate(list => list.scrollWidth === list.clientWidth),
     'Two short tabs fit without a scrollbar in the 252-pixel pane.');
+  await tabSwitch.waitFor({ state: 'hidden' });
   const longDraftName = '工作台发布检查和多平台并排编辑复查记录.md';
   const canvasFilename = preview.getByRole('textbox', { name: '文件名', exact: true });
   await canvasFilename.fill(longDraftName);
@@ -449,8 +451,10 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       label.textContent.endsWith('.md');
   });
   await waitForVisibleDraftTab();
+  await tabSwitch.waitFor();
   await grip.dblclick();
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, standardPaneWidth);
+  await tabSwitch.waitFor({ state: 'hidden' });
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
   await waitForVisibleDraftTab().catch(async error => {
@@ -501,6 +505,34 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.mouse.move(0, 0);
   await activeTab.focus();
   assert.notEqual(await tabBarColor(), idleTabBar, 'Keyboard focus keeps the tab scrollbar visible.');
+  const tabPicker = preview.getByRole('region', { name: '已打开的右侧标签', exact: true });
+  await tabSwitch.press('Enter');
+  await tabPicker.waitFor();
+  const selectedDraft = tabPicker.getByRole('button', { pressed: true });
+  assert.equal(await selectedDraft.getAttribute('aria-label'), longDraftName);
+  assert.equal(await selectedDraft.getAttribute('aria-description'), '未保存');
+  await page.waitForFunction(() => document.activeElement.matches('.canvas-tab-picker [aria-pressed="true"]'));
+  assert.ok(await tabPicker.evaluate(panel => {
+    const header = panel.closest('.preview-tab-header').getBoundingClientRect();
+    const bounds = panel.getBoundingClientRect();
+    return bounds.left >= header.left && bounds.right <= header.right && bounds.top >= header.bottom;
+  }), 'The tab picker fits below the preview header inside the pane.');
+  await captureZoomed('-workspace-canvas-tab-picker');
+  await page.keyboard.press('Escape');
+  await tabPicker.waitFor({ state: 'hidden' });
+  assert.ok(await tabSwitch.evaluate(element => element === document.activeElement), 'Escape returns to the tab switcher.');
+  assert.equal(await canvasFilename.inputValue(), longDraftName);
+  await tabSwitch.press('Enter');
+  await page.waitForFunction(() => document.activeElement.matches('.canvas-tab-picker [aria-pressed="true"]'));
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(await tabPicker.getByRole('button', { name: 'runner.js', exact: true })
+    .evaluate(element => element === document.activeElement));
+  await page.keyboard.press('Enter');
+  await tabPicker.waitFor({ state: 'hidden' });
+  assert.equal(await editor.inputValue(), edited);
+  await canvasTabs.getByRole('button', { name: longDraftName, exact: true }).press('Enter');
+  assert.equal(await canvasFilename.inputValue(), longDraftName);
+  assert.match(await editor.inputValue(), /并排编辑时保留会话/);
   const narrowNamingToolbar = minWidth => mode.evaluate((group, minWidth) => {
     const toolbar = group.closest('.canvas-toolbar');
     const name = toolbar.querySelector('input');
