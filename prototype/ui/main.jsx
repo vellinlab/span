@@ -1232,6 +1232,11 @@ function App() {
   const workspaceHint = [session?.cwd || cwd, branch && `Git 分支 · ${branch}`].filter(Boolean).join('\n');
   const previewToggleLabel = preview?.parked ? '继续预览' : '返回会话';
   const connectionLabel = connectionLabels[connection];
+  const feedback = composerFeedback && composerFeedback.scope === work.timelineScope() ? composerFeedback.text : undefined;
+  const composerStatus = connection !== 'ready' ? connectionLabel : interaction ? '' :
+    work.stopping ? '正在停止…' : pastingScreenshot ? '正在添加截图' :
+      feedback ?? (running && !showReasoning ? '正在处理' : '');
+  const reasoningFeedback = showReasoning && composerStatus === feedback ? feedback : undefined;
   const archiveLabel = work.archived ? '查看会话' : '已归档';
   const connectionError = connection === 'offline' && error;
   const sessionActions = refKey && (api?.sessions.rename || api?.sessions.fork || api?.sessions.archive);
@@ -1433,7 +1438,7 @@ function App() {
               <Interactions requests={work.requests} respond={work.respond} item={interactionItem} host={host}
                 focusTarget={interactionRegion} returnFocus={input} />
               {showReasoning && <ReasoningStrip turnId={liveReasoning.turnId} itemKey={liveReasoning.key}
-                preview={liveReasoning.preview} completed={liveReasoning.final}
+                preview={liveReasoning.preview} completed={liveReasoning.final} feedback={reasoningFeedback}
                 expanded={reasoningExpanded} hadFocus={reasoningHadFocus} toggle={onReasoningToggle} />}
               {goal && <GoalStrip ref={returnComposerFocus} objective={goal.objective} status={goal.status}
                 activeWithoutTurn={api?.goal?.activeWithoutTurn}
@@ -1469,11 +1474,8 @@ function App() {
                     <Network className="connection-icon" size={16} aria-hidden="true" />
                     <i className={connection} /><span>{backendName} · {host}</span><ChevronDown className="connection-chevron" size={12} />
                   </button>
-                  <span className="composer-status" role="status">{connection !== 'ready' ? connectionLabel :
-                    interaction ? '' :
-                      work.stopping ? '正在停止…' : pastingScreenshot ? '正在添加截图' :
-                        composerFeedback?.scope === work.timelineScope() ? composerFeedback.text :
-                        running && !showReasoning ? '正在处理' : ''}</span>
+                  <span className="composer-status" role="status"
+                    data-reasoning-feedback={reasoningFeedback ? '' : undefined}>{composerStatus}</span>
                   {connection === 'ready' && (api?.accountQuota || contextUsed !== undefined || contextLimit !== undefined) &&
                     <ComposerContext usedPercent={contextUsedPercent} expanded={panel?.usageScope === 'context'} onSelect={onAgentMenuSelect} />}
                   {connection === 'ready' && <ComposerRuntime models={work.models}

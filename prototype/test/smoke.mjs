@@ -1142,7 +1142,6 @@ try {
   assert.equal(await page.locator('.terminal-panel').evaluate(panel => panel.clientHeight), compactTerminalHeight);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
   await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
-  await captureZoomedWindow(page, '-composer-running-200');
   await checkCompactComposer(page, 2);
   const compactTranscriptHeight = await transcript.evaluate(element => element.clientHeight);
   assert.ok(compactTranscriptHeight >= 18,
@@ -1153,6 +1152,43 @@ try {
     return rect.bottom <= context.top && button.contains(document.elementFromPoint(
       (rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
   }), 'The jump remains reachable above the running composer at 200%.');
+  const composerStatus = page.locator('.composer-status');
+  await composerStatus.filter({ hasText: '已追加' }).waitFor({ state: 'detached' });
+  const lineText = await transcript.evaluate(element => {
+    const top = element.getBoundingClientRect().top;
+    const heading = [...element.querySelectorAll('.message .prose strong')]
+      .filter(node => /^第 \d+ 项/.test(node.textContent))
+      .sort((a, b) => Math.abs(a.getBoundingClientRect().top - top) - Math.abs(b.getBoundingClientRect().top - top))[0];
+    if (!heading) throw Error('No history heading near the compact reading area');
+    element.scrollTop += heading.getBoundingClientRect().top - top - 8;
+    return heading.textContent;
+  });
+  const compactLine = transcript.locator('.prose strong').filter({ hasText: lineText });
+  const compactReadingPosition = () => compactLine.evaluate(async heading => {
+    await new Promise(requestAnimationFrame);
+    const timeline = heading.closest('.timeline');
+    const viewport = timeline.getBoundingClientRect();
+    const fade = parseFloat(getComputedStyle(timeline.parentElement, '::before').blockSize);
+    const jump = timeline.closest('.conversation').querySelector('.transcript-jump').getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(heading);
+    const line = range.getBoundingClientRect();
+    return { top: timeline.scrollTop, height: viewport.height, lineOffset: line.top - viewport.top,
+      readable: line.top >= viewport.top + fade - 0.5 && line.bottom <= jump.top + 0.5 };
+  });
+  const beforeFeedback = await compactReadingPosition();
+  assert.ok(beforeFeedback.readable, `Keep a full text line visible at 200%: ${JSON.stringify(beforeFeedback)}`);
+  await composer.fill('在窄窗查看历史时核对追加回执。');
+  await composer.press('Enter');
+  const compactReceipt = liveReasoning.locator('.reasoning-feedback').filter({ hasText: /^已追加$/ });
+  await compactReceipt.waitFor();
+  await page.getByRole('status').filter({ hasText: '已追加' }).waitFor();
+  await composer.fill(longDraft);
+  await goal.focus();
+  assert.deepEqual(await compactReadingPosition(), beforeFeedback, 'Showing the receipt keeps the history line and viewport fixed.');
+  await captureZoomedWindow(page, '-composer-running-200');
+  await compactReceipt.waitFor({ state: 'detached' });
+  assert.deepEqual(await compactReadingPosition(), beforeFeedback, 'Clearing the receipt keeps the history line and viewport fixed.');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
   await liveReasoning.press('Enter');
