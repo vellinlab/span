@@ -199,7 +199,8 @@ function EffortPicker({ model, effort, setEffort }) {
       <strong>{label}{followingDefault && <small>默认</small>}</strong>
     </div>
     {levels.length > 1 && <div className="runtime-effort-rail">
-      <div className="runtime-effort-marks" aria-hidden="true">
+      <div className="runtime-effort-marks" aria-hidden="true"
+        style={{ '--effort-progress': `${active / (levels.length - 1) * 100}%` }}>
         {levels.map((choice, index) => <i key={choice.id} data-filled={index <= active} />)}
       </div>
       <input type="range" aria-label="推理强度" aria-valuetext={followingDefault ? `${label}（默认）` : label}
@@ -235,7 +236,7 @@ function RuntimeChoices({ id, label, choices, selected, onSelect }) {
     focusChoice(next);
   }}>
     {choices.map(({ id, label: name, detail, description }, index) => <button type="button" role="option" key={id} data-choice={id}
-      aria-selected={id === selected} tabIndex={index === active ? 0 : -1} title={description}
+      aria-selected={id === selected} tabIndex={index === active ? 0 : -1} title={description ? `${name}\n${description}` : name}
       onFocus={() => setActive(index)} onClick={() => onSelect(id)}>
       <span><span>{name}</span>{detail && <small>{detail}</small>}</span>
       {id === selected && <Check size={14} aria-hidden="true" />}

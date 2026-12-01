@@ -1340,10 +1340,43 @@ try {
   assert.ok(await runtime.locator('.composer-model-name').evaluate(label =>
     label.clientWidth > 0 && label.scrollWidth <= label.clientWidth), 'Narrow windows leave room for the model name');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-composer-runtime.png') });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
+  const effortMarks = compute.locator('.runtime-effort-marks');
+  const effortFill = () => effortMarks.evaluate(element =>
+    parseFloat(getComputedStyle(element).getPropertyValue('--effort-progress')));
+  assert.equal(await effortFill(), 60);
+  assert.ok(await effortMarks.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    const input = element.nextElementSibling;
+    const field = input.getBoundingClientRect();
+    const thumb = parseFloat(getComputedStyle(input).getPropertyValue('--effort-thumb-size'));
+    return element.children.length === 6 && Math.abs(bounds.left - field.left - thumb / 2) <= 0.5 &&
+      Math.abs(field.right - bounds.right - thumb / 2) <= 0.5 &&
+      getComputedStyle(element, '::before').backgroundImage.startsWith('linear-gradient');
+  }), 'The effort track follows the native thumb travel at 125%.');
+  await captureZoomedWindow(page, '-composer-runtime-125');
+  await quickEffort.press('End');
+  assert.equal(await quickEffort.getAttribute('aria-valuetext'), '最高');
+  assert.equal(await effortFill(), 100);
+  await quickEffort.press('Home');
+  assert.equal(await quickEffort.getAttribute('aria-valuetext'), '极低');
+  assert.equal(await effortFill(), 0);
+  const mark = await effortMarks.locator('i').nth(3).evaluate(element => {
+    const { x, y } = element.getBoundingClientRect();
+    return { x, y };
+  });
+  await page.mouse.click(mark.x, mark.y);
+  assert.equal(await quickEffort.getAttribute('aria-valuetext'), '高');
+  assert.equal(await effortFill(), 60);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
   await quickModel.press('Enter');
   const activeModel = modelChoices.getByRole('option', { selected: true });
   assert.equal(await activeModel.textContent(), 'Fixture', 'The model list marks the model restored with the session');
   assert.ok(await activeModel.evaluate(element => document.activeElement === element));
+  const longModelOption = 'Fixture Tool-Using Agent Long Context';
+  assert.equal(await modelChoices.getByRole('option', { name: longModelOption, exact: true }).getAttribute('title'), longModelOption);
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-composer-models.png') });
   await page.keyboard.press('End');
   const textModel = modelChoices.getByRole('option', { name: 'Fixture Text', exact: true });
