@@ -216,9 +216,11 @@ p { margin-block: 0 12px; }
   background: var(--accent);
   pointer-events: none;
 }
-:is(.sidebar-grip, .preview-grip):focus-visible { outline: none; }
+:is(.sidebar-grip, .preview-grip, .terminal-grip):focus-visible { outline: none; }
 :is(.sidebar-grip, .preview-grip):focus-visible::after {
   width: 5px;
+}
+:is(.sidebar-grip, .preview-grip, .terminal-grip):focus-visible::after {
   outline: 1px solid var(--accent);
   outline-offset: 2px;
 }
@@ -2104,14 +2106,27 @@ summary.extension-heading { cursor: pointer; }
 .terminal-grip::after {
   content: "";
   position: absolute;
-  inset: 4px 0 auto;
+  inset: 0;
   width: 30px;
-  margin-inline: auto;
-  border-top: 2px solid var(--activity-line);
-  border-radius: 2px;
+  height: 2px;
+  margin: auto;
+  border-radius: 3px;
+  background: var(--activity-line);
+  pointer-events: none;
 }
-.terminal-grip:is(:hover, :focus-visible, [data-dragging="true"])::after { border-top-color: var(--accent); }
-.terminal-grip:focus-visible { outline-offset: -3px; }
+.terminal-grip:is(:hover, :focus-visible, [data-dragging="true"])::after {
+  width: 36px;
+  height: 3px;
+  background: var(--accent);
+}
+.terminal-grip:focus-visible::after { height: 5px; }
+@media (forced-colors: active) {
+  .terminal-grip::after { forced-color-adjust: none; background: GrayText; }
+  .terminal-grip:is(:hover, :focus-visible, [data-dragging="true"])::after {
+    background: Highlight;
+    outline-color: Highlight;
+  }
+}
 .terminal-panel header { background: var(--panel); }
 .terminal-panel header > button:first-of-type { margin-inline-start: auto; }
 .terminal-panel header .terminal-insert { min-height: 28px; flex: none; white-space: nowrap; }
