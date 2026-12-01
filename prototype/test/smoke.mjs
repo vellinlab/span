@@ -771,19 +771,17 @@ try {
   assert.equal(await page.locator('#reasoning-panel').count(), 0);
   const reasoningJump = page.getByRole('button', { name: '滚到最新消息' });
   const agentToggle = page.getByRole('button', { name: '功能菜单', exact: true });
-  const jumpPlacement = (placement = 'center') => reasoningJump.evaluate((button, placement) => {
+  const jumpPlacement = () => reasoningJump.evaluate(button => {
     const conversation = button.closest('.conversation');
     const { top, bottom, left, right } = button.getBoundingClientRect();
     const x = (left + right) / 2, y = (top + bottom) / 2;
-    if (button.closest('.composer') || !button.contains(document.elementFromPoint(x, y))) return false;
-    if (placement !== 'center') {
-      const header = button.closest(placement)?.querySelector('header').getBoundingClientRect();
-      return header && top >= header.top && bottom <= header.bottom && left >= header.left && right <= header.right;
-    }
+    if (!button.matches('.conversation > .transcript-jump-slot > button') ||
+      !button.contains(document.elementFromPoint(x, y))) return false;
     const timeline = conversation.querySelector('.timeline').getBoundingClientRect();
-    const controls = conversation.querySelector('.reasoning-strip, .goal-strip, .composer').getBoundingClientRect();
+    const controls = [...conversation.querySelectorAll('.approval, .reasoning-strip, .goal-strip, .composer')]
+      .find(element => element.getClientRects().length).getBoundingClientRect();
     return top >= timeline.bottom && bottom <= controls.top && Math.abs(x - (timeline.left + timeline.right) / 2) <= 1;
-  }, placement);
+  });
   const toolbarBeforeScrolling = await page.locator('.composer-bar').boundingBox();
   const viewportBeforeScrolling = await transcript.boundingBox();
   assert.equal(await reasoningJump.count(), 0);
@@ -814,6 +812,7 @@ try {
   await reasoningJump.hover();
   await jumpArrow.waitFor();
   await jumpDots.waitFor({ state: 'hidden' });
+  assert.ok(await jumpPlacement(), 'Hover keeps the arrow in the same centered control');
   await page.mouse.move(0, 0);
   await jumpDots.waitFor();
   await reasoningJump.focus();
@@ -900,7 +899,7 @@ try {
   await compactProgress.locator('svg').waitFor();
   await reasoningPanel.locator('header > strong').waitFor({ state: 'hidden' });
   await liveReasoning.waitFor({ state: 'hidden' });
-  assert.ok(await jumpPlacement('#reasoning-panel'), 'The process header keeps the jump button reachable at 125%');
+  assert.ok(await jumpPlacement(), 'The centered jump button stays reachable with process details open at 125%');
   assert.ok(await reasoningPanel.evaluate(panel => {
     const bounds = panel.getBoundingClientRect();
     const above = bounds.top - document.querySelector('.timeline').getBoundingClientRect().top;
@@ -944,16 +943,21 @@ try {
   await goalPanel.locator('header .goal-panel-status').getByText('进行中', { exact: true }).waitFor();
   await composer.focus();
   assert.equal(await draftHeight(), 46);
-  assert.ok(await jumpPlacement('#goal-panel'), 'The Goal header keeps the jump button reachable at 125%');
-  assert.ok(await goalPanel.evaluate(panel => {
+  assert.ok(await jumpPlacement(), 'The centered jump button stays reachable with Goal details open at 125%');
+  const zoomedGoal = await goalPanel.evaluate(panel => {
     const above = panel.getBoundingClientRect().top - document.querySelector('.timeline').getBoundingClientRect().top;
     const details = panel.querySelector('.agent-panel-content');
-    const line = parseFloat(getComputedStyle(details.querySelector('.goal-objective')).lineHeight);
-    return above >= 34 && details.clientHeight - 4 >= line;
-  }), 'Keep the Goal and conversation readable with a long draft and a visible terminal at 125%.');
+    return { above, detail: details.clientHeight - 4, line: parseFloat(getComputedStyle(details.querySelector('.goal-objective')).lineHeight) };
+  });
+  await captureZoomedWindow(page, '-goal-jump-125');
+  assert.ok(zoomedGoal.above >= 34 && zoomedGoal.detail >= zoomedGoal.line,
+    `Goal and conversation reading space with a long draft and a visible terminal at 125%: ${JSON.stringify(zoomedGoal)}`);
   await editGoal.press('Enter');
   await goalInput.fill(longGoal);
-  assert.ok(await goalInput.evaluate(field => field === document.activeElement && field.clientHeight >= 42));
+  const zoomedEditor = await goalInput.evaluate(field => ({ focused: field === document.activeElement, height: field.clientHeight }));
+  assert.ok(zoomedEditor.focused && zoomedEditor.height >= 42,
+    `Goal editor reading space and focus at 125%: ${JSON.stringify(zoomedEditor)}`);
+  assert.ok(await jumpPlacement(), 'The centered jump button stays reachable while editing a Goal at 125%');
   await goalInput.press('Escape');
   await goalPanel.waitFor({ state: 'detached' });
   assert.ok(await goal.evaluate(button => button === document.activeElement));
@@ -1078,7 +1082,7 @@ try {
   await reasoningPanel.getByText('已归档', { exact: true }).waitFor();
   assert.ok(await composer.evaluate(element => element === document.activeElement));
   assert.ok(Math.abs(await transcript.evaluate(element => element.scrollTop) - restoredReasoningAnchor) <= 2);
-  assert.ok(await jumpPlacement('#reasoning-panel'), 'The archived process header keeps the jump button reachable');
+  assert.ok(await jumpPlacement(), 'The centered jump button stays reachable with archived process details open');
   await jumpArrow.waitFor();
   assert.equal(await jumpDots.count(), 0);
   await reasoningJump.press('Enter');
@@ -1643,7 +1647,7 @@ try {
   });
   assert.ok(compactApproval.history >= 44 && compactApproval.terminal >= 70 && compactApproval.scope && compactApproval.command &&
     compactApproval.order && compactApproval.action, `Approval layout at the minimum window size: ${JSON.stringify(compactApproval)}`);
-  assert.ok(await jumpPlacement('.approval'), 'The approval header leaves the remaining transcript unobstructed');
+  assert.ok(await jumpPlacement(), 'The centered jump button stays above the approval and clear of the transcript');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-approval-compact.png') });
   const approvalDetails = approval.getByRole('group', { name: '操作详情' });
   await approval.focus();
@@ -1694,6 +1698,7 @@ try {
   });
   assert.ok(answerLayout.fieldsFit && answerLayout.canSubmit && answerLayout.history >= 19 && answerLayout.composerFits,
     `Answer layout with the terminal open at 125%: ${JSON.stringify(answerLayout)}`);
+  assert.ok(await jumpPlacement(), 'The centered jump button stays above the answer form at 125%');
   await captureZoomedWindow(page, '-question-compact-125');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
@@ -2602,6 +2607,7 @@ try {
   assert.ok(await failedAgent.evaluate(detail => detail.getBoundingClientRect().bottom <=
     detail.closest('.agent-panel-content').getBoundingClientRect().bottom + 1),
     'Both lines of the failure detail should be visible in the narrow roster');
+  assert.equal(await latest.count(), 0, 'The roster uses the conversation space while its panel is open');
   const rosterBounds = await agents.boundingBox();
   const agentDetails = agents.getByRole('group', { name: '代理与团队明细' });
   await agents.getByRole('button', { name: '关闭面板' }).press('Tab');
