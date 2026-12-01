@@ -3663,6 +3663,26 @@ try {
   await page.waitForFunction(() => document.querySelector('main').offsetWidth === 368);
   await previewGrip.dblclick();
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, splitWidth);
+  await previewGrip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  assert.deepEqual(await previewFolder.evaluate(folder => {
+    const [parent, leaf] = folder.children;
+    const filename = folder.previousElementSibling.querySelector('.file-reference-name');
+    const suffix = document.createRange();
+    suffix.selectNode(filename.lastChild);
+    return {
+      parentClipped: parent.scrollWidth > parent.clientWidth,
+      leafVisible: leaf.clientWidth > 0 && leaf.scrollWidth === leaf.clientWidth,
+      leaf: leaf.textContent,
+      suffixVisible: suffix.getBoundingClientRect().right <= filename.getBoundingClientRect().right + 1,
+      suffix: filename.lastChild.textContent,
+    };
+  }), { parentClipped: true, leafVisible: true, leaf: '/interface-review', suffixVisible: true, suffix: 'cklist.md' });
+  assert.equal(await previewFolder.getAttribute('title'), 'workbench-guides/interface-review');
+  await previewContent.focus();
+  await captureZoomedWindow(page, '-preview-directory-compact');
+  await previewGrip.dblclick();
+  await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, splitWidth);
   const layoutDraft = '展开文件预览时保留这条草稿。';
   await composer.fill(layoutDraft);
   await preview.getByRole('button', { name: '展开预览', exact: true }).click();

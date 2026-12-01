@@ -1239,6 +1239,7 @@ function App() {
   const previewSeparator = previewPath?.lastIndexOf('/') ?? -1;
   const previewName = previewPath?.slice(previewSeparator + 1);
   const previewDirectory = previewSeparator >= 0 ? previewPath.slice(0, previewSeparator) : null;
+  const previewDirectorySplit = Math.max(0, previewDirectory?.lastIndexOf('/') ?? 0);
   const editablePreview = preview?.root && (preview.kind === 'markdown' || preview.kind === 'text');
   const host = config?.ssh || '本机';
   const backendName = agentBackends.find(item => item.id === config?.backend)?.label ?? 'Codex';
@@ -1533,8 +1534,11 @@ function App() {
               previewName={previewName} previewPath={previewPath} select={selectCanvasTab} /> : <>
               <WorkspaceFileIcon path={previewPath ?? ''} kind={preview.kind} size={16} />
               <div className="preview-location">
-                <strong><FileReferenceName name={previewName || '未命名画布'} path={previewPath ?? ''} /></strong>
-                {previewDirectory && <span className="preview-directory" title={previewDirectory}>{previewDirectory}</span>}
+                <strong><FileReferenceName name={previewName || '未命名画布'} path={previewPath ?? ''} preserveExtension="short" /></strong>
+                {previewDirectory && <span className="preview-directory" title={previewDirectory}>
+                  {previewDirectorySplit > 0 && <span>{previewDirectory.slice(0, previewDirectorySplit)}</span>}
+                  <span>{previewDirectory.slice(previewDirectorySplit)}</span>
+                </span>}
               </div>
             </>}
             <div className="preview-actions">
