@@ -2791,7 +2791,8 @@ try {
     await page.keyboard.press('Enter');
     assert.equal(await quickModel.getAttribute('aria-description'), longModelName);
     await quickModel.press('Enter');
-    assert.ok(await longModelChoice.evaluate(option => {
+    await captureZoomedWindow(page, '-composer-models-200');
+    const narrowModel = await longModelChoice.evaluate(option => {
       const list = option.parentElement;
       const visible = list.getBoundingClientRect();
       const row = option.getBoundingClientRect();
@@ -2799,13 +2800,19 @@ try {
       const shortTitle = option.nextElementSibling.querySelector('span > span');
       const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
       const checkmark = option.querySelector('svg').getBoundingClientRect();
-      return option === document.activeElement && option.getAttribute('aria-selected') === 'true' &&
-        list.scrollTop > 0 && row.top >= visible.top - 1 && row.bottom <= visible.bottom + 1 &&
-        list.scrollWidth === list.clientWidth && title.scrollWidth === title.clientWidth &&
-        title.clientHeight >= 2 * lineHeight && title.clientWidth === shortTitle.clientWidth &&
-        checkmark.left >= title.getBoundingClientRect().right;
-    }), 'At 200% the selected long model wraps in view and keeps its check mark clear of the name.');
-    await captureZoomedWindow(page, '-composer-models-200');
+      return {
+        selectedAndFocused: option === document.activeElement && option.getAttribute('aria-selected') === 'true',
+        scrollTop: list.scrollTop, rowTop: row.top - visible.top, rowBottom: visible.bottom - row.bottom,
+        listOverflow: list.scrollWidth - list.clientWidth, titleOverflow: title.scrollWidth - title.clientWidth,
+        lines: title.clientHeight / lineHeight, titleWidth: title.clientWidth, shortTitleWidth: shortTitle.clientWidth,
+        checkmarkGap: checkmark.left - title.getBoundingClientRect().right,
+      };
+    });
+    assert.ok(narrowModel.selectedAndFocused && narrowModel.scrollTop > 0 &&
+      narrowModel.rowTop >= -1 && narrowModel.rowBottom >= -1 &&
+      narrowModel.listOverflow === 0 && narrowModel.titleOverflow === 0 && narrowModel.lines >= 2 &&
+      narrowModel.titleWidth === narrowModel.shortTitleWidth && narrowModel.checkmarkGap >= 0,
+    `At 200% the selected long model wraps in view and keeps its check mark clear of the name: ${JSON.stringify(narrowModel)}`);
     await page.keyboard.press('Home');
     await page.keyboard.press('Enter');
     await closeCompute.press('Escape');
