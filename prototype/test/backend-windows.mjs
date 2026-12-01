@@ -109,5 +109,5 @@ stream_max_retries = 0
 } finally {
   await stop(shared);
   await stop(gateway);
-  await rm(fixture, { recursive: true, force: true, maxRetries: 3 });
+  await rm(fixture, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
 }

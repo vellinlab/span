@@ -401,18 +401,18 @@ try {
       const frame = host.getBoundingClientRect();
       const screen = viewport.getBoundingClientRect();
       const padding = getComputedStyle(host);
+      const bottom = frame.bottom - parseFloat(padding.paddingBottom) - screen.bottom;
+      const right = frame.right - parseFloat(padding.paddingRight) - screen.right;
+      // The CSS layout can update a frame before xterm fits its character grid.
+      if (bottom < -0.5 || right < -0.5) return false;
       return {
         fontSize: getComputedStyle(line).fontSize,
         rows: rows.childElementCount,
-        bottom: frame.bottom - parseFloat(padding.paddingBottom) - screen.bottom,
-        right: frame.right - parseFloat(padding.paddingRight) - screen.right,
       };
-    });
+    }, null, { timeout: 5_000 });
     const grid = await sample.jsonValue();
     await sample.dispose();
     assert.equal(grid.fontSize, '12px');
-    assert.ok(grid.bottom >= -0.5 && grid.right >= -0.5,
-      `Terminal rows and columns stay within the padded content area: ${JSON.stringify(grid)}`);
     console.log(`Terminal text at 125%: ${grid.fontSize}, ${grid.rows} visible grid rows.`);
   } catch (error) {
     await captureZoomedWindow(page, '-terminal-dock-125-failed');
