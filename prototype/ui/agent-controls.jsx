@@ -300,7 +300,7 @@ function RuntimePicker({ models, options, setOptions, focus, onClose }) {
   const setOption = (name, value) => setOptions(current => ({ ...current, [name]: value || undefined }));
   const close = <button className="icon-button runtime-dismiss" type="button" aria-label="关闭面板" title="关闭"
     onClick={() => onClose()}><X size={14} aria-hidden="true" /></button>;
-  return <section ref={root} id="compute-panel" className="agent-panel runtime-picker popup-surface"
+  return <section ref={root} id="compute-panel" className="agent-panel runtime-picker popup-surface" data-view={view}
     aria-label={computeTitle} onKeyDown={event => {
       if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
       event.preventDefault();

@@ -1590,7 +1590,7 @@ p { margin-block: 0 12px; }
 .agent-panel { display: flex; flex-direction: column; font-size: var(--text-ui); }
 .runtime-picker {
   inset-inline-end: clamp(0px, 100cqi - 390px, 48px);
-  width: min(calc(100% - clamp(0px, 100cqi - 390px, 48px)), 258px);
+  width: min(calc(100% - clamp(0px, 100cqi - 390px, 48px)), var(--runtime-picker-width, 258px));
   max-height: min(100% - 10px, 315px);
   border-radius: 14px;
   background: var(--surface);
@@ -1721,6 +1721,16 @@ p { margin-block: 0 12px; }
 .runtime-choices button[aria-selected="true"] { background: var(--selected); }
 .runtime-choices button[aria-selected="true"] svg { color: var(--accent); }
 .runtime-choices button:focus-visible { outline-width: 1px; outline-offset: -1px; }
+.runtime-picker[data-view="models"] { --runtime-picker-width: 288px; }
+.runtime-picker[data-view="models"] .runtime-choices { scroll-padding-block: 5px; }
+.runtime-picker[data-view="models"] .runtime-choices button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px;
+}
+.runtime-picker[data-view="models"] .runtime-choices :is(button > span > span, small) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .runtime-picker.permission-picker {
   inset-inline: 0 auto;
   width: min(100%, 336px);
