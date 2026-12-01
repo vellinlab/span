@@ -1425,6 +1425,7 @@ p { margin-block: 0 12px; }
 .reasoning-strip[aria-expanded="true"] { background: var(--hover); }
 .reasoning-chevron { color: var(--muted); }
 .reasoning-status { flex: none; color: var(--muted); font-size: 11px; }
+.reasoning-feedback { display: none; }
 .reasoning-strip[data-completed] { --progress-icon: var(--accent); }
 .reasoning-strip > svg:first-child { color: var(--progress-icon, var(--secondary)); }
 .reasoning-strip[aria-expanded="true"] .reasoning-chevron { transform: rotate(180deg); }
@@ -2022,6 +2023,8 @@ p { margin-block: 0 12px; }
   .goal-editor { padding-block: 4px; }
 }
 @container conversation (max-height: 175px) and (max-width: 285px) {
+  .transcript-viewport::before,
+  .transcript-viewport:has(~ .transcript-jump-slot)::after { block-size: min(6px, 15%); }
   /* Keep the jump above the composer without taking a whole row from the transcript. */
   .transcript-jump-slot { position: relative; z-index: 1; min-block-size: 0; }
   .transcript-jump-slot .transcript-jump {
@@ -2031,6 +2034,23 @@ p { margin-block: 0 12px; }
     translate: -50% 0;
   }
   .composer-wrap { --short-draft-max-height: 24px; }
+  .composer-wrap:has(> .reasoning-strip[aria-expanded="false"]) .composer-status[data-reasoning-feedback] {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .reasoning-strip[aria-expanded="false"] > .reasoning-feedback {
+    display: block;
+    max-inline-size: 45%;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--text-meta);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .reasoning-strip[aria-expanded="false"]:has(> .reasoning-feedback) > .reasoning-status { display: none; }
   .composer-wrap:has(> .reasoning-strip[aria-expanded="false"] + .goal-strip[aria-expanded="false"]) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 28px;

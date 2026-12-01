@@ -1229,6 +1229,10 @@ pub fn run() -> Result<()> {
                 let output = output.clone();
                 let background = background.clone();
                 let verify_layout = params["input"][0]["text"] == "验证流式会话与底部终端。";
+                let finish_layout = gate
+                    .as_ref()
+                    .filter(|path| verify_layout && path.join("hold-layout-review").is_file())
+                    .map(|path| path.join("finish-layout-review"));
                 thread::spawn(move || {
                     let mut answer = String::new();
                     let item = format!("{turn}-answer");
@@ -1316,6 +1320,9 @@ pub fn run() -> Result<()> {
                         {
                             return;
                         }
+                    }
+                    if let Some(path) = finish_layout {
+                        wait_for_stream_gate(&path, &background);
                     }
                     let done = background.swap(false, Ordering::AcqRel);
                     let _ = notice(

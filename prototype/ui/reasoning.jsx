@@ -46,7 +46,7 @@ export const ReasoningText = memo(function ReasoningText({ rows, scroll, archive
     <ReasoningSections key={row.key} row={row} scroll={scroll} />)}</div>;
 });
 
-export const ReasoningStrip = memo(function ReasoningStrip({ turnId, itemKey, preview, completed, expanded, toggle, hadFocus }) {
+export const ReasoningStrip = memo(function ReasoningStrip({ turnId, itemKey, preview, completed, feedback, expanded, toggle, hadFocus }) {
   const trigger = useRef(null);
   useLayoutEffect(() => {
     const button = trigger.current;
@@ -62,6 +62,7 @@ export const ReasoningStrip = memo(function ReasoningStrip({ turnId, itemKey, pr
     <Icon size={15} aria-hidden="true" />
     <span id="live-reasoning-preview" className="reasoning-preview" title={preview}><bdi>{preview}</bdi></span>
     {completed && <span id="live-reasoning-status" className="reasoning-status">已完成</span>}
+    {feedback && <span className="reasoning-feedback" aria-hidden="true" title={feedback}>{feedback}</span>}
     <ChevronDown size={13} className="reasoning-chevron" aria-hidden="true" />
   </button>;
 });
