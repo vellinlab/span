@@ -119,7 +119,7 @@ export const TerminalPanel = memo(function TerminalPanel({
     const terminal = new Terminal({
       scrollback: 2000,
       fontFamily: 'Cascadia Mono, Consolas, Liberation Mono, monospace',
-      fontSize: 13,
+      fontSize: 12,
       minimumContrastRatio: 4.5,
       theme: {
         background: '#171817', foreground: '#dedede',

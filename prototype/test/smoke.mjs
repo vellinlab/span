@@ -392,6 +392,12 @@ try {
   }), 'The taller terminal respects the conversation space at 125% zoom.');
   try {
     await reportReady.waitFor();
+    const grid = await reportReady.evaluate(line => ({
+      fontSize: getComputedStyle(line).fontSize,
+      rows: line.closest('.xterm-rows').childElementCount,
+    }));
+    assert.equal(grid.fontSize, '12px');
+    console.log(`Terminal text at 125%: ${grid.fontSize}, ${grid.rows} visible grid rows.`);
   } catch (error) {
     await captureZoomedWindow(page, '-terminal-dock-125-failed');
     const dock = await mountedTerminal.evaluate(element => {
