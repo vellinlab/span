@@ -1,5 +1,32 @@
 import { memo } from 'react';
-import { Image } from 'lucide-react';
+import { File, FileCode2, FileSpreadsheet, FileText, FileType2, Image } from 'lucide-react';
+import { imageFileName } from './file-references.js';
+import { codeLanguage } from './text-file.jsx';
+
+const fileIcons = {
+  code: FileCode2, docx: FileText, image: Image, markdown: FileText, pdf: FileType2, xlsx: FileSpreadsheet,
+};
+
+function workspaceFileType(path, kind) {
+  if (kind && kind !== 'text') return kind;
+  if (!kind) {
+    const filename = path.split('/').at(-1);
+    const dot = filename.lastIndexOf('.');
+    if (dot > 0) {
+      const extension = filename.slice(dot + 1).toLowerCase();
+      if (imageFileName(filename)) return 'image';
+      if (extension === 'md' || extension === 'markdown') return 'markdown';
+      if (extension === 'pdf' || extension === 'docx' || extension === 'xlsx') return extension;
+    }
+  }
+  return codeLanguage(path) ? 'code' : 'text';
+}
+
+export function WorkspaceFileIcon({ path, kind, size = 15 }) {
+  const type = workspaceFileType(path, kind);
+  const Icon = Object.hasOwn(fileIcons, type) ? fileIcons[type] : File;
+  return <Icon className="file-type-icon" data-file-type={type} size={size} aria-hidden="true" />;
+}
 
 export const PathText = memo(function PathText({ path, className }) {
   // POSIX absolute paths can contain literal backslashes in a filename.

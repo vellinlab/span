@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
+import { samplePng } from './clipboard-image.mjs';
 
 const packageRels = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const documentRels = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -115,6 +116,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     writeFile(join(workspace, '报告.pdf'), testPdf()),
     writeFile(join(workspace, '说明.docx'), wordFile),
     writeFile(join(workspace, '数据.xlsx'), sheetFile),
+    writeFile(join(workspace, '截图.PNG'), samplePng),
   ]);
   await sidebar.getByRole('button', { name: '上一级', exact: true }).press('Enter');
   const open = name => sidebar.getByRole('button', { name, exact: true }).press('Enter');
@@ -131,18 +133,47 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
   const firstPage = preview.locator('canvas[aria-label="PDF 第 1 页"]');
   await firstPage.waitFor();
+  const iconShapes = new Set();
+  for (const [filename, type] of Object.entries({
+    'runner.js': 'code', '截图.PNG': 'image', '报告.pdf': 'pdf', '说明.docx': 'docx', '数据.xlsx': 'xlsx',
+  })) {
+    const icon = sidebar.getByRole('button', { name: filename, exact: true }).locator('.file-type-icon');
+    assert.equal(await icon.getAttribute('data-file-type'), type);
+    assert.equal(await icon.getAttribute('aria-hidden'), 'true');
+    iconShapes.add(await icon.innerHTML());
+  }
+  assert.equal(iconShapes.size, 5, 'The file types use distinct outlines at 125% zoom.');
+  assert.equal(await preview.locator('header > .file-type-icon').getAttribute('data-file-type'), 'pdf');
   const pixel = el => el.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(2, 2, 1, 1).data));
   const first = await pixel(firstPage);
   assert.ok(first[0] > first[1] + 80, `Expected the first PDF page's red fill, got ${first}`);
   const fit = preview.getByRole('combobox', { name: 'PDF 页面适配', exact: true });
   const pdfReader = preview.getByRole('region', { name: 'PDF 页面', exact: true });
   const nextPage = preview.getByRole('button', { name: 'PDF 下一页', exact: true });
+  const readingFocus = reader => reader.evaluate(element => ({
+    focused: element.matches(':focus-visible'),
+    outline: getComputedStyle(element).outlineStyle,
+    divider: getComputedStyle(element.previousElementSibling).boxShadow !== 'none',
+  }));
+  const normalReadingFocus = { focused: true, outline: 'none', divider: true };
   const pager = await nextPage.boundingBox();
   assert.equal(await fit.inputValue(), 'width');
   await pdfReader.press('PageDown');
   await page.waitForFunction(() => document.querySelector('.pdf-page')?.scrollTop > 0);
+  assert.deepEqual(await readingFocus(pdfReader), normalReadingFocus);
   assert.deepEqual(await nextPage.boundingBox(), pager, 'The page controls stay in place while reading the PDF.');
   await captureZoomed('-pdf-width-scrolled-125');
+  await pdfReader.press('Shift+Tab');
+  assert.ok(await fit.evaluate(element => element.matches(':focus-visible')));
+  assert.equal((await readingFocus(pdfReader)).divider, false);
+  await fit.press('Tab');
+  assert.deepEqual(await readingFocus(pdfReader), normalReadingFocus);
+  await page.emulateMedia({ forcedColors: 'active' });
+  try {
+    assert.deepEqual(await readingFocus(pdfReader), { focused: true, outline: 'solid', divider: false });
+  } finally {
+    await page.emulateMedia({ forcedColors: null });
+  }
   await fit.selectOption('page');
   await page.waitForFunction(() => {
     const reader = document.querySelector('.pdf-page');
@@ -181,6 +212,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
   const grid = preview.getByRole('region', { name: '工作表单元格', exact: true });
+  await grid.press('Home');
+  assert.deepEqual(await readingFocus(grid), normalReadingFocus);
   const scrollSheet = () => grid.evaluate(async element => {
     const toolbar = element.previousElementSibling;
     const head = element.querySelector('thead');
@@ -226,6 +259,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await wrap.getAttribute('aria-pressed'), 'false');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
+  await codeReader.press('Home');
+  assert.deepEqual(await readingFocus(codeReader), normalReadingFocus);
   await captureZoomed('-code-unwrapped-125');
   await wrap.press('Enter');
   assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
@@ -620,6 +655,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.deepEqual(await readingLayout(fileReading), canvasLayout,
     'Opening the same document from Files preserves the preview column, typography and list indentation.');
   assert.deepEqual(await tableLayout(fileReading), canvasTables, 'The file reader and Canvas use the same table layout.');
+  assert.equal(await preview.locator('header > .file-type-icon').getAttribute('data-file-type'), 'markdown');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-file-reading.png') });
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
   await preview.waitFor({ state: 'detached' });

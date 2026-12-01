@@ -11,10 +11,14 @@ const languages = {
   dockerfile: 'dockerfile', makefile: 'makefile',
 };
 
-export const TextFile = memo(function TextFile({ path = '', text, wrap, onReady }) {
+export function codeLanguage(path) {
   const filename = path.split('/').at(-1).toLowerCase();
   const extension = filename.slice(filename.lastIndexOf('.') + 1);
-  const language = Object.hasOwn(languages, extension) && languages[extension];
+  return Object.hasOwn(languages, extension) ? languages[extension] : undefined;
+}
+
+export const TextFile = memo(function TextFile({ path = '', text, wrap, onReady }) {
+  const language = codeLanguage(path);
   const plain = <pre ref={onReady}>{text}</pre>;
   if (!language || text.length > 64 * 1024) return plain;
   return <Suspense fallback={plain}>
