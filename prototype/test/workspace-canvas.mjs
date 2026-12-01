@@ -434,6 +434,22 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await tabSwitch.waitFor({ state: 'hidden' });
   const longDraftName = '工作台发布检查和多平台并排编辑复查记录.md';
   const canvasFilename = preview.getByRole('textbox', { name: '文件名', exact: true });
+  const narrowNamingToolbar = (minWidth, singleRow = true) => mode.evaluate((group, { minWidth, singleRow }) => {
+    const toolbar = group.closest('.canvas-toolbar');
+    const field = toolbar.querySelector('input').getBoundingClientRect();
+    const switcher = group.getBoundingClientRect();
+    const save = toolbar.querySelector('.canvas-save').getBoundingClientRect();
+    const aligned = box => Math.abs((field.top + field.bottom) - (box.top + box.bottom)) <= 2;
+    const modePlacement = singleRow ? aligned(switcher) && switcher.right <= field.left : field.top >= switcher.bottom;
+    const labels = toolbar.querySelectorAll('.canvas-mode-switch button > span, .canvas-save > span');
+    return field.width >= minWidth && toolbar.scrollWidth === toolbar.clientWidth &&
+      modePlacement && aligned(save) && field.right <= save.left &&
+      [...labels].every(label => (getComputedStyle(label).display !== 'none') === !singleRow) &&
+      [...toolbar.querySelectorAll('button')].every(button => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      });
+  }, { minWidth, singleRow });
   await canvasFilename.fill(longDraftName);
   const waitForVisibleDraftTab = () => page.waitForFunction(() => {
     const list = document.querySelector('.canvas-tab-list');
@@ -505,6 +521,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(width => Math.abs(innerWidth - width / 1.25) <= 2, standardWidth);
   await waitForVisibleDraftTab();
+  assert.ok(await narrowNamingToolbar(132), 'A new Canvas keeps its name, view controls, and save action on one row at 125%.');
   await captureZoomed('-workspace-canvas-long-tab-125');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
@@ -543,20 +560,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await canvasTabs.getByRole('button', { name: longDraftName, exact: true }).press('Enter');
   assert.equal(await canvasFilename.inputValue(), longDraftName);
   assert.match(await editor.inputValue(), /并排编辑时保留会话/);
-  const narrowNamingToolbar = minWidth => mode.evaluate((group, minWidth) => {
-    const toolbar = group.closest('.canvas-toolbar');
-    const name = toolbar.querySelector('input');
-    const field = name.getBoundingClientRect();
-    const save = toolbar.querySelector('.canvas-save').getBoundingClientRect();
-    return field.width >= minWidth && toolbar.scrollWidth === toolbar.clientWidth &&
-      field.top >= group.getBoundingClientRect().bottom && field.right <= save.left &&
-      Math.abs((field.top + field.bottom) - (save.top + save.bottom)) <= 2 &&
-      [...toolbar.querySelectorAll('button')].every(button => {
-        const { x, y, width, height } = button.getBoundingClientRect();
-        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-      }) && [...group.querySelectorAll('button > span')].every(label => getComputedStyle(label).display !== 'none');
-  }, minWidth);
-  assert.ok(await narrowNamingToolbar(160), 'A new Canvas gives its filename and save action their own row.');
+  assert.ok(await narrowNamingToolbar(132), 'The filename and all new Canvas controls fit in one narrow row.');
   await canvasFilename.fill('验收文稿.md');
   await editor.press('Control+Home');
   await editor.press('Shift+ArrowRight');
@@ -681,7 +685,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
   await preview.getByRole('button', { name: '另存副本', exact: true }).click();
-  assert.ok(await narrowNamingToolbar(130), 'The narrow copy prompt fits the filename and both actions.');
+  assert.ok(await narrowNamingToolbar(130, false), 'The narrow copy prompt fits the filename and both labeled rows.');
   await canvasFilename.fill('runner-copy.js');
   await canvasFilename.press('Enter');
   await preview.getByText('已保存', { exact: true }).waitFor();
