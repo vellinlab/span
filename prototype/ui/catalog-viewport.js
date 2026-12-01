@@ -30,7 +30,7 @@ function covers(range, offsets, top, bottom, margin) {
     (range.end === offsets.length - 1 || bottom <= offsets[range.end] - margin);
 }
 
-export function useCatalogViewport(rows, indexes, scope, scrollPosition) {
+export function useCatalogViewport(rows, indexes, scope, scrollPosition, resizeAnchor) {
   const scroll = useRef(null);
   const committed = useRef(null);
   const updateScroll = useRef(null);
@@ -86,6 +86,17 @@ export function useCatalogViewport(rows, indexes, scope, scrollPosition) {
     const resize = new ResizeObserver(() => {
       const next = element.clientHeight;
       if (next === height) return;
+      if (next < height && next >= catalogRowHeight) {
+        const index = resizeAnchor?.(element);
+        if (index !== undefined) {
+          const start = offsets[index];
+          const end = start + catalogRowHeight;
+          // Keep a previously visible selection clear of the viewport edge after a shrink.
+          if (start >= position.top && end <= position.top + height && end > element.scrollTop + next) {
+            element.scrollTop = end - next;
+          }
+        }
+      }
       height = next;
       update(true);
     });
@@ -97,7 +108,7 @@ export function useCatalogViewport(rows, indexes, scope, scrollPosition) {
       element.removeEventListener('scroll', onScroll);
       resize.disconnect();
     };
-  }, [indexes, offsets, rows, scope, scrollPosition]);
+  }, [indexes, offsets, resizeAnchor, rows, scope, scrollPosition]);
 
   function ensureVisible(index) {
     const element = scroll.current;

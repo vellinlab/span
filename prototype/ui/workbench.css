@@ -449,7 +449,7 @@ p { margin-block: 0 12px; }
 }
 .file-directory:focus-visible { outline-width: 1px; outline-offset: 2px; border-radius: 3px; }
 .file-directory-status { padding: 4px 8px 6px; color: var(--muted); font-weight: 400; }
-.file-list { overflow-anchor: none; }
+.file-list { container: workspace-files / inline-size; overflow-anchor: none; }
 .file-list-rows { position: relative; }
 .file-list-rows > button { position: absolute; inset-inline: 0; height: var(--file-row-height); }
 .file-list button:focus-visible { outline-offset: -2px; }
@@ -457,6 +457,10 @@ p { margin-block: 0 12px; }
   .file-location { padding-inline-start: 4px; }
   .file-list { margin-inline: -2px; }
   .file-list-rows > button { gap: 5px; padding-inline: 6px 3px; }
+}
+@container workspace-files (max-width: 110px) {
+  .file-list-rows > button:has(> .file-type-icon) { padding-inline: 4px 2px; }
+  .file-list-rows > button > .file-type-icon { display: none; }
 }
 @media (max-height: 300px) {
   .file-location { margin-block-start: 6px; padding-block-end: 4px; }

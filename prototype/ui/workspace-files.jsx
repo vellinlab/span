@@ -3,6 +3,11 @@ import { ArrowUp, Folder, FolderOpen } from 'lucide-react';
 import { catalogRowHeight, useCatalogViewport } from './catalog-viewport.js';
 import { FileReferenceName, WorkspaceFileIcon } from './file-reference-name.jsx';
 
+function currentFileIndex(list) {
+  const button = list.querySelector('button[aria-current="true"]');
+  return button ? Number(button.dataset.fileIndex) : undefined;
+}
+
 export const WorkspaceFiles = memo(function WorkspaceFiles({
   entries, cwd, directory, directoryTitle, directoryPath, parent, parentTitle, labelRef, preview,
   chooseWorkspace, openDirectory, openFile,
@@ -16,7 +21,7 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
   const upButton = useRef(null);
   const [focusedKey, setFocusedKey] = useState(null);
   const active = indexes.get(focusedKey);
-  const { scroll, band, offsets, ensureVisible } = useCatalogViewport(rows, indexes, directory, position);
+  const { scroll, band, offsets, ensureVisible } = useCatalogViewport(rows, indexes, directory, position, currentFileIndex);
   const end = Math.min(band.end, rows.length);
   const visible = Array.from({ length: Math.max(0, end - band.start) }, (_, offset) => band.start + offset);
   // The file preview returns focus to its opener. Keep that native button in the list.
@@ -89,7 +94,13 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
             aria-label={name} aria-current={current || undefined} title={name}
             tabIndex={index >= band.start && index < end ? undefined : -1}
             style={{ top: offsets[index] }} onFocus={() => setFocusedKey(key)}
-            onClick={() => folder ? openDirectory(path) : openFile(cwd, path)}>
+            onClick={() => {
+              if (folder) openDirectory(path);
+              else {
+                ensureVisible(index);
+                openFile(cwd, path);
+              }
+            }}>
             {folder ? <><Folder size={15} aria-hidden="true" /><span>{name}</span></>
               : <><WorkspaceFileIcon path={name} /><FileReferenceName name={name} path={name} preserveExtension="short" /></>}
           </button>;
