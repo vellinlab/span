@@ -1154,6 +1154,8 @@ try {
   assert.ok(await goal.evaluate(button => button === document.activeElement));
   assert.equal(await draftHeight(), 24);
   assert.equal(await composer.inputValue(), longDraft);
+  const draftPreview = page.locator('.composer-draft-preview');
+  await draftPreview.waitFor({ state: 'hidden' });
   assert.equal(await page.locator('.terminal-panel').evaluate(panel => panel.clientHeight), compactTerminalHeight);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
   await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
@@ -1199,9 +1201,28 @@ try {
   await compactReceipt.waitFor();
   await page.getByRole('status').filter({ hasText: '已追加' }).waitFor();
   await composer.fill(longDraft);
+  await composer.evaluate(field => {
+    field.setSelectionRange(field.value.length - 2, field.value.length, 'backward');
+    field.scrollTop = field.scrollHeight;
+  });
+  const draftPosition = () => composer.evaluate(field => ({
+    start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection, scrollTop: field.scrollTop,
+  }));
+  const endOfDraft = await draftPosition();
+  assert.ok(endOfDraft.scrollTop > 0, 'The focused editor is showing the end of the draft.');
   await goal.focus();
+  await draftPreview.waitFor();
+  assert.equal(await draftPreview.textContent(), `${longDraft.split('\n')[0]}…`);
   assert.deepEqual(await compactReadingPosition(), beforeFeedback, 'Showing the receipt keeps the history line and viewport fixed.');
   await captureZoomedWindow(page, '-composer-running-200');
+  for (const enterEditor of [() => composer.click(), () => goal.press('Tab')]) {
+    await enterEditor();
+    assert.ok(await composer.evaluate(field => field === document.activeElement));
+    await draftPreview.waitFor({ state: 'hidden' });
+    assert.equal(await composer.inputValue(), longDraft);
+    assert.deepEqual(await draftPosition(), endOfDraft, 'Re-entering the editor preserves the selection and its scroll position.');
+    await goal.focus();
+  }
   await compactReceipt.waitFor({ state: 'detached' });
   assert.deepEqual(await compactReadingPosition(), beforeFeedback, 'Clearing the receipt keeps the history line and viewport fixed.');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
