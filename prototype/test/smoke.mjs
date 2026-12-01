@@ -392,11 +392,21 @@ try {
   }), 'The taller terminal respects the conversation space at 125% zoom.');
   try {
     await reportReady.waitFor();
-    const grid = await reportReady.evaluate(line => ({
-      fontSize: getComputedStyle(line).fontSize,
-      rows: line.closest('.xterm-rows').childElementCount,
-    }));
+    const grid = await reportReady.evaluate(line => {
+      const host = line.closest('.terminal-canvas');
+      const frame = host.getBoundingClientRect();
+      const screen = host.querySelector('.xterm-screen').getBoundingClientRect();
+      const padding = getComputedStyle(host);
+      return {
+        fontSize: getComputedStyle(line).fontSize,
+        rows: line.closest('.xterm-rows').childElementCount,
+        bottom: frame.bottom - parseFloat(padding.paddingBottom) - screen.bottom,
+        right: frame.right - parseFloat(padding.paddingRight) - screen.right,
+      };
+    });
     assert.equal(grid.fontSize, '12px');
+    assert.ok(grid.bottom >= -0.5 && grid.right >= -0.5,
+      `Terminal rows and columns stay within the padded content area: ${JSON.stringify(grid)}`);
     console.log(`Terminal text at 125%: ${grid.fontSize}, ${grid.rows} visible grid rows.`);
   } catch (error) {
     await captureZoomedWindow(page, '-terminal-dock-125-failed');
