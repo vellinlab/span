@@ -35,11 +35,17 @@ export const PathText = memo(function PathText({ path, className }) {
     <span className="path-segment" key={index}>{segment}</span>)}</code>;
 });
 
-export function FileReferenceName({ name, path }) {
-  if (name.length <= 16) return <span className="file-reference-name" title={path}>{name}</span>;
-  const end = Array.from(name).slice(-9).join('');
-  const start = name.slice(0, -end.length);
-  return <span className="file-reference-name" title={path}><span>{start}</span>{end}</span>;
+export function FileReferenceName({ name, path, preserveExtension = false }) {
+  let end = '';
+  if (preserveExtension) {
+    const extension = /\.[a-z0-9]{1,8}$/i.exec(name);
+    if (extension?.index > 0) end = extension[0];
+  } else if (name.length > 16) {
+    end = Array.from(name).slice(-9).join('');
+  }
+  return <span className="file-reference-name" title={path}>
+    {end ? <><span>{name.slice(0, -end.length)}</span>{end}</> : name}
+  </span>;
 }
 
 export function ImageReference({ file, onPreview }) {

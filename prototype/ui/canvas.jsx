@@ -139,10 +139,11 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
     <div ref={list} className="canvas-tab-list" role="group" aria-label="右侧标签">
       {entries.map(({ tab, name, path, selected, dirty }) => <button type="button" key={tab.id} title={path} ref={selected ? current : null}
         aria-label={name} aria-description={dirty ? '未保存' : undefined} aria-pressed={selected} onClick={() => select(tab)}>
-        <FileReferenceName name={name} path={path} />{dirty && <i title="未保存" aria-hidden="true" />}
+        <FileReferenceName name={name} path={path} preserveExtension={overflow} />
+        {dirty && <i title="未保存" aria-hidden="true" />}
       </button>)}
       {!active && previewName && <span className="canvas-preview-tab" ref={current} aria-current="true">
-        <FileReferenceName name={previewName} path={previewPath} />
+        <FileReferenceName name={previewName} path={previewPath} preserveExtension={overflow} />
       </span>}
     </div>
     {overflow && <>
