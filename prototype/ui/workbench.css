@@ -2090,22 +2090,8 @@ button.transcript-jump:is(:hover, :focus-visible) {
   }
   .transcript-viewport::before,
   .transcript-viewport:has(+ .transcript-jump-slot)::after { block-size: min(6px, 15%); }
-  .transcript-viewport:has(+ .transcript-jump-slot > .transcript-jump)::after {
-    /* Recede under the floating button while keeping the reading area above it clear. */
-    block-size: min(18px, 35%);
-    background: linear-gradient(to top, var(--canvas) 50%, transparent);
-  }
-  /* Keep the jump above the composer without taking a whole row from the transcript. */
-  .transcript-jump-slot { position: relative; z-index: 1; min-block-size: 0; }
-  .transcript-jump-slot .transcript-jump {
-    position: absolute;
-    inset-block-end: var(--jump-gap);
-    inset-inline-start: 50%;
-    translate: -50% 0;
-  }
-  .conversation:has(#reasoning-panel) .transcript-jump-slot:has(> .transcript-jump) {
-    min-block-size: var(--jump-slot-height);
-  }
+  /* Give the row back to the transcript when there is no jump control. */
+  .transcript-jump-slot:empty { min-height: 0; }
   .composer-wrap:has(#reasoning-panel) > .goal-strip { display: none; }
   #reasoning-panel {
     bottom: 4px;
