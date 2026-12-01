@@ -1144,8 +1144,15 @@ try {
   await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
   await captureZoomedWindow(page, '-composer-running-200');
   await checkCompactComposer(page, 2);
-  assert.ok(await transcript.evaluate(element => element.clientHeight >= 18),
-    'The running composer leaves room for a line of conversation above the compact terminal.');
+  const compactTranscriptHeight = await transcript.evaluate(element => element.clientHeight);
+  assert.ok(compactTranscriptHeight >= 18,
+    `The running composer leaves room for a line above the compact terminal: ${compactTranscriptHeight}px.`);
+  assert.ok(await reasoningJump.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    const context = button.closest('.conversation').querySelector('.reasoning-strip').getBoundingClientRect();
+    return rect.bottom <= context.top && button.contains(document.elementFromPoint(
+      (rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
+  }), 'The jump remains reachable above the running composer at 200%.');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
   await liveReasoning.press('Enter');
