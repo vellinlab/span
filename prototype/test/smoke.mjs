@@ -1366,13 +1366,14 @@ try {
     return document.activeElement === log && log.scrollHeight - log.clientHeight - log.scrollTop < 40;
   });
   assert.equal(await composer.inputValue(), longDraft);
+  await readingPosition(transcript);
   await transcript.hover({ position: { x: 12, y: 14 } });
-  await page.mouse.wheel(0, -640);
-  await page.waitForFunction(() => {
-    const log = document.querySelector('.timeline');
-    return log.scrollHeight - log.clientHeight - log.scrollTop >= 400;
+  await page.mouse.wheel(0, -1200);
+  await reasoningJump.waitFor({ timeout: 5000 }).catch(async cause => {
+    const position = await transcript.evaluate(log => ({ top: log.scrollTop, viewport: log.clientHeight,
+      remaining: log.scrollHeight - log.clientHeight - log.scrollTop, reading: log.dataset.readingHistory }));
+    throw new Error(`Expected to re-enter history at 200%: ${JSON.stringify(position)}`, { cause });
   });
-  await reasoningJump.waitFor();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
   await liveReasoning.press('Enter');
