@@ -1006,7 +1006,7 @@ try {
   await jumpDots.waitFor({ state: 'hidden' });
   assert.ok(await jumpPlacement(), 'Hover keeps the arrow in the same centered control');
   assert.ok(await reasoningJump.evaluate(button => getComputedStyle(button).backgroundColor.startsWith('rgb(')),
-    'The hovered circle has an opaque surface, including when the compact layout floats it over the history edge');
+    'The hovered circle has an opaque surface');
   assert.deepEqual(await reasoningJump.boundingBox(), runningJumpBounds);
   await captureZoomedWindow(page, '-jump-arrow-100');
   await page.mouse.move(0, 0);
@@ -1230,15 +1230,10 @@ try {
     return screen?.height > 0 && screen.bottom <= frame.bottom - 1.5 &&
       rows && [...rows.children].some(row => row.textContent.trim());
   }, null, { timeout: 5000 });
-  assert.ok(await reasoningJump.evaluate(button => {
-    const rect = button.getBoundingClientRect();
-    const context = button.closest('.conversation').querySelector('.reasoning-strip').getBoundingClientRect();
-    return button.matches('.transcript-area > .transcript-jump-slot > button') &&
-      rect.bottom + 3.5 <= context.top && button.contains(document.elementFromPoint(
-      (rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
-  }), 'The jump remains reachable above the running composer at 200%.');
+  assert.ok(await jumpPlacement(), 'At 200% the jump has its own row below the history and above the running composer.');
   await page.mouse.move(0, 0);
   await jumpDots.waitFor();
+  await captureZoomedWindow(page, '-jump-running-200');
   const compactJumpBounds = await reasoningJump.boundingBox();
   await reasoningJump.hover();
   await jumpArrow.waitFor();
@@ -1265,12 +1260,11 @@ try {
     const timeline = heading.closest('.timeline');
     const viewport = timeline.getBoundingClientRect();
     const fade = parseFloat(getComputedStyle(timeline.parentElement, '::before').blockSize);
-    const jump = timeline.closest('.conversation').querySelector('.transcript-jump').getBoundingClientRect();
     const range = document.createRange();
     range.selectNodeContents(heading);
     const line = range.getBoundingClientRect();
     return { top: timeline.scrollTop, height: viewport.height, lineOffset: line.top - viewport.top,
-      readable: line.top >= viewport.top + fade - 0.5 && line.bottom <= jump.top + 0.5 };
+      readable: line.top >= viewport.top + fade - 0.5 && line.bottom <= viewport.bottom + 0.5 };
   });
   const beforeFeedback = await compactReadingPosition();
   assert.ok(beforeFeedback.readable, `Keep a full text line visible at 200%: ${JSON.stringify(beforeFeedback)}`);
@@ -1310,11 +1304,10 @@ try {
     const regions = await compactLine.evaluate(heading => {
       const timeline = heading.closest('.timeline');
       const jump = timeline.closest('.conversation').querySelector('.transcript-jump').getBoundingClientRect();
-      const floor = timeline.getBoundingClientRect().bottom;
       const { left, top, bottom } = heading.getBoundingClientRect();
       const right = jump.left - 2;
       return { viewportWidth: innerWidth, line: { left, top, right, bottom },
-        edge: { left, top: floor - 8, right, bottom: floor - 1 } };
+        edge: { left, top: jump.top, right, bottom: jump.bottom } };
     });
     const brightness = await app.evaluate(({ nativeImage }, { png, viewportWidth, line, edge }) => {
       const image = nativeImage.createFromBuffer(Buffer.from(png, 'base64'));
@@ -1331,7 +1324,7 @@ try {
       return { line: brightPixels(line), edge: brightPixels(edge) };
     }, { png: compactFrame, ...regions });
     assert.ok(brightness.line >= 50, `Keep the full heading readable: ${JSON.stringify(brightness)}`);
-    assert.equal(brightness.edge, 0, 'The bottom edge has no bright text fragments beside the floating jump button.');
+    assert.equal(brightness.edge, 0, 'No history text extends into the row beside the jump button.');
   }
   for (const enterEditor of [() => composer.click(), () => goal.press('Tab')]) {
     await enterEditor();
