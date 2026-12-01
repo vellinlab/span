@@ -161,7 +161,7 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
             select(tab);
           }}>
           <WorkspaceFileIcon path={path} size={15} />
-          <FileReferenceName name={name} path={path} />
+          <span className="canvas-tab-name" dir="auto">{name}</span>
           {dirty && <i title="未保存" aria-hidden="true" />}
           {selected && <Check className="canvas-tab-check" size={14} aria-hidden="true" />}
         </button>)}

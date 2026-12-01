@@ -2492,19 +2492,26 @@ summary.extension-heading { cursor: pointer; }
   .canvas-toggle > span { display: inline; }
 }
 .preview > .preview-tab-header {
+  --tab-inset: 3px;
   anchor-name: --canvas-tab-header;
   gap: 5px;
   min-height: 36px;
   padding-inline: 8px;
 }
 .canvas-tabs { display: flex; align-items: center; flex: 1; min-width: 0; gap: 2px; }
+.preview-tab-header:has(.canvas-tab-switch) {
+  /* Align the controls with the tabs above the native horizontal scrollbar. */
+  align-items: start;
+  & > .canvas-tabs { align-items: start; }
+  & :is(.canvas-tab-switch, .preview-actions) { margin-block-start: var(--tab-inset); }
+}
 .canvas-tab-list {
   display: flex;
   align-items: center;
   flex: 1;
   min-width: 0;
   gap: 3px;
-  padding: 3px 2px;
+  padding: var(--tab-inset) 2px;
   overflow-x: auto;
   overflow-anchor: none;
   scrollbar-width: thin;
@@ -2547,13 +2554,14 @@ summary.extension-heading { cursor: pointer; }
   gap: 7px;
   width: 100%;
   min-height: 30px;
-  padding-inline: 7px;
+  padding: 5px 7px;
   font-size: var(--text-ui);
+  line-height: 18px;
   text-align: start;
 }
 .canvas-tab-picker button[aria-pressed="true"] { background: var(--selected); }
 .canvas-tab-picker button:focus-visible { outline-width: 1px; outline-offset: -1px; }
-.canvas-tab-picker .file-reference-name { flex: 1; white-space: nowrap; }
+.canvas-tab-picker .canvas-tab-name { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
 .canvas-tab-picker .canvas-tab-check { color: var(--accent); }
 .preview-content[data-kind="canvas"] { display: flex; min-height: 0; padding: 0; }
 .canvas-editor { display: flex; flex: 1; min-width: 0; flex-direction: column; }

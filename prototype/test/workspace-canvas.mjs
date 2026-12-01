@@ -572,6 +572,15 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       label.lastChild.textContent === '.md' &&
       prefix.clientWidth >= 4 * parseFloat(getComputedStyle(prefix).fontSize) && prefix.scrollWidth > prefix.clientWidth;
   });
+  const tabRowAligned = () => activeTab.evaluate(tab => {
+    const centerY = element => {
+      const { top, height } = element.getBoundingClientRect();
+      return top + height / 2;
+    };
+    const header = tab.closest('.preview-tab-header');
+    const controls = [...header.querySelectorAll('.canvas-tab-switch, .preview-actions button')];
+    return controls.length > 1 && controls.every(button => Math.abs(centerY(button) - centerY(tab)) <= 1);
+  });
   await waitForVisibleDraftTab();
   await tabSwitch.waitFor();
   await grip.dblclick();
@@ -593,6 +602,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     throw new Error(`The active draft tab was clipped after narrowing the pane: ${JSON.stringify(geometry)}`, { cause: error });
   });
   assert.equal(await activeTab.getAttribute('title'), longDraftName);
+  assert.ok(await tabRowAligned(), 'The active tab and the header controls remain aligned above the scrollbar.');
   const tabBarColor = () => canvasTabs.evaluate(element => getComputedStyle(element).scrollbarColor);
   const idleTabBar = 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)';
   await page.mouse.move(0, 0);
@@ -625,6 +635,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(width => Math.abs(innerWidth - width / 1.25) <= 2, standardWidth);
   await waitForVisibleDraftTab();
+  assert.ok(await tabRowAligned(), 'The overflow tab row stays aligned at 125% zoom.');
   assert.ok(await narrowNamingToolbar(132), 'A new Canvas keeps its name, view controls, and save action on one row at 125%.');
   await captureZoomed('-workspace-canvas-long-tab-125');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
@@ -641,7 +652,17 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const selectedDraft = tabPicker.getByRole('button', { pressed: true });
   assert.equal(await selectedDraft.getAttribute('aria-label'), longDraftName);
   assert.equal(await selectedDraft.getAttribute('aria-description'), '未保存');
-  assert.equal(await selectedDraft.locator('.file-reference-name').evaluate(label => label.lastChild.textContent), '编辑复查记录.md');
+  const pickerName = selectedDraft.locator('.canvas-tab-name');
+  assert.equal(await pickerName.textContent(), longDraftName);
+  assert.ok(await pickerName.evaluate(label => {
+    const text = document.createRange();
+    text.selectNodeContents(label);
+    const lines = [...text.getClientRects()];
+    const bounds = label.getBoundingClientRect();
+    const row = label.parentElement.getBoundingClientRect();
+    return lines.length > 1 && lines.every(line => line.left >= bounds.left - 1 && line.right <= bounds.right + 1 &&
+      line.top >= row.top && line.bottom <= row.bottom);
+  }), 'The picker wraps the complete filename inside its row beside the status and check mark.');
   await page.waitForFunction(() => document.activeElement.matches('.canvas-tab-picker [aria-pressed="true"]'));
   assert.ok(await tabPicker.evaluate(panel => {
     const header = panel.closest('.preview-tab-header').getBoundingClientRect();
