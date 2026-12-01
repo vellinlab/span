@@ -1321,7 +1321,7 @@ try {
   await compactReceipt.waitFor({ state: 'detached' });
   assert.deepEqual(await compactReadingPosition(), beforeFeedback, 'Clearing the receipt keeps the history line and viewport fixed.');
   await liveReasoning.press('Enter');
-  await compactProgress.getByText(currentStep, { exact: true }).waitFor();
+  await compactProgress.waitFor({ state: 'hidden' });
   const fullStep = reasoningBody.getByText(currentStep, { exact: false });
   await fullStep.waitFor();
   await reasoningBody.press('End');
@@ -1332,12 +1332,51 @@ try {
     return top >= viewport.top - 0.5 && bottom <= viewport.bottom + 0.5;
   }), 'The full progress paragraph fits inside the scrollable detail viewport at 200%.');
   await goal.waitFor({ state: 'hidden' });
-  await reasoningJump.waitFor({ state: 'hidden' });
+  await page.mouse.move(0, 0);
+  await jumpDots.waitFor();
+  assert.ok(await reasoningPanel.evaluate(panel => {
+    const conversation = panel.closest('.conversation');
+    const jump = conversation.querySelector('.transcript-jump');
+    const timeline = conversation.querySelector('.timeline');
+    const close = panel.querySelector('header > button');
+    const rect = element => element.getBoundingClientRect();
+    const centerX = element => (rect(element).left + rect(element).right) / 2;
+    const centerY = element => (rect(element).top + rect(element).bottom) / 2;
+    const hit = element => element.contains(document.elementFromPoint(centerX(element), centerY(element)));
+    const composer = panel.closest('.composer-wrap').querySelector('.composer');
+    return rect(timeline).bottom <= rect(panel).bottom + 0.5 &&
+      rect(jump).top >= rect(panel).bottom + 3.5 && rect(jump).bottom + 3.5 <= rect(composer).top &&
+      Math.abs(centerX(jump) - centerX(composer)) <= 1 && Math.abs(centerY(jump) - centerY(close)) <= 1 &&
+      rect(jump).right + 4 <= rect(close).left && hit(jump) && hit(close);
+  }), 'The centered jump and close button share a reachable strip clear of the history, details and composer.');
   await captureZoomedWindow(page, '-progress-details-200');
+  await reasoningJump.hover();
+  await jumpArrow.waitFor();
+  await jumpDots.waitFor({ state: 'hidden' });
+  await captureZoomedWindow(page, '-progress-details-arrow-200');
+  await page.mouse.move(0, 0);
   await reasoningBody.press('Escape');
   await reasoningPanel.waitFor({ state: 'detached' });
   assert.ok(await liveReasoning.evaluate(button => button === document.activeElement));
   assert.deepEqual(await compactReadingPosition(), beforeFeedback, 'Reading the full step leaves the history in place.');
+  await liveReasoning.press('Enter');
+  await reasoningPanel.waitFor();
+  await reasoningJump.press('Enter');
+  await reasoningPanel.waitFor({ state: 'detached' });
+  await reasoningJump.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => {
+    const log = document.querySelector('.timeline');
+    return document.activeElement === log && log.scrollHeight - log.clientHeight - log.scrollTop < 40;
+  });
+  assert.equal(await composer.inputValue(), longDraft);
+  await readingPosition(transcript);
+  await transcript.hover({ position: { x: 12, y: 14 } });
+  await page.mouse.wheel(0, -1200);
+  await reasoningJump.waitFor({ timeout: 5000 }).catch(async cause => {
+    const position = await transcript.evaluate(log => ({ top: log.scrollTop, viewport: log.clientHeight,
+      remaining: log.scrollHeight - log.clientHeight - log.scrollTop, reading: log.dataset.readingHistory }));
+    throw new Error(`Expected to re-enter history at 200%: ${JSON.stringify(position)}`, { cause });
+  });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
   await liveReasoning.press('Enter');
