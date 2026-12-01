@@ -856,6 +856,7 @@ try {
   });
   assert.ok(await activeCommandVisible());
   await composer.press('Escape');
+  await composer.fill('');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
   await grip.press('End');
