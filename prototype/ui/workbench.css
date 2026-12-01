@@ -782,7 +782,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
       border-inline-end: 1px solid transparent;
     }
     & > :is(thead, tbody) > tr > :nth-child(2) { padding-inline-start: var(--table-label-gap); }
-    & > thead > tr > th:nth-child(2) { min-inline-size: calc(7em + var(--table-label-gap)); }
+    & > thead > tr > th:nth-child(2) { min-inline-size: calc(8em + var(--table-label-gap)); }
   }
 }
 @container reply-table (width <= 280px) {

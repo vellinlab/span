@@ -3454,15 +3454,21 @@ try {
       peakVisible: peak.left >= cells[0].getBoundingClientRect().right + 4 && peak.right <= bounds.right + 1,
       flatAtStart,
       shadowWhileScrolled: getComputedStyle(cells[0]).boxShadow !== 'none',
-      singleLineRows: [...element.querySelectorAll('tbody > tr')].every(row => row.getBoundingClientRect().height <= 40),
+      tallRows: [...element.querySelectorAll('tbody > tr')].flatMap(row => {
+        const height = row.getBoundingClientRect().height;
+        if (height <= 40) return [];
+        const cells = [...row.cells].map(cell => [cell.textContent, cell.getBoundingClientRect().width]);
+        return [{ height, cells }];
+      }),
     };
   }, progress);
   const readableTableEnd = {
     labelsStay: true, labelsFit: true, scrolled: true, peakVisible: true, flatAtStart: true,
-    shadowWhileScrolled: true, singleLineRows: true,
+    shadowWhileScrolled: true, tallRows: [],
   };
-  assert.deepEqual(await scrollTable(1), readableTableEnd);
+  const scrolledTable = await scrollTable(1);
   await captureZoomedWindow(page, '-reading-table-scrolled-125');
+  assert.deepEqual(scrolledTable, readableTableEnd);
   const captureUnpinnedTable = async suffix => {
     if (!screenshot) return;
     const movingLabels = await page.addStyleTag({ content: `
@@ -3486,9 +3492,9 @@ try {
     timeline.scrollTop += element.getBoundingClientRect().top - timeline.getBoundingClientRect().top - 14;
   });
   const atEndCompact = await scrollTable(1);
+  await captureZoomedWindow(page, '-reading-table-scrolled-200');
   assert.deepEqual(atEndCompact, readableTableEnd,
     'The first column and last data column fit together when scrolling at 200%.');
-  await captureZoomedWindow(page, '-reading-table-scrolled-200');
   await captureUnpinnedTable('-reading-table-scrolled-200-unpinned');
   await wideScroll.evaluate(element => { element.scrollLeft = 0; });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
