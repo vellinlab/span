@@ -2252,6 +2252,17 @@ summary.extension-heading { cursor: pointer; }
 @media (max-height: 300px) {
   .terminal-panel:not([data-reserve-conversation]) { --terminal-default: 60px; min-height: 60px; }
 }
+@media (max-width: 420px) and (max-height: 300px) {
+  .terminal-panel:not([data-reserve-conversation]) {
+    --terminal-default: 50px;
+    min-height: var(--terminal-default);
+    max-height: 60px;
+    & header { min-height: 24px; padding-inline: 8px; }
+    & header .icon-button { width: 24px; height: 24px; }
+    & header .terminal-insert { min-height: 24px; padding-block: 0; }
+    & .terminal-canvas { padding-block: 2px; }
+  }
+}
 .terminal-grip {
   position: absolute;
   z-index: 2;
