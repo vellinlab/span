@@ -682,7 +682,7 @@ function App() {
   }
 
   const latestWork = useRef();
-  latestWork.current = { newSession, openSearch, openSession, openMemberTrace, list: work.list, archived: work.archived, catalogSearch,
+  latestWork.current = { newSession, openSearch, openSession, openMemberTrace, chooseWorkspace, list: work.list, archived: work.archived, catalogSearch,
     composerKey, draft, visibleDraft, files, canAttach, canSendImages };
   // Keep memoized controls bound to the conversation represented by the committed DOM.
   useLayoutEffect(() => {
@@ -692,6 +692,7 @@ function App() {
   const openRef = useCallback(ref => latestWork.current.openSession({ ref }), []);
   const openTrace = useCallback((member, trigger) => latestWork.current.openMemberTrace(member, trigger), []);
   const openCatalogSession = useCallback(entry => latestWork.current.openSession(entry), []);
+  const openWorkspacePicker = useCallback(() => latestWork.current.chooseWorkspace(), []);
   const changeDraft = useCallback(event => {
     const text = event.target.value;
     const content = text.trimStart();
@@ -1341,7 +1342,7 @@ function App() {
           </div> : <button ref={searchTrigger} type="button" aria-label="搜索" aria-keyshortcuts="Control+K"
             onClick={openSearch}><Search size={16} aria-hidden="true" />搜索<kbd>Ctrl+K</kbd></button>}
         </nav>
-        {tab !== 'hosts' && <div className="section-heading"><strong>{tab === 'files' ? '文件' : work.archived ? '已归档' : '工作区'}</strong>
+        {(tab === 'sessions' || (tab === 'files' && config?.ssh)) && <div className="section-heading"><strong>{tab === 'files' ? '文件' : work.archived ? '已归档' : '工作区'}</strong>
           {tab === 'sessions' && api?.sessions.archive && <button ref={archiveTrigger} className="archive-toggle" type="button"
             aria-label={archiveLabel} title={archiveLabel} disabled={connection !== 'ready'} onClick={() => work.list(!work.archived).catch(report)}>
             {work.archived ? <List size={15} aria-hidden="true" /> : <Archive size={15} aria-hidden="true" />}
@@ -1381,6 +1382,7 @@ function App() {
           : <WorkspaceFiles key={directoryPath} entries={entries} cwd={cwd} directory={directory} parent={parentDirectory}
             directoryTitle={directoryTitle} directoryPath={directoryPath} parentTitle={parentDirectoryTitle} labelRef={directoryLabel}
             preview={activeCanvas ? { ...preview, root: activeCanvas.root, path: activeCanvas.path } : preview}
+            chooseWorkspace={running || !config ? undefined : openWorkspacePicker}
             openDirectory={openDirectory} openFile={readPreview} />)}
         <div className="sidebar-footer">
           <nav className="sidebar-tools" aria-label="工作台面板">

@@ -2407,6 +2407,40 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
   await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
   await checkCompactTitlebar(page);
+  if (!process.env.SPAN_TEST_SSH_ALIAS) {
+    await sidebar.getByRole('button', { name: '文件', exact: true }).click();
+    const fileSidebar = sidebar.locator('.file-list');
+    const fileChooser = sidebar.getByRole('button', { name: '选择本地工作区', exact: true });
+    const readme = fileSidebar.getByRole('button', { name: 'README.md', exact: true });
+    const settings = fileSidebar.getByRole('button', { name: 'settings.json', exact: true });
+    await settings.waitFor();
+    const fileLayout = await fileSidebar.evaluate(list => {
+      const header = list.previousElementSibling;
+      const chooser = header.querySelector('.file-choose');
+      const readme = list.querySelector('button[aria-label="README.md"]');
+      const settings = list.querySelector('button[aria-label="settings.json"]');
+      const rect = element => element.getBoundingClientRect();
+      const title = readme.querySelector('.file-reference-name');
+      const stem = title.firstElementChild;
+      const suffix = document.createRange();
+      suffix.selectNode(settings.querySelector('.file-reference-name').lastChild);
+      const hit = element => {
+        const { left, top, width, height } = rect(element);
+        return element.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      };
+      return {
+        readmeFits: stem.clientWidth === stem.scrollWidth && rect(title).right <= rect(readme).right,
+        settingsSuffixFits: settings.querySelector('.file-reference-name').lastChild.textContent === '.json' &&
+          suffix.getBoundingClientRect().right <= rect(settings).right - 2,
+        rowsVisible: rect(readme).top >= rect(list).top && rect(settings).bottom <= rect(list).bottom,
+        workspaceAction: header.querySelector('.file-directory').textContent === 'sample' && hit(chooser),
+      };
+    });
+    assert.deepEqual(fileLayout, { readmeFits: true, settingsSuffixFits: true, rowsVisible: true, workspaceAction: true });
+    await fileChooser.press('Tab');
+    assert.ok(await readme.evaluate(file => file === document.activeElement));
+    await captureZoomedWindow(page, '-file-location-200');
+  }
   const titleActions = page.getByRole('button', { name: `会话操作 · ${previousTitle}`, exact: true });
   const titleMenu = page.getByRole('region', { name: '会话操作', exact: true });
   await titleActions.press('Enter');
@@ -3574,11 +3608,17 @@ try {
   assert.ok(await locationHeader.evaluate(header => {
     const location = header.querySelector('.file-directory');
     const parent = header.querySelector('.file-parent');
-    const up = header.querySelector('.file-up').getBoundingClientRect();
+    const upButton = header.querySelector('.file-up');
+    const up = upButton.getBoundingClientRect();
+    const choose = header.querySelector('.file-choose');
+    const hit = element => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    };
     const sidebar = header.closest('.sidebar').getBoundingClientRect();
     return parent.scrollWidth === parent.clientWidth && location.scrollWidth === location.clientWidth &&
       parent.getBoundingClientRect().bottom <= location.getBoundingClientRect().top &&
-      location.getBoundingClientRect().right < up.left && up.right <= sidebar.right;
+      location.getBoundingClientRect().right < up.left && up.right <= sidebar.right && hit(upButton) && hit(choose);
   }), 'Both directory names and the parent control fit together at 125% zoom');
   await captureZoomedWindow(page, '-file-location-125');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
