@@ -68,6 +68,29 @@ async function checkAlignment(page) {
   assert.ok(send.right <= composer.right && composer.right <= pageWidth, 'Composer must fit within the window');
 }
 
+function readingPosition(transcript) {
+  return transcript.evaluate(async element => {
+    let previous;
+    let stable = 0;
+    for (let frame = 0; frame < 30; frame++) {
+      await new Promise(requestAnimationFrame);
+      const viewport = element.getBoundingClientRect();
+      const first = [...element.querySelectorAll('.message[data-empty="false"] > *')].find(row => {
+        const bounds = row.getBoundingClientRect();
+        return bounds.bottom > viewport.top + 2 && bounds.top < viewport.bottom;
+      });
+      if (!first) continue;
+      const offset = first.getBoundingClientRect().top - viewport.top;
+      const current = { text: first.textContent.trim().slice(0, 100), offset, scrollTop: element.scrollTop };
+      stable = current.text === previous?.text && current.offset === previous.offset &&
+        current.scrollTop === previous.scrollTop ? stable + 1 : 0;
+      if (stable === 2) return current;
+      previous = current;
+    }
+    throw new Error('The reading position did not settle.');
+  });
+}
+
 async function checkTranscriptEdge(app, page, transcript, screenshot) {
   const originalTop = await transcript.evaluate(element => element.scrollTop);
   try {
@@ -1071,17 +1094,26 @@ try {
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), goalWindowSize);
   await page.waitForFunction(([width, height]) => innerWidth === width && innerHeight === height, goalWindowSize);
   await reasoningJump.waitFor();
-  const restoredReasoningAnchor = await transcript.evaluate(element => new Promise(resolve => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve(element.scrollTop)));
-  }));
+  const restoredReasoningAnchor = await readingPosition(transcript);
   await liveReasoning.press('Enter');
+  await reasoningPanel.waitFor();
+  const openedReasoningAnchor = await readingPosition(transcript);
+  assert.equal(openedReasoningAnchor.text, restoredReasoningAnchor.text, 'Opening the process panel preserves the visible message.');
+  assert.ok(Math.abs(openedReasoningAnchor.offset - restoredReasoningAnchor.offset) <= 2,
+    `Opening the process panel moved the message: ${JSON.stringify({ restoredReasoningAnchor, openedReasoningAnchor })}`);
   const stop = page.getByRole('button', { name: '停止', exact: true });
   await stop.press('Enter');
   await page.getByRole('button', { name: '发送', exact: true }).waitFor();
   await liveReasoning.waitFor({ state: 'detached' });
   await reasoningPanel.getByText('已归档', { exact: true }).waitFor();
   assert.ok(await composer.evaluate(element => element === document.activeElement));
-  assert.ok(Math.abs(await transcript.evaluate(element => element.scrollTop) - restoredReasoningAnchor) <= 2);
+  const archivedReasoningAnchor = await readingPosition(transcript);
+  assert.equal(archivedReasoningAnchor.text, openedReasoningAnchor.text, 'Stopping the turn preserves the visible message.');
+  assert.ok(Math.abs(archivedReasoningAnchor.offset - openedReasoningAnchor.offset) <= 2,
+    `Stopping the turn moved the message: ${JSON.stringify({ openedReasoningAnchor, archivedReasoningAnchor })}`);
+  const reasoningPositions = [restoredReasoningAnchor, openedReasoningAnchor, archivedReasoningAnchor];
+  console.log(`Process panel and archive kept the visible message at ${reasoningPositions.map(position => position.offset).join(' → ')} CSS px ` +
+    `(scrollTop ${reasoningPositions.map(position => position.scrollTop).join(' → ')}).`);
   assert.ok(await jumpPlacement(), 'The centered jump button stays reachable with archived process details open');
   await jumpArrow.waitFor();
   assert.equal(await jumpDots.count(), 0);
@@ -1523,27 +1555,7 @@ try {
   });
   const latest = page.getByRole('button', { name: '滚到最新消息' });
   await latest.waitFor();
-  const readingPosition = () => transcript.evaluate(async element => {
-    let previous;
-    let stable = 0;
-    for (let frame = 0; frame < 30; frame++) {
-      await new Promise(requestAnimationFrame);
-      const viewport = element.getBoundingClientRect();
-      const first = [...element.querySelectorAll('.message[data-empty="false"] > *')].find(row => {
-        const bounds = row.getBoundingClientRect();
-        return bounds.bottom > viewport.top + 2 && bounds.top < viewport.bottom;
-      });
-      if (!first) continue;
-      const offset = first.getBoundingClientRect().top - viewport.top;
-      const current = { text: first.textContent.trim().slice(0, 100), offset, scrollTop: element.scrollTop };
-      stable = current.text === previous?.text && current.offset === previous.offset &&
-        current.scrollTop === previous.scrollTop ? stable + 1 : 0;
-      if (stable === 2) return current;
-      previous = current;
-    }
-    throw new Error('The reading position did not settle.');
-  });
-  const anchor = await readingPosition();
+  const anchor = await readingPosition(transcript);
   await composer.fill('/usage');
   await composer.press('Enter');
   const approval = page.getByRole('region', { name: '确认命令操作' });
@@ -1553,7 +1565,7 @@ try {
   const pendingAnnouncement = page.locator('.interaction-announcement');
   assert.equal(await pendingAnnouncement.innerText(), '等待审批');
   assert.equal(await page.locator('.composer-status').innerText(), '');
-  const afterApproval = await readingPosition();
+  const afterApproval = await readingPosition(transcript);
   assert.equal(afterApproval.text, anchor.text);
   assert.ok(Math.abs(afterApproval.offset - anchor.offset) <= 2,
     `Approval moved the visible message from ${anchor.offset}px to ${afterApproval.offset}px.`);
@@ -1770,20 +1782,20 @@ try {
   await approvalDetails.evaluate(element => element.blur());
   const focusOutsideCard = () => page.evaluate(() => document.activeElement === document.body);
   assert.ok(await focusOutsideCard());
-  await readingPosition();
+  await readingPosition(transcript);
   await transcript.hover({ position: { x: 12, y: 12 } });
   await page.mouse.wheel(0, -640);
   await page.waitForFunction(() => {
     const element = document.querySelector('.timeline');
     return element.scrollHeight - element.clientHeight - element.scrollTop >= 240;
   });
-  const beforeWithdrawal = await readingPosition();
+  const beforeWithdrawal = await readingPosition(transcript);
   assert.ok(await transcript.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop >= 240),
     'The reader should be well above the live turn before the approval is withdrawn.');
   await writeFile(join(profile, 'withdraw-approval'), '');
   await approval.waitFor({ state: 'detached' });
   assert.ok(await focusOutsideCard(), 'Withdrawing an approval after the reader left it must not focus the composer.');
-  const afterWithdrawal = await readingPosition();
+  const afterWithdrawal = await readingPosition(transcript);
   assert.equal(afterWithdrawal.text, beforeWithdrawal.text);
   assert.ok(Math.abs(afterWithdrawal.offset - beforeWithdrawal.offset) <= 2);
   await page.getByRole('button', { name: '停止', exact: true }).waitFor({ state: 'detached' });
