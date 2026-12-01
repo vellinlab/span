@@ -2071,6 +2071,9 @@ button.transcript-jump:is(:hover, :focus-visible) {
     inset-inline-start: 50%;
     translate: -50% 0;
   }
+  .conversation:has(#reasoning-panel) .transcript-jump-slot:has(> .transcript-jump) {
+    min-block-size: var(--jump-slot-height);
+  }
   .composer-wrap:has(#reasoning-panel) > .goal-strip { display: none; }
   #reasoning-panel {
     bottom: 4px;
@@ -2080,8 +2083,8 @@ button.transcript-jump:is(:hover, :focus-visible) {
   }
   .transcript-area:has(> .transcript-jump-slot > .transcript-jump) + .composer-wrap #reasoning-panel {
     /* The panel controls share the strip with the centered jump button. */
-    bottom: calc(var(--jump-size) + 2 * var(--jump-gap));
-    max-height: min(calc(100% - var(--jump-size) - 3 * var(--jump-gap)), var(--panel-height));
+    bottom: 0;
+    max-height: min(calc(100% - var(--jump-gap)), var(--panel-height));
     & > header {
       position: absolute;
       inset: calc(100% + var(--jump-gap) + 1px) 0 auto;

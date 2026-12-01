@@ -1335,17 +1335,20 @@ try {
   await page.mouse.move(0, 0);
   await jumpDots.waitFor();
   assert.ok(await reasoningPanel.evaluate(panel => {
-    const jump = panel.closest('.conversation').querySelector('.transcript-jump');
+    const conversation = panel.closest('.conversation');
+    const jump = conversation.querySelector('.transcript-jump');
+    const timeline = conversation.querySelector('.timeline');
     const close = panel.querySelector('header > button');
     const rect = element => element.getBoundingClientRect();
     const centerX = element => (rect(element).left + rect(element).right) / 2;
     const centerY = element => (rect(element).top + rect(element).bottom) / 2;
     const hit = element => element.contains(document.elementFromPoint(centerX(element), centerY(element)));
     const composer = panel.closest('.composer-wrap').querySelector('.composer');
-    return rect(jump).top >= rect(panel).bottom + 3.5 && rect(jump).bottom + 3.5 <= rect(composer).top &&
+    return rect(timeline).bottom <= rect(panel).bottom + 0.5 &&
+      rect(jump).top >= rect(panel).bottom + 3.5 && rect(jump).bottom + 3.5 <= rect(composer).top &&
       Math.abs(centerX(jump) - centerX(composer)) <= 1 && Math.abs(centerY(jump) - centerY(close)) <= 1 &&
       rect(jump).right + 4 <= rect(close).left && hit(jump) && hit(close);
-  }), 'The centered jump and the close button share a reachable strip below the details and above the composer.');
+  }), 'The centered jump and close button share a reachable strip clear of the history, details and composer.');
   await captureZoomedWindow(page, '-progress-details-200');
   await reasoningJump.hover();
   await jumpArrow.waitFor();
