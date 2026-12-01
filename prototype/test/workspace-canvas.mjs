@@ -365,7 +365,42 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const overlayHeader = await codeHeader();
   assert.ok(overlayHeader.complete && overlayHeader.icon && overlayHeader.controls === 4 && overlayHeader.reachable,
     `The filename and actions stay readable in the 200% preview overlay: ${JSON.stringify(overlayHeader)}`);
+  await page.waitForFunction(() => {
+    const list = document.querySelector('.file-list');
+    const file = list?.querySelector('button[aria-current="true"]');
+    if (!file || file.getAttribute('aria-label') !== 'release-check.js') return false;
+    const row = file.getBoundingClientRect();
+    const viewport = list.getBoundingClientRect();
+    return list.scrollTop > 0 && row.top >= viewport.top - 0.5 && row.bottom <= viewport.bottom + 0.5;
+  });
+  const currentFile = sidebar.getByRole('button', { name: 'release-check.js', exact: true });
+  assert.ok(await currentFile.evaluate(file => {
+    const name = file.querySelector('.file-reference-name');
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    const { right } = file.getBoundingClientRect();
+    return name.firstElementChild.scrollWidth === name.firstElementChild.clientWidth &&
+      range.getBoundingClientRect().right <= right - 1;
+  }), 'The current file name fits in the narrow sidebar at 200%.');
   await captureZoomed('-code-header-overlay-200');
+  const fileList = sidebar.locator('.file-list');
+  await currentFile.press('End');
+  await page.waitForFunction(() => {
+    const list = document.querySelector('.file-list');
+    const last = Number(list.dataset.items) - 1;
+    return list.contains(document.activeElement) && Number(document.activeElement.dataset.fileIndex) === last;
+  });
+  const sidebarScrollTop = () => fileList.evaluate(async list => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return list.scrollTop;
+  });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 560));
+  await page.waitForFunction(() => innerHeight === 280);
+  const browsedPosition = await sidebarScrollTop();
+  assert.ok(await currentFile.evaluate(file => file.getBoundingClientRect().bottom <= file.closest('.file-list').getBoundingClientRect().top));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
+  await page.waitForFunction(() => innerHeight === 260);
+  assert.equal(await sidebarScrollTop(), browsedPosition, 'Resizing preserves manual browsing away from the current file.');
   await app.evaluate(({ BrowserWindow }, size) => {
     const window = BrowserWindow.getAllWindows()[0];
     window.setContentSize(...size);
