@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { AgentMemberList, agentStatusLabels as statusLabels, memberName } from './agent-members.jsx';
 import { transientAgentStatus } from './delegation.js';
-import { FileReferenceName, ImageReference, PathText } from './file-reference-name.jsx';
+import { FileReferenceName, ImageReference, PathText, WorkspaceFileIcon } from './file-reference-name.jsx';
 import { attachmentName } from './file-references.js';
 import { Markdown, MarkdownCache, StreamingMarkdown } from './markdown.jsx';
 import { PatchView } from './patch-view.jsx';
@@ -19,11 +19,11 @@ import { transcriptIsAtEnd } from './transcript-navigation.jsx';
 const stepIcons = { completed: Check, running: CircleDot, pending: Circle };
 const waitingLabels = { approval: '待审批', input: '待回答' };
 
-function SourceLink({ url, children, className, label }) {
+function SourceLink({ url, children, className, label, externalIcon = true }) {
   return <a href={url} className={className} aria-label={label} onClick={event => {
     event.preventDefault();
     if (/^https?:\/\//i.test(url)) window.span.openLink(url).catch(() => {});
-  }}>{children}<ArrowUpRight size={12} aria-hidden="true" /></a>;
+  }}>{children}{externalIcon && <ArrowUpRight size={12} aria-hidden="true" />}</a>;
 }
 
 function ArtifactList({ artifacts, openArtifact, openImage, label }) {
@@ -41,24 +41,32 @@ function ArtifactList({ artifacts, openArtifact, openImage, label }) {
 
 function ArtifactResults({ artifacts, canPreviewArtifact, openArtifact }) {
   return <ul className="artifact-results" aria-label="会话产物">{artifacts.map(file => {
-    const link = file.url && /^https?:\/\//i.test(file.url);
+    const url = file.url && /^https?:\/\//i.test(file.url) ? file.url : undefined;
+    const path = file.path || file.name;
     const image = file.kind === 'image' || file.mime?.startsWith('image/');
-    const Icon = link ? Link2 : image ? Image : file.kind === 'diff' ? FileCode2 : FileText;
-    const extension = /\.([a-z\d]{1,9})$/i.exec(file.path || file.name)?.[1]?.toUpperCase();
-    const type = link ? '网页链接' : file.kind === 'diff' ? '差异文件' : extension || (image ? '图片' : '文件');
-    return <li className="artifact-result" key={file.id}>
-      <span className="artifact-result-icon"><Icon size={18} aria-hidden="true" /></span>
-      <div className="artifact-result-file">
-        <FileReferenceName name={file.name} path={file.path ?? file.url ?? file.name} />
+    const extension = /\.([a-z\d]{1,9})$/i.exec(path)?.[1]?.toUpperCase();
+    const type = url ? '网页链接' : file.kind === 'diff' ? '差异文件' : extension || (image ? '图片' : '文件');
+    const label = <>
+      <span className="artifact-result-icon">
+        {url ? <Link2 size={18} aria-hidden="true" /> : file.kind === 'diff' ? <FileCode2 size={18} aria-hidden="true" />
+          : <WorkspaceFileIcon path={path} size={18} kind={image ? 'image' : undefined} />}
+      </span>
+      <span className="artifact-result-file">
+        <span className="artifact-result-name" dir="auto" title={file.path ?? url ?? file.name}>{file.name}</span>
         <small>{type}</small>
-      </div>
-      {link ? <SourceLink className="artifact-result-action" url={file.url} label={`打开链接 · ${file.name}`}>
-        <span>打开</span>
-      </SourceLink> : canPreviewArtifact?.(file) ? <button type="button" className="artifact-result-action"
+      </span>
+    </>;
+    return <li key={file.id}>
+      {url ? <SourceLink className="artifact-result" url={url} label={`打开链接 · ${file.name}`} externalIcon={false}>
+        {label}<span className="artifact-result-action"><span>打开</span><ArrowUpRight size={14} aria-hidden="true" /></span>
+      </SourceLink> : canPreviewArtifact?.(file) ? <button type="button" className="artifact-result"
         aria-label={`预览 · ${file.name}`} onClick={() => openArtifact(file)}>
-        <span>预览</span><ChevronRight size={14} aria-hidden="true" />
-      </button> : file.path && <CopyTextButton className="artifact-result-action" text={file.path}
-        label={`复制路径 · ${file.name}`} actionText="复制路径" copiedLabel="已复制" />}
+        {label}<span className="artifact-result-action"><span>预览</span><ChevronRight size={14} aria-hidden="true" /></span>
+      </button> : <div className="artifact-result">
+        {label}
+        {file.path && <CopyTextButton className="artifact-result-copy" text={file.path}
+          label={`复制路径 · ${file.name}`} actionText="复制路径" copiedLabel="已复制" />}
+      </div>}
     </li>;
   })}</ul>;
 }
