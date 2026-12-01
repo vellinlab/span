@@ -2067,6 +2067,14 @@ button.transcript-jump:is(:hover, :focus-visible) {
     inset-inline-start: 50%;
     translate: -50% 0;
   }
+  .conversation:has(#reasoning-panel) .transcript-jump,
+  .composer-wrap:has(#reasoning-panel) > .goal-strip { display: none; }
+  #reasoning-panel {
+    bottom: 4px;
+    max-height: min(calc(100% - 8px), var(--panel-height));
+    & > header { padding-block: 2px; }
+    & .agent-panel-content { padding-block: 5px; }
+  }
   .composer-wrap { --short-draft-max-height: 24px; }
   .conversation:not(.conversation-empty) .composer-wrap:not(:has(> .approval[data-kind="approval"])) .composer-input {
     & > textarea:not(:focus):has(+ .composer-draft-preview) { opacity: 0; }

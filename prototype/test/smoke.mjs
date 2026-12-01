@@ -1282,8 +1282,17 @@ try {
   assert.deepEqual(await compactReadingPosition(), beforeFeedback, 'Clearing the receipt keeps the history line and viewport fixed.');
   await liveReasoning.press('Enter');
   await compactProgress.getByText(currentStep, { exact: true }).waitFor();
-  await reasoningBody.getByText(currentStep, { exact: false }).waitFor();
+  const fullStep = reasoningBody.getByText(currentStep, { exact: false });
+  await fullStep.waitFor();
   await reasoningBody.press('End');
+  assert.ok(await fullStep.evaluate(async paragraph => {
+    await new Promise(requestAnimationFrame);
+    const viewport = paragraph.closest('.agent-panel-content').getBoundingClientRect();
+    const { top, bottom } = paragraph.getBoundingClientRect();
+    return top >= viewport.top - 0.5 && bottom <= viewport.bottom + 0.5;
+  }), 'The full progress paragraph fits inside the scrollable detail viewport at 200%.');
+  await goal.waitFor({ state: 'hidden' });
+  await reasoningJump.waitFor({ state: 'hidden' });
   await captureZoomedWindow(page, '-progress-details-200');
   await reasoningBody.press('Escape');
   await reasoningPanel.waitFor({ state: 'detached' });
