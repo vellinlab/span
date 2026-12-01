@@ -147,13 +147,14 @@ function Card({ icon: Icon, type, title, status, recordedStatus, statusText, sta
     const timeline = element?.closest('.timeline');
     const viewport = timeline?.parentElement;
     if (!viewport?.matches('.transcript-viewport')) return;
+    const conversation = viewport.closest('.conversation');
     return () => {
       const document = element.ownerDocument;
       if (!element.contains(document.activeElement)) return;
       // The fixed strip is mounted later in the same commit when an approval ends.
       queueMicrotask(() => {
         if (!timeline.isConnected || document.activeElement !== document.body) return;
-        const strip = viewport.parentElement.querySelector('[data-card="live-reasoning"]');
+        const strip = conversation?.querySelector('[data-card="live-reasoning"]');
         if (strip?.dataset.itemKey === reasoningItem) strip.focus({ preventScroll: true });
       });
     };

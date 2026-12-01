@@ -1257,7 +1257,7 @@ function App() {
   const sessionActions = refKey && (api?.sessions.rename || api?.sessions.fork || api?.sessions.archive);
   const conversationPanel = accountPanel ? null : panel;
   const hasJumpSlot = rows.length > 0;
-  const showConversationJump = showLatest && !suggestions.length &&
+  const showConversationJump = showLatest && !readingOverlay && !suggestions.length &&
     (!conversationPanel || conversationPanel.kind === 'reasoning' || conversationPanel.kind === 'goal');
   const returnToLatest = () => {
     jumpToLatest.current = true;
@@ -1398,23 +1398,25 @@ function App() {
         <main className="main" inert={readingOverlay}
           onFocusCapture={event => { conversationFocus.current = new WeakRef(event.target); }}>
           <div className={`conversation${rows.length || session || loading ? '' : ' conversation-empty'}`}>
-            <div className="transcript-viewport">
-              {hasSession || loading || rows.length > 0 ?
-                <DeferredTranscript key={refKey} fallback={<div className="timeline" aria-busy="true" />}
-                  viewKey={refKey} remembered={rememberedReading} remember={rememberReadingView}
-                  rememberBeforePreviewResize={rememberBeforePreviewResize}
-                  rows={rows} cursor={work.cursor} historyCursors={work.historyCursors} loadOlder={work.loadOlder} loading={loading}
-                  liveReasoningItem={showReasoning ? liveReasoning.key : undefined} activeTurnId={run?.id} requests={work.requests}
-                  hasJumpSlot={hasJumpSlot}
-                  jumpToLatest={jumpToLatest} scroll={scroll} showLatest={showLatest} onScrollPosition={setShowLatest} openSession={openRef}
-                  openArtifact={openArtifact} canPreviewArtifact={canPreviewArtifact} openImage={previewImage} openTrace={openTrace}
-                  canOpenSession={!running && !loading && connection === 'ready'} />
-                : <div className="timeline" role="log" aria-label="会话记录" aria-live="off" data-testid="transcript" data-items={0} />}
+            <div className="transcript-area">
+              <div className="transcript-viewport">
+                {hasSession || loading || rows.length > 0 ?
+                  <DeferredTranscript key={refKey} fallback={<div className="timeline" aria-busy="true" />}
+                    viewKey={refKey} remembered={rememberedReading} remember={rememberReadingView}
+                    rememberBeforePreviewResize={rememberBeforePreviewResize}
+                    rows={rows} cursor={work.cursor} historyCursors={work.historyCursors} loadOlder={work.loadOlder} loading={loading}
+                    liveReasoningItem={showReasoning ? liveReasoning.key : undefined} activeTurnId={run?.id} requests={work.requests}
+                    hasJumpSlot={hasJumpSlot}
+                    jumpToLatest={jumpToLatest} scroll={scroll} showLatest={showLatest} onScrollPosition={setShowLatest} openSession={openRef}
+                    openArtifact={openArtifact} canPreviewArtifact={canPreviewArtifact} openImage={previewImage} openTrace={openTrace}
+                    canOpenSession={!running && !loading && connection === 'ready'} />
+                  : <div className="timeline" role="log" aria-label="会话记录" aria-live="off" data-testid="transcript" data-items={0} />}
+              </div>
+              {hasJumpSlot && <div className="transcript-jump-slot">
+                {showConversationJump && <LatestMessageButton scroll={scroll} iconOnly className="transcript-jump"
+                  running={running && !interaction && !work.stopping} onJump={returnToLatest} />}
+              </div>}
             </div>
-            {hasJumpSlot && <div className="transcript-jump-slot">
-              {showConversationJump && <LatestMessageButton scroll={scroll} iconOnly className="transcript-jump"
-                running={running && !interaction && !work.stopping} onJump={returnToLatest} />}
-            </div>}
             <div className="composer-wrap reading-column">
               {!rows.length && !session && !loading && !error && <div className="welcome"><h1>开始新会话</h1></div>}
               {error && <div className="error">

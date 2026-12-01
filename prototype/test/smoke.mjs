@@ -957,7 +957,7 @@ try {
     const conversation = button.closest('.conversation');
     const { top, bottom, left, right } = button.getBoundingClientRect();
     const x = (left + right) / 2, y = (top + bottom) / 2;
-    if (!button.matches('.conversation > .transcript-jump-slot > button') ||
+    if (!button.matches('.conversation > .transcript-area > .transcript-jump-slot > button') ||
       !button.contains(document.elementFromPoint(x, y))) return false;
     const timeline = conversation.querySelector('.timeline').getBoundingClientRect();
     const controls = [...conversation.querySelectorAll('.approval, .reasoning-strip, .goal-strip, .composer')]
@@ -1210,9 +1210,21 @@ try {
   assert.ok(await reasoningJump.evaluate(button => {
     const rect = button.getBoundingClientRect();
     const context = button.closest('.conversation').querySelector('.reasoning-strip').getBoundingClientRect();
-    return rect.bottom <= context.top && button.contains(document.elementFromPoint(
+    return button.matches('.transcript-area > .transcript-jump-slot > button') &&
+      rect.bottom + 3.5 <= context.top && button.contains(document.elementFromPoint(
       (rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
   }), 'The jump remains reachable above the running composer at 200%.');
+  await page.mouse.move(0, 0);
+  await jumpDots.waitFor();
+  const compactJumpBounds = await reasoningJump.boundingBox();
+  await reasoningJump.hover();
+  await jumpArrow.waitFor();
+  await jumpDots.waitFor({ state: 'hidden' });
+  assert.deepEqual(await reasoningJump.boundingBox(), compactJumpBounds,
+    'At 200% the arrow replaces the running dots without moving toward the composer.');
+  await captureZoomedWindow(page, '-jump-arrow-200');
+  await page.mouse.move(0, 0);
+  await jumpDots.waitFor();
   const composerStatus = page.locator('.composer-status');
   await composerStatus.filter({ hasText: '已追加' }).waitFor({ state: 'detached' });
   const lineText = await transcript.evaluate(element => {
@@ -1362,7 +1374,13 @@ try {
     } finally {
       await originalSpacing.evaluate(element => element.remove());
     }
+    await page.mouse.move(0, 0);
+    await jumpDots.waitFor();
     if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-reasoning-compact-attachments.png') });
+    await reasoningJump.hover();
+    await jumpArrow.waitFor();
+    assert.ok(await jumpPlacement(), 'With attachments the arrow still belongs to the transcript, above the entire draft.');
+    await captureZoomedWindow(page, '-jump-arrow-attachments');
     const last = removeButtons.at(-1);
     await last.focus();
     assert.ok(await last.evaluate(button => {
