@@ -517,7 +517,7 @@ p { margin-block: 0 12px; }
   color: var(--foreground);
 }
 .transcript-jump .jump-arrow { width: calc(var(--jump-size) - 9px); height: auto; }
-.transcript-jump:is(:hover, :focus-visible) {
+button.transcript-jump:is(:hover, :focus-visible) {
   background: var(--surface);
   color: var(--accent);
 }

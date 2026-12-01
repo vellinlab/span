@@ -977,6 +977,8 @@ try {
   await jumpArrow.waitFor();
   await jumpDots.waitFor({ state: 'hidden' });
   assert.ok(await jumpPlacement(), 'Hover keeps the arrow in the same centered control');
+  assert.ok(await reasoningJump.evaluate(button => getComputedStyle(button).backgroundColor.startsWith('rgb(')),
+    'The hovered circle has an opaque surface, including when the compact layout floats it over the history edge');
   assert.deepEqual(await reasoningJump.boundingBox(), runningJumpBounds);
   await captureZoomedWindow(page, '-jump-arrow-100');
   await page.mouse.move(0, 0);
