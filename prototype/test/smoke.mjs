@@ -2786,6 +2786,34 @@ try {
   assert.ok(await wideScroll.evaluate(element => element.scrollWidth > element.clientWidth &&
     element.getBoundingClientRect().right <= element.closest('.prose').getBoundingClientRect().right));
   await captureZoomedWindow(page, '-reading-table-125');
+  const scrolledTable = await wideScroll.evaluate(async element => {
+    const cells = [...element.querySelectorAll('tr > :first-child')];
+    const leftEdges = () => cells.map(cell => cell.getBoundingClientRect().left);
+    const before = leftEdges();
+    element.scrollLeft = element.scrollWidth;
+    await new Promise(requestAnimationFrame);
+    const bounds = element.getBoundingClientRect();
+    const peak = element.querySelector('thead th:last-child').getBoundingClientRect();
+    return {
+      labelsStay: leftEdges().every((left, index) => Math.abs(left - before[index]) <= 1),
+      labelsFit: cells.every(cell => cell.getBoundingClientRect().width <= bounds.width / 3),
+      scrolled: element.scrollLeft > 0,
+      peakVisible: peak.left >= cells[0].getBoundingClientRect().right && peak.right <= bounds.right + 1,
+    };
+  });
+  assert.deepEqual(scrolledTable, { labelsStay: true, labelsFit: true, scrolled: true, peakVisible: true });
+  await captureZoomedWindow(page, '-reading-table-scrolled-125');
+  if (screenshot) {
+    const movingLabels = await page.addStyleTag({ content: `
+      .agent-reply > .prose .table-scroll :is(thead, tbody) > tr > :first-child { position: static !important; }
+    ` });
+    try {
+      await captureZoomedWindow(page, '-reading-table-scrolled-125-unpinned');
+    } finally {
+      await movingLabels.evaluate(element => element.remove());
+    }
+  }
+  await wideScroll.evaluate(element => { element.scrollLeft = 0; });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(() => innerWidth === 740);
   console.log('Verified compact and wide tables, keyboard scrolling, and code copying at two window sizes.');

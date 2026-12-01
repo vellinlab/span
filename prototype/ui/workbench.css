@@ -684,6 +684,21 @@ p { margin-block: 0 12px; }
     font-weight: 600;
   }
 }
+@container (320px <= width <= 600px) {
+  .agent-reply > .prose .table-scroll:has(> table > thead > tr > :nth-child(4)) > table {
+    border-collapse: separate;
+    border-spacing: 0;
+    & > :is(thead, tbody) > tr > :first-child {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      max-inline-size: 9em;
+      overflow-wrap: anywhere;
+      background-color: var(--canvas);
+      border-inline-end: 1px solid var(--line);
+    }
+  }
+}
 .agent-reply > .prose .code-card pre {
   scrollbar-width: thin;
   scrollbar-color: #697477 transparent;
