@@ -39,18 +39,24 @@ async function checkCompactComposer(page, actionCount) {
   const layout = await page.locator('.composer-bar').evaluate(bar => {
     const bounds = bar.getBoundingClientRect();
     const actions = bar.querySelector('.composer-actions');
+    const actionButtons = [...actions.querySelectorAll('button')];
     const actionBounds = actions.getBoundingClientRect();
+    const conversation = bar.closest('.conversation').getBoundingClientRect();
     const center = rect => (rect.top + rect.bottom) / 2;
     const controls = [...bar.children].filter(element => element.matches('button, .agent-menu'))
       .map(element => element.getBoundingClientRect());
     return {
-      actions: actions.querySelectorAll('button').length,
+      actions: actionButtons.length,
       aligned: controls.every(rect => Math.abs(center(rect) - center(actionBounds)) <= 1),
       fits: controls.every(rect => rect.left >= bounds.left && rect.right <= actionBounds.left)
         && Math.abs(actionBounds.right - bounds.right) <= 1,
+      reachable: actionBounds.bottom <= conversation.bottom && actionButtons.every(button => {
+        const rect = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint((rect.left + rect.right) / 2, center(rect)));
+      }),
     };
   });
-  assert.deepEqual(layout, { actions: actionCount, aligned: true, fits: true },
+  assert.deepEqual(layout, { actions: actionCount, aligned: true, fits: true, reachable: true },
     'At 200% the composer keeps its controls in one row, with the main actions on the right.');
 }
 
@@ -1136,8 +1142,10 @@ try {
   assert.equal(await page.locator('.terminal-panel').evaluate(panel => panel.clientHeight), compactTerminalHeight);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
   await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
-  await checkCompactComposer(page, 2);
   await captureZoomedWindow(page, '-composer-running-200');
+  await checkCompactComposer(page, 2);
+  assert.ok(await transcript.evaluate(element => element.clientHeight >= 18),
+    'The running composer leaves room for a line of conversation above the compact terminal.');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
   await liveReasoning.press('Enter');
