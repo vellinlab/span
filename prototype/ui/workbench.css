@@ -436,7 +436,14 @@ p { margin-block: 0 12px; }
   min-height: 0;
 }
 .main, .conversation { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
-.conversation { --jump-size: 24px; position: relative; overflow: hidden; container: conversation / size; }
+.conversation {
+  --jump-size: 24px;
+  --jump-gap: 4px;
+  --jump-slot-height: calc(var(--jump-size) + 2 * var(--jump-gap));
+  position: relative;
+  overflow: hidden;
+  container: conversation / size;
+}
 .conversation-empty { justify-content: safe center; overflow: auto; }
 .transcript-viewport {
   position: relative;
@@ -473,7 +480,7 @@ p { margin-block: 0 12px; }
   flex: none;
   display: grid;
   place-items: center;
-  min-height: calc(var(--jump-size) + 2px);
+  min-height: var(--jump-slot-height);
 }
 .transcript-jump {
   display: grid;
@@ -486,7 +493,10 @@ p { margin-block: 0 12px; }
   background: var(--canvas);
   color: var(--foreground);
 }
-.transcript-jump:hover:not(:disabled) { background: var(--surface); }
+.transcript-jump:is(:hover, :focus-visible) {
+  background: var(--surface);
+  color: var(--accent);
+}
 .jump-dots { display: none; align-items: center; gap: 2px; }
 .jump-latest[data-running]:not(:hover, :focus) .jump-arrow { display: none; }
 .jump-latest[data-running]:not(:hover, :focus) .jump-dots { display: inline-flex; }
@@ -1083,7 +1093,7 @@ p { margin-block: 0 12px; }
 }
 .transcript-jump-slot + .composer-wrap {
   --composer-top-padding: 0px;
-  --composer-jump-height: calc(var(--jump-size) + 2px);
+  --composer-jump-height: var(--jump-slot-height);
 }
 .composer-wrap:has(.composer-files) { --draft-files-height: 33px; }
 @container conversation (min-height: 260px) {
@@ -1855,6 +1865,10 @@ p { margin-block: 0 12px; }
   .agent-panel[data-kind="goal"]:has(.goal-objective) {
     --panel-height: clamp(116px, 100% - 90px, 400px);
   }
+  .conversation:has(> .transcript-jump-slot > .transcript-jump) .agent-panel[data-kind="goal"] {
+    /* Use the space above the centered button before reducing the reading area. */
+    bottom: -1px;
+  }
   .composer-wrap:has(.agent-panel:is([data-kind="goal"], [data-kind="reasoning"])) {
     padding-block-end: 8px;
     & > .composer { padding-block: 5px; }
@@ -1893,6 +1907,10 @@ p { margin-block: 0 12px; }
 }
 /* Reclaim space from the composer when the docked terminal leaves a short conversation. */
 @container (max-height: 300px) {
+  .transcript-jump-slot + .composer-wrap > .approval[data-kind="input"] {
+    margin-block-end: 6px;
+    & :is(header, .approval-actions) { padding-block: 3px; }
+  }
   .conversation:not(.conversation-empty) .composer-wrap:not(:has(> .approval[data-kind="approval"])) {
     padding-block: var(--composer-top-padding, 3px) 6px;
     & > .composer { padding-block: 4px; }
