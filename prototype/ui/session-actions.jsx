@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, ChevronDown, GitFork, Pencil } from 'lucide-react';
 
-export function SessionActions({ title, archived, disabled, rename, fork, archive }) {
+export function SessionActions({ title, workspaceHint, archived, disabled, rename, fork, archive }) {
   const id = useId();
   const trigger = useRef(null);
   const popover = useRef(null);
@@ -43,8 +43,8 @@ export function SessionActions({ title, archived, disabled, rename, fork, archiv
   const ArchiveIcon = archived ? ArchiveRestore : Archive;
   return <>
     <button type="button" className="session-title" popoverTarget={id} disabled={disabled} ref={trigger}
-      aria-label={`会话操作 · ${title}`}>
-      <strong title={title}>{title}</strong><ChevronDown size={12} aria-hidden="true" />
+      aria-label={`会话操作 · ${title}`} aria-description={workspaceHint || undefined}>
+      <strong title={[title, workspaceHint].filter(Boolean).join('\n')}>{title}</strong><ChevronDown size={12} aria-hidden="true" />
     </button>
     <div id={id} className="session-actions popup-surface" popover="auto" ref={popover} role="region"
       aria-label="会话操作" onToggle={event => {
