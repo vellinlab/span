@@ -151,6 +151,9 @@ p { margin-block: 0 12px; }
     clip-path: inset(50%);
   }
 }
+@container (max-width: 152px) {
+  .breadcrumb-workspace, .session-title:disabled > svg { display: none; }
+}
 .icon-button {
   display: inline-grid;
   place-items: center;
@@ -255,6 +258,8 @@ p { margin-block: 0 12px; }
 @media (max-width: 420px) {
   .brand { gap: 6px; padding-inline-start: max(8px, calc(env(titlebar-area-x, 0px) + 5px)); }
   .brand img { width: 19px; height: 19px; }
+  .titlebar-content { gap: 4px; padding-inline: 8px 4px; }
+  .titlebar-content > :is(.icon-button, .preview-toggle) { width: 24px; height: 26px; min-height: 26px; }
   .sidebar .section-heading { padding-inline-start: 0; }
   .sidebar nav.sidebar-tools button { padding-inline: 4px; }
 }

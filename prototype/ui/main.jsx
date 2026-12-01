@@ -1292,11 +1292,11 @@ function App() {
               <Folder size={15} aria-hidden="true" /><span>{workspace}</span>
             </span>
             <span aria-hidden="true" className="breadcrumb-separator">/</span>
-            {sessionActions ? <SessionActions key={refKey} title={name} archived={session.archived}
+            {sessionActions ? <SessionActions key={refKey} title={name} workspaceHint={workspaceHint} archived={session.archived}
               disabled={loading || running || Boolean(interaction) || connection !== 'ready'}
               rename={api.sessions.rename && work.rename} fork={api.sessions.fork && forkConversation}
               archive={api.sessions.archive && archiveFromTitle} />
-              : <strong title={name}>{name}</strong>}
+              : <strong title={[name, workspaceHint].filter(Boolean).join('\n')}>{name}</strong>}
           </div>
           {branch && <span className="branch" dir="auto" title={branch}>{branch}</span>}
         </div>

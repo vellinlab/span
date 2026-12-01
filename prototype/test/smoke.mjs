@@ -94,6 +94,33 @@ async function checkAlignment(page) {
   assert.ok(send.right <= composer.right && composer.right <= pageWidth, 'Composer must fit within the window');
 }
 
+async function checkCompactTitlebar(page) {
+  const layout = await page.locator('.breadcrumb strong').evaluate(title => {
+    const bar = title.closest('.titlebar-content');
+    const workspace = bar.querySelector('.breadcrumb-workspace');
+    const overlay = navigator.windowControlsOverlay;
+    const rightEdge = overlay.visible ? overlay.getTitlebarAreaRect().right : innerWidth;
+    const actions = [...bar.querySelectorAll(':scope > button')];
+    const titleRight = title.getBoundingClientRect().right;
+    return {
+      title: title.textContent,
+      available: title.closest('.titlebar-location').clientWidth,
+      width: title.clientWidth,
+      needed: title.scrollWidth,
+      metadata: title.title.includes(workspace.title),
+      workspaceHidden: getComputedStyle(workspace).display === 'none',
+      actionsUsable: actions.every(button => {
+        const { left, right, top, bottom } = button.getBoundingClientRect();
+        return left >= titleRight && right <= rightEdge + 0.5 &&
+          button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+      }),
+    };
+  });
+  assert.ok(layout.width > 0 && layout.needed === layout.width && layout.metadata && layout.actionsUsable &&
+    layout.workspaceHidden === (layout.available <= 152),
+    `The session name and window actions should fit at 200%: ${JSON.stringify(layout)}`);
+}
+
 function readingPosition(transcript) {
   return transcript.evaluate(async element => {
     let previous;
@@ -1161,6 +1188,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
   await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
   await checkCompactComposer(page, 2);
+  await checkCompactTitlebar(page);
   assert.equal(await dockHeight(), 50);
   const compactTranscriptHeight = await transcript.evaluate(element => element.clientHeight);
   assert.ok(compactTranscriptHeight >= 18,
@@ -2253,7 +2281,8 @@ try {
     const terminal = location.parentElement.querySelector('.terminal-toggle').getBoundingClientRect();
     const region = navigator.windowControlsOverlay.getTitlebarAreaRect();
     return {
-      width: element.clientWidth, available: location.clientWidth, path: workspace.title, title: element.title,
+      width: element.clientWidth, available: location.clientWidth, path: workspace.title,
+      title: element.title.split('\n')[0], titleMetadata: element.title.includes(workspace.title),
       workspaceNameHidden: getComputedStyle(workspaceName).clipPath !== 'none',
       workspaceNameFits: workspaceName.scrollWidth === workspaceName.clientWidth,
       branchNameHidden: getComputedStyle(branch).display === 'none',
@@ -2263,7 +2292,7 @@ try {
   });
   const narrowTitle = await titlebarLayout();
   assert.equal(narrowTitle.title, longTitle);
-  assert.ok(narrowTitle.path && narrowTitle.branchInTooltip && narrowTitle.terminalFits);
+  assert.ok(narrowTitle.path && narrowTitle.branchInTooltip && narrowTitle.titleMetadata && narrowTitle.terminalFits);
   const compactTitlebar = narrowTitle.available <= 280;
   assert.equal(narrowTitle.workspaceNameHidden, compactTitlebar);
   assert.equal(narrowTitle.branchNameHidden, narrowTitle.available <= 400);
@@ -2294,7 +2323,19 @@ try {
   await grip.dblclick();
   await composer.fill('/rename ' + previousTitle);
   await composer.press('Enter');
-  await heading.filter({ hasText: previousTitle }).waitFor();
+  await page.waitForFunction(title => document.querySelector('.breadcrumb strong')?.textContent === title, previousTitle);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
+  await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
+  await checkCompactTitlebar(page);
+  const titleActions = page.getByRole('button', { name: `会话操作 · ${previousTitle}`, exact: true });
+  const titleMenu = page.getByRole('region', { name: '会话操作', exact: true });
+  await titleActions.press('Enter');
+  await titleMenu.getByRole('button', { name: '重命名', exact: true }).waitFor();
+  await captureZoomedWindow(page, '-titlebar-actions-200');
+  await page.keyboard.press('Escape');
+  await titleMenu.waitFor({ state: 'hidden' });
+  assert.ok(await titleActions.evaluate(button => button === document.activeElement));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   console.log('Verified that a long session title keeps space beside the native window controls and sidebar.');
   await app.evaluate(({ BrowserWindow }, [width, height]) =>
     BrowserWindow.getAllWindows()[0].setContentSize(width, height), windowSize);
