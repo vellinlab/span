@@ -33,6 +33,7 @@ async function captureZoomedWindow(page, suffix) {
     return image.toPNG().toString('base64');
   });
   await writeFile(screenshot.replace(/\.png$/, suffix + '.png'), Buffer.from(png, 'base64'));
+  return png;
 }
 
 async function checkCompactComposer(page, actionCount) {
@@ -1214,7 +1215,34 @@ try {
   await draftPreview.waitFor();
   assert.equal(await draftPreview.textContent(), `${longDraft.split('\n')[0]}…`);
   assert.deepEqual(await compactReadingPosition(), beforeFeedback, 'Showing the receipt keeps the history line and viewport fixed.');
-  await captureZoomedWindow(page, '-composer-running-200');
+  const compactFrame = await captureZoomedWindow(page, '-composer-running-200');
+  if (compactFrame) {
+    const regions = await compactLine.evaluate(heading => {
+      const timeline = heading.closest('.timeline');
+      const jump = timeline.closest('.conversation').querySelector('.transcript-jump').getBoundingClientRect();
+      const floor = timeline.getBoundingClientRect().bottom;
+      const { left, top, bottom } = heading.getBoundingClientRect();
+      const right = jump.left - 2;
+      return { viewportWidth: innerWidth, line: { left, top, right, bottom },
+        edge: { left, top: floor - 8, right, bottom: floor - 1 } };
+    });
+    const brightness = await app.evaluate(({ nativeImage }, { png, viewportWidth, line, edge }) => {
+      const image = nativeImage.createFromBuffer(Buffer.from(png, 'base64'));
+      const scale = image.getSize().width / viewportWidth;
+      const brightPixels = ({ left, top, right, bottom }) => {
+        const x = Math.ceil(left * scale), y = Math.ceil(top * scale);
+        const pixels = image.crop({ x, y, width: Math.floor(right * scale) - x, height: Math.floor(bottom * scale) - y }).toBitmap();
+        let count = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] > 100) count++;
+        }
+        return count;
+      };
+      return { line: brightPixels(line), edge: brightPixels(edge) };
+    }, { png: compactFrame, ...regions });
+    assert.ok(brightness.line >= 50, `Keep the full heading readable: ${JSON.stringify(brightness)}`);
+    assert.equal(brightness.edge, 0, 'The bottom edge has no bright text fragments beside the floating jump button.');
+  }
   for (const enterEditor of [() => composer.click(), () => goal.press('Tab')]) {
     await enterEditor();
     assert.ok(await composer.evaluate(field => field === document.activeElement));
