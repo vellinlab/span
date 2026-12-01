@@ -204,7 +204,7 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
     event.preventDefault();
     saveDraft();
   }}>
-    <div className="canvas-toolbar">
+    <div className="canvas-toolbar" data-naming={chooseName ? (tab.copy ? 'copy' : 'new') : undefined}>
       <div className="canvas-mode-switch" role="group" aria-label="画布视图">
         <button type="button" aria-label="编辑" title="编辑" aria-pressed={edit} onClick={() => selectMode('edit')}>
           <Pencil size={13} aria-hidden="true" /><span>编辑</span>
@@ -224,8 +224,8 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
             update(tab.id, { copy: !tab.copy, copyName: tab.path.replace(/(\.[^/.]+)?$/, ' 副本$1') });
             if (!tab.copy) requestAnimationFrame(() => filename.current?.select());
           }}>{tab.copy ? <X size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>}
-        <button type="button" className="canvas-save" title="保存 (Ctrl+S)" onClick={saveDraft}
-          disabled={tab.saving || (!chooseName && !dirty)}><Save size={14} aria-hidden="true" />保存</button>
+        <button type="button" className="canvas-save" aria-label="保存" title="保存 (Ctrl+S)" onClick={saveDraft}
+          disabled={tab.saving || (!chooseName && !dirty)}><Save size={14} aria-hidden="true" /><span>保存</span></button>
       </div>
     </div>
     {tab.error && <p className="canvas-error" role="alert">{tab.error}</p>}
