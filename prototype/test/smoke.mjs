@@ -3064,6 +3064,7 @@ try {
   const secondFile = denseList.getByRole('button', { name: '验收-0001.txt', exact: true });
   const lastFile = denseList.getByRole('button', { name: '验收-1999.txt', exact: true });
   await firstFile.focus();
+  assert.equal(await firstFile.locator('.file-type-icon').getAttribute('data-file-type'), 'text');
   assert.ok(await denseList.evaluate(list => list.querySelectorAll('button').length <= Math.ceil(list.clientHeight / 32) + 16));
   const headerAtTop = await locationHeader.boundingBox();
   await denseList.evaluate(list => { list.scrollTop = list.scrollHeight; });

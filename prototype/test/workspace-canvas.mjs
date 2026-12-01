@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
+import { samplePng } from './clipboard-image.mjs';
 
 const packageRels = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const documentRels = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -115,6 +116,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     writeFile(join(workspace, '报告.pdf'), testPdf()),
     writeFile(join(workspace, '说明.docx'), wordFile),
     writeFile(join(workspace, '数据.xlsx'), sheetFile),
+    writeFile(join(workspace, '截图.PNG'), samplePng),
   ]);
   await sidebar.getByRole('button', { name: '上一级', exact: true }).press('Enter');
   const open = name => sidebar.getByRole('button', { name, exact: true }).press('Enter');
@@ -131,6 +133,17 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
   const firstPage = preview.locator('canvas[aria-label="PDF 第 1 页"]');
   await firstPage.waitFor();
+  const iconShapes = new Set();
+  for (const [filename, type] of Object.entries({
+    'runner.js': 'code', '截图.PNG': 'image', '报告.pdf': 'pdf', '说明.docx': 'docx', '数据.xlsx': 'xlsx',
+  })) {
+    const icon = sidebar.getByRole('button', { name: filename, exact: true }).locator('.file-type-icon');
+    assert.equal(await icon.getAttribute('data-file-type'), type);
+    assert.equal(await icon.getAttribute('aria-hidden'), 'true');
+    iconShapes.add(await icon.innerHTML());
+  }
+  assert.equal(iconShapes.size, 5, 'The file types use distinct outlines at 125% zoom.');
+  assert.equal(await preview.locator('header > .file-type-icon').getAttribute('data-file-type'), 'pdf');
   const pixel = el => el.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(2, 2, 1, 1).data));
   const first = await pixel(firstPage);
   assert.ok(first[0] > first[1] + 80, `Expected the first PDF page's red fill, got ${first}`);
@@ -620,6 +633,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.deepEqual(await readingLayout(fileReading), canvasLayout,
     'Opening the same document from Files preserves the preview column, typography and list indentation.');
   assert.deepEqual(await tableLayout(fileReading), canvasTables, 'The file reader and Canvas use the same table layout.');
+  assert.equal(await preview.locator('header > .file-type-icon').getAttribute('data-file-type'), 'markdown');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-file-reading.png') });
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
   await preview.waitFor({ state: 'detached' });

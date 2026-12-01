@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, FileText, Folder } from 'lucide-react';
+import { ArrowUp, Folder } from 'lucide-react';
 import { catalogRowHeight, useCatalogViewport } from './catalog-viewport.js';
-import { FileReferenceName } from './file-reference-name.jsx';
+import { FileReferenceName, WorkspaceFileIcon } from './file-reference-name.jsx';
 
 export const WorkspaceFiles = memo(function WorkspaceFiles({
   entries, cwd, directory, directoryTitle, directoryPath, parent, parentTitle, labelRef, preview, openDirectory, openFile,
@@ -88,7 +88,7 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
             style={{ top: offsets[index] }} onFocus={() => setFocusedKey(key)}
             onClick={() => folder ? openDirectory(path) : openFile(cwd, path)}>
             {folder ? <><Folder size={15} aria-hidden="true" /><span>{name}</span></>
-              : <><FileText size={15} aria-hidden="true" /><FileReferenceName name={name} path={name} /></>}
+              : <><WorkspaceFileIcon path={name} /><FileReferenceName name={name} path={name} /></>}
           </button>;
         })}
       </div>
