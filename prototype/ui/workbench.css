@@ -1526,13 +1526,14 @@ p { margin-block: 0 12px; }
   pointer-events: auto;
 }
 .command-list {
+  container: slash-menu / inline-size;
   inset-inline: 0 auto;
-  width: min(100%, 464px);
+  width: min(100%, 416px);
   padding: 4px;
   overflow: auto;
   scrollbar-gutter: stable;
 }
-.command-list button, .agent-menu-entries button {
+.agent-menu-entries button {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1542,14 +1543,33 @@ p { margin-block: 0 12px; }
   font-size: 12px;
   text-align: left;
 }
+.command-list button {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  line-height: 18px;
+  text-align: start;
+}
 .command-list button[aria-selected="true"] { background: #c2dbc91b; }
 .command-list button[aria-selected="true"] > svg { color: var(--accent); }
 .command-list button > svg { color: var(--secondary); }
-.command-icon { width: 15px; flex: none; }
-.command-description { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
-.command-description strong { font-size: var(--text-ui); font-weight: 600; overflow-wrap: anywhere; }
-.command-description small { color: var(--muted); font-size: var(--text-meta); line-height: 16px; overflow-wrap: anywhere; }
-.command-list code { color: var(--muted); font: 11px/16px var(--mono); flex: none; }
+.command-description { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.command-description :is(strong, small) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-description strong { font-size: var(--text-ui); font-weight: 600; }
+.command-description small { flex: 1 0 0; color: var(--muted); font-size: var(--text-meta); line-height: 16px; }
+.command-list code { color: var(--muted); font: 11px/16px var(--mono); text-align: end; }
+@container slash-menu (max-width: 340px) {
+  .command-list button { row-gap: 0; }
+  .command-description { display: contents; }
+  .command-list button > :is(svg, .command-icon) { grid-area: 1 / 1; }
+  .command-description strong { grid-area: 1 / 2; }
+  .command-description small { grid-area: 2 / 2 / auto / -1; }
+  .command-list code { grid-area: 1 / 3; }
+}
 @media (forced-colors: active) {
   .command-list button[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
 }

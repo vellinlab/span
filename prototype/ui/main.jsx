@@ -1417,6 +1417,7 @@ function App() {
                 {suggestions.length > 0 && <div className="command-list popup-surface" id={commandListId} role="listbox" aria-label="会话命令">
                   {suggestions.map(({ name, title, Icon, description, detail }, index) => <button type="button" role="option" tabIndex={-1}
                     key={name} id={`${commandListId}-${index}`} ref={index === activeCommand ? commandSelection : undefined}
+                    title={[title ?? name, detail ?? description, title && name].filter(Boolean).join(' · ')}
                     aria-selected={index === activeCommand} onMouseDown={event => event.preventDefault()}
                     onClick={() => submit(name)}>
                     {Icon ? <Icon size={15} aria-hidden="true" /> : <span className="command-icon" aria-hidden="true" />}

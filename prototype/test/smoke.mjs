@@ -828,14 +828,54 @@ try {
   const commandList = page.getByRole('listbox', { name: '会话命令' });
   await commandList.waitFor();
   assert.ok(await commandList.getByRole('option').count() > 8);
-  await commandList.getByRole('option').filter({ hasText: '/compact' }).waitFor();
-  await commandList.getByRole('option').filter({ hasText: '/review' }).waitFor();
+  const compactCommand = commandList.getByRole('option').filter({ hasText: '/compact' });
+  const reviewCommand = commandList.getByRole('option').filter({ hasText: '/review' });
+  await compactCommand.waitFor();
+  await reviewCommand.waitFor();
+  const commandLayout = () => commandList.evaluate(list => {
+    const rows = [...list.querySelectorAll('button')];
+    const bounds = element => element.getBoundingClientRect();
+    const centers = (a, b) => Math.abs((a.top + a.bottom) - (b.top + b.bottom)) <= 4;
+    const shortcutEnds = [...list.querySelectorAll('button > code')].map(code => bounds(code).right);
+    return {
+      singleLine: rows.every(row => centers(bounds(row.querySelector('strong')), bounds(row.querySelector('small')))),
+      twoLines: rows.every(row => bounds(row.querySelector('strong')).bottom <= bounds(row.querySelector('small')).top + 1),
+      uniformRows: Math.max(...rows.map(row => bounds(row).height)) - Math.min(...rows.map(row => bounds(row).height)) <= 1,
+      alignedShortcuts: Math.max(...shortcutEnds) - Math.min(...shortcutEnds) <= 1,
+      fits: list.scrollWidth === list.clientWidth && bounds(list).left >= 0 && bounds(list).right <= innerWidth,
+    };
+  });
+  assert.deepEqual(await commandLayout(), {
+    singleLine: true, twoLines: false, uniformRows: true, alignedShortcuts: true, fits: true,
+  });
+  await captureZoomedWindow(page, '-commands');
   for (let index = 1, count = await commandList.locator('button').count(); index < count; index++) await composer.press('ArrowDown');
-  assert.ok(await commandList.locator('button[aria-selected="true"]').evaluate(button => {
+  const activeCommandVisible = () => commandList.locator('button[aria-selected="true"]').evaluate(button => {
     const item = button.getBoundingClientRect(), list = button.parentElement.getBoundingClientRect();
     return item.top >= list.top && item.bottom <= list.bottom;
-  }));
+  });
+  assert.ok(await activeCommandVisible());
   await composer.press('Escape');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
+  await grip.press('End');
+  await composer.fill('/');
+  await commandList.waitFor();
+  assert.deepEqual(await commandLayout(), {
+    singleLine: false, twoLines: true, uniformRows: true, alignedShortcuts: true, fits: true,
+  });
+  await captureZoomedWindow(page, '-commands-125');
+  await composer.press('ArrowUp');
+  assert.ok(await activeCommandVisible());
+  await composer.fill('/压缩');
+  assert.equal(await commandList.getByRole('option').count(), 1);
+  await compactCommand.waitFor();
+  assert.match(await compactCommand.getAttribute('title'), /压缩上下文.*\/compact/);
+  await composer.press('Tab');
+  assert.equal(await composer.inputValue(), '/compact ');
+  await composer.press('Escape');
+  await grip.dblclick();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), goalWindowSize);
   await page.waitForFunction(([width, height]) => Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2, goalWindowSize);
   await composer.fill('验证流式会话与底部终端。');
