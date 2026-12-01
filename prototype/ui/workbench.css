@@ -1903,6 +1903,10 @@ p { margin-block: 0 12px; }
 }
 /* Reclaim space from the composer when the docked terminal leaves a short conversation. */
 @container (max-height: 300px) {
+  .transcript-jump-slot + .composer-wrap > .approval[data-kind="input"] {
+    margin-block-end: 6px;
+    & :is(header, .approval-actions) { padding-block: 3px; }
+  }
   .conversation:not(.conversation-empty) .composer-wrap:not(:has(> .approval[data-kind="approval"])) {
     padding-block: var(--composer-top-padding, 3px) 6px;
     & > .composer { padding-block: 4px; }
