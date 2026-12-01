@@ -1044,14 +1044,24 @@ try {
     const bounds = element.getBoundingClientRect();
     const detail = element.querySelector('.agent-panel-content');
     const readable = detail.clientHeight > 0 && detail.clientHeight >= Math.min(42, detail.scrollHeight);
-    return bounds.top >= box('.timeline').top + 48 && readable &&
-      box('.composer').bottom < box('section.terminal-panel').top;
+    return {
+      above: bounds.top - box('.timeline').top,
+      detail: detail.clientHeight,
+      readable,
+      composerClear: box('.composer').bottom < box('section.terminal-panel').top,
+      jumpClearance: box('.transcript-jump').top - bounds.bottom,
+    };
   });
-  assert.ok(await wideReadingSpace(reasoningPanel), 'A short wide window should leave room above reasoning with the terminal open.');
+  const assertWideReadingSpace = async panel => {
+    const space = await wideReadingSpace(panel);
+    assert.ok(space.above >= 48 && space.readable && space.composerClear && space.jumpClearance >= 2.5,
+      `A short wide window should leave room above the panel and jump button with the terminal open: ${JSON.stringify(space)}`);
+  };
+  await assertWideReadingSpace(reasoningPanel);
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-reasoning-wide-short.png') });
   await goal.press('Enter');
   await goalPanel.waitFor();
-  assert.ok(await wideReadingSpace(goalPanel), 'A short wide window should leave room above the Goal with the terminal open.');
+  await assertWideReadingSpace(goalPanel);
   await liveReasoning.press('Enter');
   await reasoningPanel.waitFor();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));

@@ -1865,6 +1865,10 @@ p { margin-block: 0 12px; }
   .agent-panel[data-kind="goal"]:has(.goal-objective) {
     --panel-height: clamp(116px, 100% - 90px, 400px);
   }
+  .conversation:has(> .transcript-jump-slot > .transcript-jump) .agent-panel[data-kind="goal"] {
+    /* Use the space above the centered button before reducing the reading area. */
+    bottom: -1px;
+  }
   .composer-wrap:has(.agent-panel:is([data-kind="goal"], [data-kind="reasoning"])) {
     padding-block-end: 8px;
     & > .composer { padding-block: 5px; }
@@ -1874,10 +1878,6 @@ p { margin-block: 0 12px; }
   }
 }
 @container (max-height: 350px) {
-  .conversation:has(> .transcript-jump-slot > .transcript-jump) .agent-panel[data-kind="goal"] {
-    /* The jump row already provides clearance below the panel. */
-    bottom: 1px;
-  }
   .agent-panel[data-kind="reasoning"] {
     --panel-height: clamp(92px, 100% - 90px, 320px);
   }
