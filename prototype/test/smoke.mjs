@@ -803,7 +803,8 @@ try {
     const timeline = conversation.querySelector('.timeline').getBoundingClientRect();
     const controls = [...conversation.querySelectorAll('.approval, .reasoning-strip, .goal-strip, .composer')]
       .find(element => element.getClientRects().length).getBoundingClientRect();
-    return top >= timeline.bottom && bottom <= controls.top && Math.abs(x - (timeline.left + timeline.right) / 2) <= 1;
+    const clearance = Math.min(top - timeline.bottom, controls.top - bottom);
+    return clearance >= 4.5 && Math.abs(x - (timeline.left + timeline.right) / 2) <= 1;
   });
   const toolbarBeforeScrolling = await page.locator('.composer-bar').boundingBox();
   const viewportBeforeScrolling = await transcript.boundingBox();
@@ -816,7 +817,7 @@ try {
     return previous - element.scrollTop >= 400 && element.scrollHeight - element.clientHeight - element.scrollTop >= 400;
   }, beforeReasoningScroll);
   await reasoningJump.waitFor();
-  assert.ok(await jumpPlacement(), 'The jump button is centered below the transcript without covering messages');
+  assert.ok(await jumpPlacement(), 'The centered jump button leaves visible space above and below it');
   assert.deepEqual(await page.locator('.composer-bar').boundingBox(), toolbarBeforeScrolling);
   assert.deepEqual(await transcript.boundingBox(), viewportBeforeScrolling,
     'Showing the jump button keeps the reading viewport fixed');
@@ -998,6 +999,7 @@ try {
     await closeReasoning.focus();
     assert.equal(await draftHeight(), 24);
     assert.equal(await tray.evaluate(element => element.clientHeight), 28);
+    assert.ok(await jumpPlacement(), 'Attachments and a long draft keep the jump button clear of the input area');
     const readingSpace = () => reasoningPanel.evaluate(panel => {
       const above = panel.getBoundingClientRect().top - document.querySelector('.timeline').getBoundingClientRect().top;
       const body = panel.querySelector('.agent-panel-content');
@@ -1581,6 +1583,9 @@ try {
   await composer.press('Escape');
   await usage.waitFor({ state: 'detached' });
   await liveReasoning.waitFor({ state: 'detached' });
+  await jumpArrow.waitFor();
+  assert.equal(await jumpDots.count(), 0, 'Waiting for approval shows the arrow without running dots');
+  assert.ok(await jumpPlacement(), 'The jump button sits above the approval card');
   await latest.press('Enter');
   const waitingCommand = transcript.locator('[data-card="command"][data-awaiting="approval"]');
   await waitingCommand.getByText('待审批', { exact: true }).waitFor();
