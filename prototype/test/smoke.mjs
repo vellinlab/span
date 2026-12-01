@@ -2323,7 +2323,7 @@ try {
   await grip.dblclick();
   await composer.fill('/rename ' + previousTitle);
   await composer.press('Enter');
-  await heading.filter({ hasText: previousTitle }).waitFor();
+  await page.waitForFunction(title => document.querySelector('.breadcrumb strong')?.textContent === title, previousTitle);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
   await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
   await checkCompactTitlebar(page);
