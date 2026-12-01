@@ -1822,30 +1822,44 @@ try {
   await page.emulateMedia({ forcedColors: 'active' });
   assert.ok(await separatorFocusVisible(), 'The separator focus should remain visible in forced colors.');
   await page.emulateMedia({ forcedColors: null });
-  const narrowTitle = await heading.evaluate(element => {
+  const titlebarLayout = () => heading.evaluate(element => {
     const location = element.closest('.titlebar-location');
     const workspace = location.querySelector('.breadcrumb-workspace');
+    const workspaceName = workspace.lastElementChild;
     const branch = location.querySelector('.branch');
     const terminal = location.parentElement.querySelector('.terminal-toggle').getBoundingClientRect();
     const region = navigator.windowControlsOverlay.getTitlebarAreaRect();
     return {
       width: element.clientWidth, available: location.clientWidth, path: workspace.title, title: element.title,
-      workspaceNameHidden: getComputedStyle(workspace.lastElementChild).clipPath !== 'none',
+      workspaceNameHidden: getComputedStyle(workspaceName).clipPath !== 'none',
+      workspaceNameFits: workspaceName.scrollWidth === workspaceName.clientWidth,
       branchNameHidden: getComputedStyle(branch).display === 'none',
       branchInTooltip: workspace.title.includes(branch.title),
       terminalFits: terminal.left >= location.getBoundingClientRect().right && terminal.right <= region.right,
     };
   });
+  const narrowTitle = await titlebarLayout();
   assert.equal(narrowTitle.title, longTitle);
   assert.ok(narrowTitle.path && narrowTitle.branchInTooltip && narrowTitle.terminalFits);
   const compactTitlebar = narrowTitle.available <= 280;
   assert.equal(narrowTitle.workspaceNameHidden, compactTitlebar);
-  assert.equal(narrowTitle.branchNameHidden, compactTitlebar);
+  assert.equal(narrowTitle.branchNameHidden, narrowTitle.available <= 400);
   if (compactTitlebar) assert.ok(narrowTitle.width >= narrowTitle.available - 73);
   if (screenshot) {
     await composer.focus();
     await page.screenshot({ path: screenshot.replace(/\.png$/, '-titlebar-narrow.png') });
   }
+  await grip.press('Home');
+  const mediumTitle = await titlebarLayout();
+  assert.ok(mediumTitle.available > 280 && mediumTitle.available <= 400 && mediumTitle.width > narrowTitle.width,
+    `Expected the intermediate title bar after narrowing the sidebar: ${JSON.stringify(mediumTitle)}`);
+  assert.ok(!mediumTitle.workspaceNameHidden && mediumTitle.workspaceNameFits && mediumTitle.branchNameHidden &&
+    mediumTitle.branchInTooltip && mediumTitle.terminalFits);
+  if (screenshot) {
+    await composer.focus();
+    await page.screenshot({ path: screenshot.replace(/\.png$/, '-titlebar-medium.png') });
+  }
+  await grip.press('End');
   const showSidebar = page.getByRole('button', { name: '展开侧栏' });
   await page.getByRole('button', { name: '收起侧栏' }).press('Enter');
   await showSidebar.waitFor();
@@ -2731,6 +2745,11 @@ try {
     assert.equal(codeOverflow > 0, width === 740, 'The long command scrolls horizontally when the reading column is narrow.');
     const hasNestedList = await reply.locator('ul ul').getByText('审批出现后，仍可看到原先阅读的段落。').count();
     assert.equal(hasNestedList, 1);
+    if (width === 1240) {
+      assert.ok(await page.locator('.breadcrumb-workspace span').evaluate(label =>
+        label.clientWidth > 1 && label.scrollWidth === label.clientWidth),
+      'A long session title leaves room for the complete short workspace name.');
+    }
     if (width === 740) {
       await readingTitle.evaluate(async element => {
         // Let the resized transcript reach its new end before starting a separate scroll.

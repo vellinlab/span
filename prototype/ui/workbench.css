@@ -112,9 +112,10 @@ p { margin-block: 0 12px; }
 .breadcrumb-workspace {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 9px;
   min-width: 15px;
-  max-width: 42%;
+  max-width: min(32%, 156px);
   app-region: no-drag;
 }
 .breadcrumb-separator { flex: none; color: #808080; }
@@ -138,9 +139,12 @@ p { margin-block: 0 12px; }
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-@container (max-width: 280px) {
+@container (max-width: 400px) {
   .breadcrumb:has(+ .branch) { max-width: 100%; }
-  .breadcrumb-separator, .branch { display: none; }
+  .branch { display: none; }
+}
+@container (max-width: 280px) {
+  .breadcrumb-separator { display: none; }
   .breadcrumb-workspace span {
     position: absolute;
     inline-size: 1px;
