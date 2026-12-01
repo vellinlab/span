@@ -1062,10 +1062,32 @@ try {
   assert.equal(await compactMenuIcon.locator('circle').count(), 0,
     'The compact feature menu uses a different symbol from the running jump indicator');
   assert.equal(await agentToggle.getAttribute('title'), '功能菜单');
+  await composer.focus();
+  await composer.evaluate(element => element.setSelectionRange(2, 8));
   await captureZoomedWindow(page, '-jump-running-125');
   await reasoningJump.hover();
   await jumpArrow.waitFor();
   await captureZoomedWindow(page, '-jump-arrow-125');
+  const jumpBounds = await reasoningJump.boundingBox();
+  await page.mouse.down();
+  try {
+    assert.ok(await composer.evaluate(element => element === document.activeElement),
+      'Pressing the jump button leaves the long draft focused until the click activates it');
+    assert.deepEqual(await reasoningJump.boundingBox(), jumpBounds);
+    assert.ok(await jumpPlacement(), 'The pressed jump button stays outside the composer at 125%');
+  } finally {
+    await page.mouse.up();
+  }
+  await reasoningJump.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => {
+    const element = document.querySelector('.timeline');
+    return element === document.activeElement && element.scrollHeight - element.clientHeight - element.scrollTop < 40;
+  });
+  assert.equal(await composer.inputValue(), longDraft);
+  assert.deepEqual(await composer.evaluate(element => [element.selectionStart, element.selectionEnd]), [2, 8]);
+  await transcript.hover({ position: { x: 12, y: 24 } });
+  await page.mouse.wheel(0, -640);
+  await reasoningJump.waitFor();
   const compactTerminalHeight = await page.locator('.terminal-panel').evaluate(panel => panel.clientHeight);
   await goal.press('Enter');
   await goal.waitFor({ state: 'hidden' });

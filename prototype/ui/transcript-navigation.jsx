@@ -31,12 +31,17 @@ export function transcriptIsAtEnd(element) {
 
 export function LatestMessageButton({ scroll, className, label = '滚到最新消息', iconOnly = false, running, onJump }) {
   return <button type="button" className={`jump-latest ${className}`} data-running={running || undefined}
-    title={label} aria-label={label} onClick={() => {
-    onJump?.();
-    const timeline = scroll.current;
-    timeline.scrollTop = timeline.scrollHeight;
-    timeline.focus({ preventScroll: true });
-  }}>
+    title={label} aria-label={label}
+    onMouseDown={event => {
+      // Blurring a tall draft on press can move the button before release.
+      if (event.button === 0) event.preventDefault();
+    }}
+    onClick={() => {
+      onJump?.();
+      const timeline = scroll.current;
+      timeline.scrollTop = timeline.scrollHeight;
+      timeline.focus({ preventScroll: true });
+    }}>
     <ArrowDown className="jump-arrow" size={15} aria-hidden="true" />
     {running && <span className="jump-dots" aria-hidden="true"><i /><i /><i /></span>}
     {!iconOnly && <span>最新消息</span>}
