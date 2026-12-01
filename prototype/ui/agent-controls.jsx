@@ -3,7 +3,7 @@ import {
   Archive, ArrowLeft, BookOpen, Brain, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleGauge, ClipboardCheck,
   GitFork, Goal, Grid2X2, ListTree, MessageSquare, Pencil, Pin, Plug, RefreshCw, Shield, SlidersHorizontal, Trash2, Users, X, Zap,
 } from 'lucide-react';
-import { ReasoningText } from './reasoning.jsx';
+import { ReasoningPreview, ReasoningText } from './reasoning.jsx';
 import { LatestMessageButton } from './transcript-navigation.jsx';
 import { mostUsedPlanLimit, quotaWindow, remainingQuota } from './usage.js';
 
@@ -605,7 +605,7 @@ export function AgentPanel({ panel, work, provider, reasoning, reasoningArchived
       </strong>
       {reasoningProgress && <div className="reasoning-panel-progress" title={reasoningProgress.preview}>
         <Brain size={14} aria-hidden="true" />
-        <span className="reasoning-preview"><bdi>{reasoningProgress.preview}</bdi></span>
+        <ReasoningPreview text={reasoningProgress.preview} />
         {reasoningProgress.final && <small className="reasoning-status">已完成</small>}
       </div>}
       {goal && <small className="goal-panel-status" data-status={goal.status}>
