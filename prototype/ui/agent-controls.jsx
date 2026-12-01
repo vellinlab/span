@@ -35,6 +35,8 @@ const statuses = {
 };
 const goalStatusLabel = (status, activeWithoutTurn) => status === 'active' && activeWithoutTurn ? '已启用' : statuses[status];
 const computeTitle = '模型、推理与速度';
+const permissionTitle = '权限';
+const inheritPermission = { id: '', label: '跟随会话', description: '使用当前会话的权限设置' };
 const titles = { settings: '运行设置', goal: '会话目标', reasoning: '任务过程', usage: '用量', agents: '代理与团队', output: '会话信息', diff: '工作区 Git 改动' };
 const extensionLabels = { mcp: 'MCP 服务器', skill: '技能', plugin: '插件', connector: '连接器', tool: '工具' };
 const supportsGoalAction = (capability, action) => !capability?.actions || capability.actions.includes(action);
@@ -91,6 +93,7 @@ const commandPresentation = {
   '/mcp': ['MCP', Plug], '/agents': ['子代理与团队', Users], '/fork': ['创建会话分支', GitFork],
   '/rename': ['重命名', Pencil], '/pin': ['置顶会话', Pin], '/archive': ['归档', Archive],
   '/delete': ['永久删除会话', Trash2], '/feedback': ['反馈', MessageSquare],
+  '/permissions': [permissionTitle, Shield],
 };
 const commandOrder = new Map(Object.keys(commandPresentation).map((name, index) => [name, index]));
 
@@ -116,15 +119,14 @@ const effortNames = {
   none: '关闭', off: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高', ultra: 'Ultra',
 };
 
-function Selector({ label, choices, value, blank, onChange, composerField }) {
+function Selector({ label, choices, value, blank, onChange }) {
   const selected = choices.find(option => option.id === value);
-  const select = <select value={selected?.id ?? ''} onChange={event => onChange(event.target.value)}
-    data-composer-field={composerField} aria-label={composerField ? label : undefined}
-    title={composerField ? [label, selected?.label ?? blank, selected?.description].filter(Boolean).join(' · ') : undefined}>
-    <option value="">{blank}</option>
-    {choices.map(option => <option key={option.id} value={option.id} title={option.description}>{option.label}</option>)}
-  </select>;
-  return composerField ? select : <label className="agent-setting"><span>{label}</span>{select}</label>;
+  return <label className="agent-setting"><span>{label}</span>
+    <select value={selected?.id ?? ''} onChange={event => onChange(event.target.value)}>
+      <option value="">{blank}</option>
+      {choices.map(option => <option key={option.id} value={option.id} title={option.description}>{option.label}</option>)}
+    </select>
+  </label>;
 }
 
 function selectedModel(models, id) {
@@ -144,19 +146,22 @@ function speedChoices(model) {
   return [{ id: 'default', label: '标准' }, ...model.tiers.filter(tier => tier.id !== 'default')];
 }
 
-function PermissionSetting({ api, options, setOptions, inComposer }) {
+function PermissionSetting({ api, options, setOptions }) {
   if (!api?.permissions?.length) return null;
-  return <Selector label="权限" choices={api.permissions} value={options.permissions} blank="跟随会话"
-    onChange={value => setOptions(current => ({ ...current, permissions: value || undefined }))}
-    composerField={inComposer ? 'permissions' : undefined} />;
+  return <Selector label={permissionTitle} choices={api.permissions} value={options.permissions} blank={inheritPermission.label}
+    onChange={value => setOptions(current => ({ ...current, permissions: value || undefined }))} />;
 }
 
-export const ComposerPermission = memo(function ComposerPermission(props) {
-  if (!props.api?.permissions?.length) return null;
-  return <div className="composer-permission">
+export const ComposerPermission = memo(function ComposerPermission({ api, options, expanded, onSelect }) {
+  if (!api?.permissions?.length) return null;
+  const choice = api.permissions.find(option => option.id === options.permissions) ?? inheritPermission;
+  return <button type="button" className="composer-control composer-permission" aria-label={permissionTitle}
+    aria-description={choice.label} title={`${permissionTitle} · ${choice.label}`}
+    aria-haspopup="listbox" aria-expanded={expanded} aria-controls={expanded ? 'permission-choices' : undefined}
+    data-access={choice.id} onClick={event => onSelect('permissions', event.currentTarget)}>
     <Shield size={15} aria-hidden="true" />
-    <PermissionSetting {...props} inComposer />
-  </div>;
+    <span>{choice.label}</span><ChevronDown className="permission-chevron" size={12} aria-hidden="true" />
+  </button>;
 });
 
 function RuntimeSettings({ api, models, options, setOptions }) {
@@ -207,7 +212,7 @@ function EffortPicker({ model, effort, setEffort }) {
   </div>;
 }
 
-function RuntimeChoices({ label, choices, selected, onSelect }) {
+function RuntimeChoices({ id, label, choices, selected, onSelect }) {
   const list = useRef(null);
   const [active, setActive] = useState(() => Math.max(0, choices.findIndex(choice => choice.id === selected)));
   function focusChoice(index) {
@@ -216,7 +221,7 @@ function RuntimeChoices({ label, choices, selected, onSelect }) {
     item?.scrollIntoView({ block: 'nearest', container: 'nearest' });
   }
   useLayoutEffect(() => { focusChoice(active); }, []);
-  return <div className="runtime-choices" ref={list} role="listbox" aria-label={label} onKeyDown={event => {
+  return <div className="runtime-choices" ref={list} id={id} role="listbox" aria-label={label} onKeyDown={event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
     let next;
     switch (event.key) {
@@ -229,13 +234,48 @@ function RuntimeChoices({ label, choices, selected, onSelect }) {
     event.preventDefault();
     focusChoice(next);
   }}>
-    {choices.map(({ id, label: name, detail, description }, index) => <button type="button" role="option" key={id}
+    {choices.map(({ id, label: name, detail, description }, index) => <button type="button" role="option" key={id} data-choice={id}
       aria-selected={id === selected} tabIndex={index === active ? 0 : -1} title={description}
       onFocus={() => setActive(index)} onClick={() => onSelect(id)}>
       <span><span>{name}</span>{detail && <small>{detail}</small>}</span>
       {id === selected && <Check size={14} aria-hidden="true" />}
     </button>)}
   </div>;
+}
+
+function usePickerDismiss(root, trigger, onClose) {
+  const closeOutside = useEffectEvent(event => {
+    if (!root.current?.contains(event.target) && !event.target.closest?.(trigger)) onClose({ restoreFocus: false });
+  });
+  useEffect(() => {
+    window.addEventListener('pointerdown', closeOutside);
+    return () => window.removeEventListener('pointerdown', closeOutside);
+  }, []);
+}
+
+function PermissionPicker({ permissions, selected, setOptions, onClose }) {
+  const root = useRef(null);
+  usePickerDismiss(root, '.composer-permission', onClose);
+  const choices = [inheritPermission, ...permissions].map(choice => ({ ...choice, detail: choice.description }));
+  return <section ref={root} className="agent-panel runtime-picker permission-picker popup-surface"
+    aria-label={permissionTitle} onKeyDown={event => {
+      if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }}>
+    <header className="runtime-list-heading">
+      <Shield size={15} aria-hidden="true" />
+      <strong>{permissionTitle}</strong>
+      <button className="icon-button runtime-dismiss" type="button" aria-label="关闭面板" title="关闭" onClick={() => onClose()}>
+        <X size={14} aria-hidden="true" />
+      </button>
+    </header>
+    <RuntimeChoices id="permission-choices" label={permissionTitle} choices={choices} selected={selected} onSelect={id => {
+      setOptions(current => ({ ...current, permissions: id || undefined }));
+      onClose();
+    }} />
+  </section>;
 }
 
 function RuntimePicker({ models, options, setOptions, focus, onClose }) {
@@ -252,13 +292,7 @@ function RuntimePicker({ models, options, setOptions, focus, onClose }) {
   const fast = singleSpeed && activeTier === singleSpeed.id;
   const modelList = view === 'models';
   const listTitle = modelList ? '选择模型' : '选择速度';
-  const closeOutside = useEffectEvent(event => {
-    if (!root.current?.contains(event.target) && !event.target.closest?.('.composer-runtime')) onClose({ restoreFocus: false });
-  });
-  useEffect(() => {
-    window.addEventListener('pointerdown', closeOutside);
-    return () => window.removeEventListener('pointerdown', closeOutside);
-  }, []);
+  usePickerDismiss(root, '.composer-runtime', onClose);
   useLayoutEffect(() => {
     if (view === 'quick' && focus) (returnFocus.current.current ?? modelButton.current)?.focus({ preventScroll: true });
   }, [view, focus]);
@@ -528,6 +562,12 @@ export function AgentPanel({ panel, work, provider, reasoning, reasoningArchived
   if (!panel) return null;
   if (panel.kind === 'compute') return <RuntimePicker key={panelId} models={work.models} options={work.options}
     setOptions={work.setOptions} focus={focus} onClose={onClose} />;
+  if (panel.kind === 'permissions') {
+    const permissions = work.api?.permissions;
+    if (!permissions?.length) return null;
+    const selected = permissions.find(option => option.id === work.options.permissions)?.id ?? '';
+    return <PermissionPicker key={panelId} permissions={permissions} selected={selected} setOptions={work.setOptions} onClose={onClose} />;
+  }
   const title = panel.title ?? titles[panel.kind];
   const reasoningPanel = panel.kind === 'reasoning';
   const usagePanel = panel.kind === 'usage';
