@@ -2154,10 +2154,12 @@ summary.extension-heading { cursor: pointer; }
   .canvas-toggle > span { display: inline; }
 }
 .preview > .preview-tab-header {
+  anchor-name: --canvas-tab-header;
   gap: 5px;
   min-height: 36px;
   padding-inline: 8px;
 }
+.canvas-tabs { display: flex; align-items: center; flex: 1; min-width: 0; gap: 2px; }
 .canvas-tab-list {
   display: flex;
   align-items: center;
@@ -2189,7 +2191,32 @@ summary.extension-heading { cursor: pointer; }
 .canvas-tab-list button[aria-pressed="false"] { flex-shrink: 1; min-inline-size: min(44px, 100%); }
 .canvas-tab-list button[aria-pressed="true"], .canvas-preview-tab { background: var(--selected); color: var(--foreground); }
 .canvas-tab-list .file-reference-name { white-space: nowrap; }
-.canvas-tab-list i { width: 5px; height: 5px; flex: none; border-radius: 50%; background: var(--accent); }
+:is(.canvas-tab-list, .canvas-tab-picker) i { width: 5px; height: 5px; flex: none; border-radius: 50%; background: var(--accent); }
+.canvas-tab-switch { width: 24px; height: 26px; flex: none; }
+.canvas-tab-switch:has(+ :popover-open) { background: var(--selected); }
+.canvas-tab-picker {
+  position-anchor: --canvas-tab-header;
+  inset: anchor(bottom) anchor(right) auto auto;
+  margin: 4px 8px 0 0;
+  width: min(280px, calc(anchor-size(width) - 16px));
+  max-height: calc(100vh - 90px);
+  padding: 4px;
+  overflow: auto;
+}
+.canvas-tab-picker button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 30px;
+  padding-inline: 7px;
+  font-size: var(--text-ui);
+  text-align: start;
+}
+.canvas-tab-picker button[aria-pressed="true"] { background: var(--selected); }
+.canvas-tab-picker button:focus-visible { outline-width: 1px; outline-offset: -1px; }
+.canvas-tab-picker .file-reference-name { flex: 1; white-space: nowrap; }
+.canvas-tab-picker .canvas-tab-check { color: var(--accent); }
 .preview-content[data-kind="canvas"] { display: flex; min-height: 0; padding: 0; }
 .canvas-editor { display: flex; flex: 1; min-width: 0; flex-direction: column; }
 .canvas-toolbar, .canvas-confirm {
