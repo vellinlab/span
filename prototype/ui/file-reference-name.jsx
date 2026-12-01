@@ -37,11 +37,12 @@ export const PathText = memo(function PathText({ path, className }) {
 
 export function FileReferenceName({ name, path, preserveExtension = false }) {
   let end = '';
-  if (preserveExtension) {
+  // Long names can share a prefix and extension, so keep their distinguishing tail by default.
+  if (preserveExtension !== true && name.length > 16) {
+    end = Array.from(name).slice(-9).join('');
+  } else if (preserveExtension) {
     const extension = /\.[a-z0-9]{1,8}$/i.exec(name);
     if (extension?.index > 0) end = extension[0];
-  } else if (name.length > 16) {
-    end = Array.from(name).slice(-9).join('');
   }
   return <span className="file-reference-name" title={path}>
     {end ? <><span>{name.slice(0, -end.length)}</span>{end}</> : name}

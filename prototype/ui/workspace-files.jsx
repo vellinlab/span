@@ -1,10 +1,11 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, Folder } from 'lucide-react';
+import { ArrowUp, Folder, FolderOpen } from 'lucide-react';
 import { catalogRowHeight, useCatalogViewport } from './catalog-viewport.js';
 import { FileReferenceName, WorkspaceFileIcon } from './file-reference-name.jsx';
 
 export const WorkspaceFiles = memo(function WorkspaceFiles({
-  entries, cwd, directory, directoryTitle, directoryPath, parent, parentTitle, labelRef, preview, openDirectory, openFile,
+  entries, cwd, directory, directoryTitle, directoryPath, parent, parentTitle, labelRef, preview,
+  chooseWorkspace, openDirectory, openFile,
 }) {
   const rows = useMemo(() => entries.map(({ name, directory: folder }) => ({
     key: name, name, folder, path: directory ? `${directory}/${name}` : name,
@@ -68,9 +69,11 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
 
   return <>
     <div className="file-location">
+      <button type="button" className="icon-button file-choose" aria-label="选择本地工作区" title="选择本地工作区"
+        disabled={!chooseWorkspace} onClick={chooseWorkspace}><FolderOpen size={16} aria-hidden="true" /></button>
       <div className="file-path">
         {directory && <div className="file-parent" title={parentTitle}>{parentTitle}</div>}
-        <div className="file-directory" ref={labelRef} tabIndex={-1} title={directoryPath}>{directoryTitle}</div>
+        <div className="file-directory" ref={labelRef} tabIndex={-1} title={directoryPath}>{directoryTitle || '文件'}</div>
       </div>
       {directory && <button type="button" className="icon-button file-up" ref={upButton} data-file-index={-1}
         aria-label="上一级" title={`上一级 · ${parentTitle}`} onKeyDown={onKeyDown} onClick={() => openDirectory(parent)}>
@@ -88,7 +91,7 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
             style={{ top: offsets[index] }} onFocus={() => setFocusedKey(key)}
             onClick={() => folder ? openDirectory(path) : openFile(cwd, path)}>
             {folder ? <><Folder size={15} aria-hidden="true" /><span>{name}</span></>
-              : <><WorkspaceFileIcon path={name} /><FileReferenceName name={name} path={name} /></>}
+              : <><WorkspaceFileIcon path={name} /><FileReferenceName name={name} path={name} preserveExtension="short" /></>}
           </button>;
         })}
       </div>
