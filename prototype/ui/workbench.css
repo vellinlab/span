@@ -2297,13 +2297,26 @@ summary.extension-heading { cursor: pointer; }
 .file-type-icon[data-file-type="image"] { color: #a5c4be; }
 .file-type-icon[data-file-type="pdf"] { color: #d4aaa2; }
 .file-type-icon[data-file-type="xlsx"] { color: var(--accent); }
-.preview-location { display: flex; flex-direction: column; min-width: 0; padding-block: 5px; line-height: 16px; }
-.preview-location strong { display: flex; }
-.preview-directory { color: var(--muted); font: 11px/16px var(--mono); }
+.preview > header > .file-type-icon { flex: none; }
+.preview-location { display: flex; flex: 1; flex-direction: column; min-width: 0; padding-block: 5px; line-height: 16px; }
+.preview-location strong { display: flex; font-weight: 600; }
+.preview-directory { display: flex; color: var(--muted); font: 11px/16px var(--mono); }
+.preview-directory > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.preview-directory > :last-child { flex: none; max-inline-size: 100%; }
 .preview-actions { display: flex; flex: none; gap: 2px; margin-inline-start: auto; }
 .preview-actions .icon-button { width: 26px; height: 26px; }
 .preview-actions .code-wrap[aria-pressed="true"] { background: var(--selected); }
 .preview-actions .code-wrap[aria-pressed="true"] svg { color: var(--accent); }
+@container file-preview (max-width: 300px) {
+  .preview > header:has(> .preview-location) {
+    gap: 4px;
+    padding-inline: 6px;
+    & > .file-type-icon { width: 14px; height: 14px; }
+    & .preview-actions { gap: 0; }
+    & .preview-actions .icon-button { width: 24px; }
+    & .preview-actions .icon-button:focus-visible { outline-offset: -1px; }
+  }
+}
 .terminal-panel {
   --terminal-default: clamp(106px, calc(100vh - 414px), min(29vh, 300px));
   --terminal-conversation-min: 220px;

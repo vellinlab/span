@@ -304,6 +304,76 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     try { await captureZoomed('-code-wrapped-125-before'); }
     finally { await oldIndent.evaluate(element => element.remove()); }
   }
+  const grip = preview.getByRole('separator', { name: '调整预览宽度', exact: true });
+  const codePaneWidth = await preview.evaluate(element => element.offsetWidth);
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  await codeReader.focus();
+  const codeHeader = () => preview.locator(':scope > header').evaluate(header => {
+    const box = element => element.getBoundingClientRect();
+    const name = header.querySelector('.file-reference-name');
+    const title = name.closest('strong');
+    const icon = header.querySelector('.file-type-icon');
+    const buttons = [...header.querySelectorAll('.preview-actions button')];
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    return {
+      name: name.textContent,
+      complete: [...name.children].every(span => span.scrollWidth === span.clientWidth) &&
+        range.getBoundingClientRect().right <= box(title).right + 1,
+      available: box(title).width,
+      icon: box(icon).width > 0 && box(icon).right < box(title).left,
+      controls: buttons.length,
+      reachable: buttons.every(button => {
+        const { x, y, width, height, right } = box(button);
+        return width >= 24 && height >= 24 && right <= box(header).right &&
+          button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }),
+    };
+  });
+  const compactHeader = await codeHeader();
+  assert.ok(compactHeader.name === 'release-check.js' && compactHeader.complete && compactHeader.icon &&
+    compactHeader.controls === 5 && compactHeader.reachable,
+    `The complete filename, type icon and five actions fit in the 252px preview: ${JSON.stringify(compactHeader)}`);
+  await captureZoomed('-code-header-compact-125');
+  if (screenshot) {
+    const originalSpacing = await page.addStyleTag({ content: `
+      .preview > header:has(> .preview-location) {
+        padding-inline: 12px;
+        gap: 8px;
+        & > .file-type-icon { width: 16px; height: 16px; }
+        & .preview-actions { gap: 2px; }
+        & .preview-actions .icon-button { width: 26px; }
+      }
+    ` });
+    try {
+      const originalHeader = await codeHeader();
+      assert.ok(compactHeader.available - originalHeader.available >= 39);
+      await captureZoomed('-code-header-compact-125-before');
+    } finally {
+      await originalSpacing.evaluate(element => element.remove());
+    }
+  }
+  const codeWindowSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    window.setContentSize(740, 520);
+    window.webContents.setZoomFactor(2);
+  });
+  await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
+  await page.locator('main[inert]').waitFor({ state: 'attached' });
+  const overlayHeader = await codeHeader();
+  assert.ok(overlayHeader.complete && overlayHeader.icon && overlayHeader.controls === 4 && overlayHeader.reachable,
+    `The filename and actions stay readable in the 200% preview overlay: ${JSON.stringify(overlayHeader)}`);
+  await captureZoomed('-code-header-overlay-200');
+  await app.evaluate(({ BrowserWindow }, size) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    window.setContentSize(...size);
+    window.webContents.setZoomFactor(1.25);
+  }, codeWindowSize);
+  await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
+  await grip.dblclick();
+  await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, codePaneWidth);
   await source.evaluate(code => {
     code.closest('.preview-content').focus({ preventScroll: true });
     const range = document.createRange();
@@ -422,7 +492,6 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
-  const grip = preview.getByRole('separator', { name: '调整预览宽度', exact: true });
   const standardPaneWidth = await preview.evaluate(element => element.offsetWidth);
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
