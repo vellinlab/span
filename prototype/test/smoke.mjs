@@ -391,19 +391,25 @@ try {
       dock.height > 130 && composer.bottom <= dock.top;
   }), 'The taller terminal respects the conversation space at 125% zoom.');
   try {
-    await reportReady.waitFor();
-    const grid = await reportReady.evaluate(line => {
-      const host = line.closest('.terminal-canvas');
+    // A fit at the new zoom can replace every output row. Read the current grid in one frame.
+    const sample = await page.waitForFunction(() => {
+      const host = document.querySelector('#workbench-terminal .terminal-canvas');
+      const rows = host?.querySelector('.xterm-rows');
+      const line = rows && [...rows.children].find(row => row.textContent.trim() === 'Report ready');
+      const viewport = host?.querySelector('.xterm-screen');
+      if (!line || !viewport) return false;
       const frame = host.getBoundingClientRect();
-      const screen = host.querySelector('.xterm-screen').getBoundingClientRect();
+      const screen = viewport.getBoundingClientRect();
       const padding = getComputedStyle(host);
       return {
         fontSize: getComputedStyle(line).fontSize,
-        rows: line.closest('.xterm-rows').childElementCount,
+        rows: rows.childElementCount,
         bottom: frame.bottom - parseFloat(padding.paddingBottom) - screen.bottom,
         right: frame.right - parseFloat(padding.paddingRight) - screen.right,
       };
     });
+    const grid = await sample.jsonValue();
+    await sample.dispose();
     assert.equal(grid.fontSize, '12px');
     assert.ok(grid.bottom >= -0.5 && grid.right >= -0.5,
       `Terminal rows and columns stay within the padded content area: ${JSON.stringify(grid)}`);
