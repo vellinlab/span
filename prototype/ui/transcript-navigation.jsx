@@ -31,7 +31,7 @@ export function transcriptIsAtEnd(element) {
 
 export function LatestMessageButton({ scroll, className, label = '滚到最新消息', iconOnly = false, running, onJump }) {
   return <button type="button" className={`jump-latest ${className}`} data-running={running || undefined}
-    title={label} aria-label={label}
+    title={label} aria-label={label} aria-description={running ? '任务仍在运行' : undefined}
     onMouseDown={event => {
       // Blurring a tall draft on press can move the button before release.
       if (event.button === 0) event.preventDefault();

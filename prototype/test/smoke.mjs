@@ -935,7 +935,10 @@ try {
     const controls = [...conversation.querySelectorAll('.approval, .reasoning-strip, .goal-strip, .composer')]
       .find(element => element.getClientRects().length).getBoundingClientRect();
     const clearance = Math.min(top - timeline.bottom, controls.top - bottom);
-    return clearance >= 3.5 && Math.abs(x - (timeline.left + timeline.right) / 2) <= 1;
+    const roomy = conversation.getBoundingClientRect().height >= 420;
+    return clearance >= (roomy ? 5.5 : 3.5) &&
+      Math.abs(right - left - (roomy ? 28 : 24)) <= 0.5 &&
+      Math.abs(x - (timeline.left + timeline.right) / 2) <= 1;
   });
   const toolbarBeforeScrolling = await page.locator('.composer-bar').boundingBox();
   const viewportBeforeScrolling = await transcript.boundingBox();
@@ -956,7 +959,13 @@ try {
   const jumpArrow = reasoningJump.locator('.jump-arrow');
   await page.mouse.move(0, 0);
   await jumpDots.waitFor();
-  assert.ok(await jumpDots.evaluate(element => [...element.children].every(dot => getComputedStyle(dot).animationName === 'jump-dot')));
+  assert.equal(await reasoningJump.getAttribute('aria-description'), '任务仍在运行');
+  assert.deepEqual(await jumpDots.evaluate(element => [...element.children].map(dot => {
+    const style = getComputedStyle(dot);
+    return [style.animationName, style.animationDelay];
+  })), [['jump-dot', '0s'], ['jump-dot', '0.12s'], ['jump-dot', '0.24s']]);
+  const runningJumpBounds = await reasoningJump.boundingBox();
+  await captureZoomedWindow(page, '-jump-running-100');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   try {
     await jumpDots.waitFor();
@@ -968,9 +977,12 @@ try {
   await jumpArrow.waitFor();
   await jumpDots.waitFor({ state: 'hidden' });
   assert.ok(await jumpPlacement(), 'Hover keeps the arrow in the same centered control');
+  assert.deepEqual(await reasoningJump.boundingBox(), runningJumpBounds);
+  await captureZoomedWindow(page, '-jump-arrow-100');
   await page.mouse.move(0, 0);
   await jumpDots.waitFor();
-  await reasoningJump.focus();
+  await liveReasoning.press('Shift+Tab');
+  assert.ok(await reasoningJump.evaluate(button => button.matches(':focus-visible')));
   await jumpArrow.waitFor();
   await composer.focus();
   const reasoningAnchor = await transcript.evaluate(element => element.scrollTop);
@@ -1333,6 +1345,7 @@ try {
   assert.ok(await jumpPlacement(), 'The centered jump button stays reachable with archived process details open');
   await jumpArrow.waitFor();
   assert.equal(await jumpDots.count(), 0);
+  assert.equal(await reasoningJump.getAttribute('aria-description'), null);
   await reasoningJump.press('Enter');
   await reasoningPanel.waitFor({ state: 'detached' });
   await reasoningJump.waitFor({ state: 'detached' });
