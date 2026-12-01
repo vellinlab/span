@@ -910,6 +910,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), goalWindowSize);
   await page.waitForFunction(([width, height]) => Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2, goalWindowSize);
+  await writeFile(join(profile, 'hold-layout-review'), '');
   await composer.fill('验证流式会话与底部终端。');
   await composer.press('Enter');
   const liveReasoning = page.getByRole('button', { name: '实时任务进度' });
