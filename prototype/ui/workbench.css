@@ -1704,10 +1704,29 @@ p { margin-block: 0 12px; }
 .runtime-choices button:focus-visible { outline-width: 1px; outline-offset: -1px; }
 .runtime-picker.permission-picker {
   inset-inline: 0 auto;
-  width: min(100%, 300px);
+  width: min(100%, 336px);
 }
+.permission-picker .runtime-list-heading { padding-block: 4px; }
 .permission-picker .runtime-list-heading > svg { align-self: center; justify-self: center; color: var(--muted); }
-.permission-picker .runtime-choices small { white-space: normal; overflow-wrap: anywhere; }
+.permission-picker .runtime-choices { padding-block: 4px; }
+.permission-picker .runtime-choices button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px;
+  padding-block: 4px;
+}
+.permission-picker .runtime-choices button > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+.permission-picker .runtime-choices button > span > span { flex: 0 0 4.5em; }
+.permission-picker .runtime-choices small { flex: 1 0 auto; }
+.permission-picker .runtime-choices :is(button > span > span, small) {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .permission-picker [data-choice="full"] > span > span { color: #dbc19b; }
 @media (forced-colors: active) {
   .runtime-speed[aria-pressed="true"] { outline: 1px solid Highlight; }

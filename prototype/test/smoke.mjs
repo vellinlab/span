@@ -1305,16 +1305,26 @@ try {
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
   await quickPermissions.press('Enter');
   await selectedPermission.getByText('只读', { exact: true }).waitFor();
+  await captureZoomedWindow(page, '-composer-permissions-125');
   assert.ok(await permissionPanel.evaluate(element => {
     const { left, top, right, bottom } = element.getBoundingClientRect();
     const composer = document.querySelector('.composer-wrap').getBoundingClientRect();
-    const selected = element.querySelector('[aria-selected="true"]');
-    const { x, y, width, height } = selected.getBoundingClientRect();
-    return left >= composer.left && right <= composer.right && top >= 0 && bottom < composer.top
-      && selected.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-  }), 'The current permission is reachable above the composer at 125%.');
+    const list = element.querySelector('[role="listbox"]');
+    const listBounds = list.getBoundingClientRect();
+    const options = [...list.querySelectorAll('[role="option"]')];
+    return left >= composer.left && right <= composer.right && top >= 0 && bottom < composer.top &&
+      options.length === 4 && list.scrollHeight === list.clientHeight && options.every(option => {
+        const row = option.getBoundingClientRect();
+        const label = option.querySelector(':scope > span > span').getBoundingClientRect();
+        const detail = option.querySelector('small');
+        const caption = detail.getBoundingClientRect();
+        const hit = document.elementFromPoint(row.x + row.width / 2, row.y + row.height / 2);
+        return row.top >= listBounds.top && row.bottom <= listBounds.bottom && option.contains(hit) &&
+          label.right < caption.left && Math.abs(label.top - caption.top) <= 1 &&
+          detail.scrollHeight === detail.clientHeight && detail.scrollWidth === detail.clientWidth;
+      });
+  }), 'All four permissions and their inline descriptions are visible and reachable at 125%.');
   assert.equal(await quickPermissions.locator('span:visible').count(), 0);
-  await captureZoomedWindow(page, '-composer-permissions-125');
   await page.keyboard.press('Escape');
   await permissionPanel.waitFor({ state: 'detached' });
   assert.ok(await quickPermissions.evaluate(button => button === document.activeElement));
