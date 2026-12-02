@@ -59,7 +59,7 @@ function workbookCell(value) {
 }
 
 function GridNavigation({ label, range, offset, length, step, change }) {
-  return <div className="document-pagination">
+  return <div className="document-pagination" role="group" aria-label={`${label}分页`}>
     <button type="button" className="icon-button" aria-label={`上一组${label}`} disabled={offset === 0}
       onClick={() => change(offset - step)}><ChevronLeft size={15} /></button>
     <span>{range}</span>
@@ -80,15 +80,17 @@ function ExcelWorkbook({ sheets, view, update, scroll, onScroll, onReady }) {
   const width = Math.min(visibleColumns, columns - column);
   const visible = Array.from({ length: width }, (_, index) => column + index);
   return <div className="excel-preview">
-    <div className="document-toolbar">
-      <select aria-label="工作表" value={index}
+    <div className="document-toolbar excel-toolbar">
+      <select aria-label="工作表" title={workbook.sheet} value={index}
         onChange={event => update({ sheet: Number(event.target.value), row: 0, column: 0 })}>
         {sheets.map(({ sheet }, index) => <option key={index} value={index}>{sheet}</option>)}
       </select>
-      {rows.length > visibleRows && <GridNavigation label="行" range={`${row + 1}–${Math.min(row + visibleRows, rows.length)} 行`}
-        offset={row} length={rows.length} step={visibleRows} change={row => update({ row })} />}
-      {columns > visibleColumns && <GridNavigation label="列" range={`${columnName(column)}–${columnName(visible.at(-1))} 列`}
-        offset={column} length={columns} step={visibleColumns} change={column => update({ column })} />}
+      {(rows.length > visibleRows || columns > visibleColumns) && <div className="excel-pagination">
+        {rows.length > visibleRows && <GridNavigation label="行" range={`${row + 1}–${Math.min(row + visibleRows, rows.length)} 行`}
+          offset={row} length={rows.length} step={visibleRows} change={row => update({ row })} />}
+        {columns > visibleColumns && <GridNavigation label="列" range={`${columnName(column)}–${columnName(visible.at(-1))} 列`}
+          offset={column} length={columns} step={visibleColumns} change={column => update({ column })} />}
+      </div>}
     </div>
     {width > 0 ? <div className="excel-scroll" ref={scroll} onScroll={onScroll}
       tabIndex={0} role="region" aria-label="工作表单元格" key={`${index}:${row}:${column}`}>
