@@ -541,7 +541,30 @@ try {
   const latestReport = terminalLine('Report after collapse');
   const visibleRows = mountedTerminal.locator('.xterm-rows > div');
   const unzoomedRows = await visibleRows.count();
-  for (let sample = 0; sample < 3; sample++) {
+  const wheelProbe = await mountedTerminal.evaluateHandle(terminal => {
+    const events = [];
+    const capture = event => events.push(event);
+    document.addEventListener('wheel', capture, { capture: true, passive: true });
+    return {
+      read() {
+        const slider = terminal.querySelector('.xterm-scrollable-element > .scrollbar.vertical > .slider');
+        return {
+          devicePixelRatio,
+          thumb: slider ? { top: slider.style.top, height: slider.style.height } : null,
+          rows: [...terminal.querySelectorAll('.xterm-rows > div')].map(row => row.textContent.trim()),
+          events: events.splice(0).map(event => ({
+            delta: event.deltaY, wheelDelta: event.wheelDeltaY, mode: event.deltaMode, time: event.timeStamp,
+            x: event.clientX, y: event.clientY, target: event.target?.className,
+            terminal: terminal.contains(event.target), prevented: event.defaultPrevented,
+          })),
+        };
+      },
+      close: () => document.removeEventListener('wheel', capture, true),
+    };
+  });
+  const wheelResults = [];
+  const wheelSamples = linux ? 3 : 12;
+  for (let sample = 0; sample < wheelSamples; sample++) {
     await terminalToggle.press('Enter');
     await mountedTerminal.waitFor({ state: 'hidden' });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
@@ -562,17 +585,34 @@ try {
     // to the latest output, in the zoomed viewport.
     await mountedTerminal.locator('.xterm-screen').hover();
     for (const [delta, state] of [[-640, 'hidden'], [640, 'visible']]) {
+      const before = await wheelProbe.evaluate(probe => probe.read());
       // A single wheel event can move only a few rows on Windows.
       for (let tick = 0; tick < 3; tick++) {
         await page.mouse.wheel(0, delta);
         await page.evaluate(() => new Promise(requestAnimationFrame));
       }
-      await latestReport.waitFor({ state, timeout: 4000 });
+      try {
+        await latestReport.waitFor({ state, timeout: 4000 });
+      } catch (error) {
+        const after = await wheelProbe.evaluate(probe => probe.read());
+        console.error('Terminal wheel after revealing a zoomed dock:', JSON.stringify({
+          sample, delta, before, after, previous: wheelResults.slice(-2),
+        }));
+        await captureZoomedWindow(page, '-terminal-dock-wheel-failed');
+        throw error;
+      }
+      const after = await wheelProbe.evaluate(probe => probe.read());
+      wheelResults.push({ sample, delta, before, after });
     }
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
     await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
     await latestReport.waitFor();
   }
+  await wheelProbe.evaluate(probe => probe.close());
+  await wheelProbe.dispose();
+  console.log('Terminal wheel samples after revealing at 125%:', JSON.stringify(wheelResults.map(({ sample, delta, before, after }) => ({
+    sample, delta, from: before.thumb, to: after.thumb, wheelEvents: after.events.length,
+  }))));
   await dockGrip.dblclick();
   assert.equal(await dockHeight(), defaultDockHeight);
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), dockWindowSize);
