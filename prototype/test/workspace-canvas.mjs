@@ -142,6 +142,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     writeFile(join(workspace, '说明.docx'), wordFile),
     writeFile(join(workspace, '数据.xlsx'), sheetFile),
     writeFile(join(workspace, '截图.PNG'), samplePng),
+    writeFile(join(workspace, 'workspace-history.js'), Array.from({ length: 550 }, (_, index) =>
+      `const operation${index + 1} = recordWorkspaceVerification(workspace, ${index + 1});`).join('\n')),
   ]);
   await sidebar.getByRole('button', { name: '上一级', exact: true }).press('Enter');
   const open = name => sidebar.getByRole('button', { name, exact: true }).press('Enter');
@@ -710,6 +712,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
   await page.waitForFunction(() => innerHeight === 260);
   assert.equal(await sidebarScrollTop(), browsedPosition, 'Resizing preserves manual browsing away from the current file.');
+
   await app.evaluate(({ BrowserWindow }, size) => {
     const window = BrowserWindow.getAllWindows()[0];
     window.setContentSize(...size);
@@ -1328,5 +1331,44 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await parentFolder.press('Enter');
   await parentFolder.press('Enter');
   await sidebar.getByRole('button', { name: deliveryFolder, exact: true }).waitFor();
+
+  const wideSize = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const size = window.getContentSize();
+    window.setContentSize(740, 520);
+    window.webContents.setZoomFactor(1.25);
+    return size;
+  });
+  await page.locator('.workspace-area[data-preview-overlay]').waitFor();
+  await open('workspace-history.js');
+  await wrap.press('Enter');
+  const highlightedLine = source.locator('[data-line="240"] .hljs-keyword');
+  await highlightedLine.waitFor();
+  const { width: parkedWidth, elements } = await source.evaluate(code => {
+    const reader = code.closest('.preview-content');
+    reader.scrollTop += code.querySelector('[data-line="240"]').getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
+    return { width: reader.clientWidth, elements: code.querySelectorAll('*').length };
+  });
+  assert.ok(elements > 2000);
+  assert.equal(await readingLine(), 240);
+  const parkedCode = page.locator('#file-preview[hidden] .preview-content > .code-file');
+  await page.getByRole('button', { name: '返回会话', exact: true }).press('Enter');
+  await parkedCode.waitFor({ state: 'attached' });
+  await parkedCode.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('#file-preview[hidden] .preview-content').evaluate(element => element.childElementCount), 0);
+  await app.evaluate(({ BrowserWindow }, size) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    window.webContents.setZoomFactor(1);
+    window.setContentSize(...size);
+  }, wideSize);
+  await page.locator('.workspace-area:not([data-preview-overlay])').waitFor();
+  await page.getByRole('button', { name: '继续预览', exact: true }).press('Enter');
+  await highlightedLine.waitFor();
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
+  const resumed = await codeReader.evaluate(element => ({ focused: element === document.activeElement, width: element.clientWidth }));
+  assert.ok(resumed.focused && resumed.width !== parkedWidth);
+  assert.equal(await readingLine(), 240, 'Rebuilding at a different width preserves the first visible source line.');
+  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  console.log(`Released ${elements} hidden code preview elements, then restored the source line at a different pane width.`);
   console.log('Verified native workspace previews for PDF, DOCX, XLSX and highlighted code, plus editable Canvas tabs, save, and external file conflicts.');
 }

@@ -187,6 +187,7 @@ def terminal_memory(pid, browser, phase):
         raise RuntimeError("Chromium renderer PID did not match the process tree")
     return roles, {key: measurement[key] for key in ("Pss", "Rss", "Private_Dirty", "by_role")} | {
         "js_heap_bytes": snapshot["heap"], "dom": snapshot["dom"],
+        "terminal": snapshot.get("terminal"), "graphics": snapshot.get("graphics"),
     }
 
 
@@ -376,8 +377,8 @@ def trace_scroll(app, browser, chromium_roles, area):
             "captures": sum(entry["captures"] for entry in samples), "samples": samples, "bursts": bursts}
 
 
-def benchmark(name, binary, scroll_trace=False, animate_scroll=False):
-    electron = scroll_trace or name == "prototype"
+def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None):
+    electron = scroll_trace or name == "prototype" or terminal_renderer is not None
     with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
         workspace = Path(tmp)
         wrapper = workspace / "codex"
@@ -387,12 +388,20 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False):
                    GTK_THEME="Adwaita:dark", GDK_BACKEND="x11",
                    SPAN_PREVIEW_PROFILE=str(workspace / "profile"),
                    PATH=f"{tmp}:{os.environ['PATH']}")
-        args = ["--demo", "--no-sandbox", "--disable-gpu", "--terminal-renderer=dom", "--remote-debugging-port=0",
+        args = ["--demo", "--no-sandbox", "--remote-debugging-port=0",
                 f"--user-data-dir={workspace / 'profile'}"] if electron else []
+        if terminal_renderer is not None:
+            args.extend(["--use-gl=angle", "--use-angle=swiftshader"])
+        elif electron:
+            args.append("--disable-gpu")
+        if electron and terminal_renderer != "webgl":
+            args.append("--terminal-renderer=dom")
         if animate_scroll:
             args.append("--enable-smooth-scrolling")
+        output = (r"\033[48;2;190;55;80m                        \033[0m span-bench-%04d\n"
+                  if terminal_renderer else r"span-bench-%04d\n")
         command = ('touch "$HOME/span-terminal-ready"; n=0; while :; do '
-                   'printf \'span-bench-%04d\\n\' "$n"; n=$((n+1)); sleep .055; done')
+                   f'printf \'{output}\' "$n"; n=$((n+1)); sleep .055; done')
         with open(workspace / "app.log", "w+") as log, subprocess.Popen(
             ["taskset", "-c", CPU, binary, *args], env=env, stdout=log, stderr=log,
         ) as app, ExitStack() as observers:
@@ -432,7 +441,8 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False):
                     with ResourceSampler(app.pid) as idle:
                         time.sleep(3)
                 if electron:
-                    chromium_roles, quiet_terminal = terminal_memory(app.pid, browser, "--open-terminal")
+                    open_terminal = f"--open-terminal-{terminal_renderer}" if terminal_renderer else "--open-terminal"
+                    chromium_roles, quiet_terminal = terminal_memory(app.pid, browser, open_terminal)
                     subprocess.run([*browser, command], check=True, timeout=28)
                 else:
                     widget("click", "会话页终端面板")
@@ -446,11 +456,21 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False):
                     return root.get_image(pos.x + 365, pos.y + 105, 450, 220,
                                           X.ZPixmap, 0xffffffff).data
 
+                def terminal_marker(area):
+                    pos = origin()
+                    data = root.get_image(pos.x + math.ceil(area["x"]) + 4, pos.y + math.ceil(area["y"]),
+                                          120, math.floor(area["height"]), X.ZPixmap, 0xffffffff).data
+                    # The stream continuously paints a broad true-color red background.
+                    return sum(1 for blue, green, red in zip(data[0::4], data[1::4], data[2::4])
+                               if red >= 160 and 35 <= green <= 70 and 55 <= blue <= 105)
+
                 if not electron:
                     xdo("mousemove", "--window", wid, 650, 740, "click", 1, "type", command)
                     xdo("key", "Return")
                 if not try_until((workspace / "span-terminal-ready").is_file, 5):
                     raise RuntimeError(f"{name}: the terminal stream did not start")
+                if terminal_renderer and not try_until(lambda: terminal_marker(quiet_terminal["terminal"]) > 100, 5):
+                    raise RuntimeError(f"{name}: the terminal stream did not paint its marker")
                 time.sleep(.35)
                 if scroll_trace:
                     pos = origin()
@@ -530,6 +550,11 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False):
                           "resource_usage": {"idle": idle.report(), "scroll_resize_with_terminal": interaction.report()}}
                 if electron:
                     _, active_terminal = terminal_memory(app.pid, browser, "--snapshot")
+                    if terminal_renderer:
+                        marker = terminal_marker(active_terminal["terminal"])
+                        if active_terminal["terminal"]["renderer"] != terminal_renderer or marker <= 100:
+                            raise RuntimeError(f"{name}: expected renderer and output after the interaction")
+                        record["terminal_marker_pixels"] = marker
                     _, after_close = terminal_memory(app.pid, browser, "--close-terminal")
                     time.sleep(2)
                     _, after_settle = terminal_memory(app.pid, browser, "--snapshot")
@@ -653,15 +678,21 @@ elif WIDGET_SOCKET == "--catalog":
         if not expected or not run["wheel_to_pixel_change"]:
             raise SystemExit("Catalog comparison did not reach the expected endpoints or paint.")
 else:
-    report["baseline"] = "Span 0.1.0 EL8 x86_64"
+    terminal_comparison = WIDGET_SOCKET == "--terminal-renderers"
+    if terminal_comparison:
+        report["comparison"] = "Same Electron binary and SwiftShader backend, DOM or xterm WebGL"
+        targets = [(renderer, PREVIEW, renderer) for renderer in ("dom", "webgl", "webgl", "dom")]
+    else:
+        report["baseline"] = "Span 0.1.0 EL8 x86_64"
+        targets = [(name, binary, None) for name, binary in (BASE, NEXT, NEXT, BASE)]
     report["candidate_commit"] = os.environ.get("SPAN_BENCHMARK_COMMIT")
     report["process_tree_sampling"] = {
         "interval_ms": RESOURCE_INTERVAL_SECONDS * 1000,
         "rss": "Sum of Linux /proc/<pid>/stat resident pages with shared pages counted for each process",
         "cpu": "Process-tree CPU time including reaped children divided by wall-clock phase duration",
     }
-    for target in (BASE, NEXT, NEXT, BASE):
-        report["runs"].append(benchmark(*target))
+    for name, binary, renderer in targets:
+        report["runs"].append(benchmark(name, binary, terminal_renderer=renderer))
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
     if any(run["resize_error"] or not run["resize_visible"] or not run["scroll"] for run in report["runs"]):
         raise SystemExit("One or more interactive runs did not reach their expected resize or paint.")
