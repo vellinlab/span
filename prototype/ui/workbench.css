@@ -2000,6 +2000,12 @@ button.transcript-jump:is(:hover, :focus-visible) {
   padding: 10px 13px 12px;
   scrollbar-color: #697477 transparent;
 }
+@media (forced-colors: none) {
+  #reasoning-panel:has(> .agent-panel-content:focus-visible) {
+    border-color: color-mix(in srgb, var(--accent) 70%, var(--composer));
+  }
+  #reasoning-panel > .agent-panel-content:focus-visible { outline: none; }
+}
 .reasoning-panel-progress, .goal-panel-status { display: none; }
 /* Keep the detail's scroll offset when removing its live strip moves the panel. */
 .agent-panel[data-kind="reasoning"][data-archived] .agent-panel-content { overflow-anchor: none; }

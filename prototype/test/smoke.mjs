@@ -1380,7 +1380,18 @@ try {
   await compactProgress.waitFor({ state: 'hidden' });
   const fullStep = reasoningBody.getByText(currentStep, { exact: false });
   await fullStep.waitFor();
+  const processReaderFocus = () => reasoningBody.evaluate(body => {
+    const panel = getComputedStyle(body.parentElement);
+    const reader = getComputedStyle(body);
+    return { focused: body.matches(':focus-visible'), border: panel.borderColor,
+      borderWidth: panel.borderTopWidth, outline: reader.outlineStyle };
+  });
+  const restingReader = await processReaderFocus();
+  assert.equal(restingReader.focused, false);
   await reasoningBody.press('End');
+  const focusedReader = await processReaderFocus();
+  assert.ok(focusedReader.focused && focusedReader.borderWidth === '1px' && focusedReader.outline === 'none');
+  assert.notEqual(focusedReader.border, restingReader.border, 'Keyboard focus highlights the panel edge.');
   assert.ok(await fullStep.evaluate(async paragraph => {
     await new Promise(requestAnimationFrame);
     const viewport = paragraph.closest('.agent-panel-content').getBoundingClientRect();
@@ -1406,11 +1417,23 @@ try {
       rect(jump).right + 4 <= rect(close).left && hit(jump) && hit(close);
   }), 'The centered jump and close button share a reachable strip clear of the history, details and composer.');
   await captureZoomedWindow(page, '-progress-details-200');
+  if (screenshot) {
+    const previousFocus = await page.addStyleTag({ content: `
+      #reasoning-panel:has(> .agent-panel-content:focus-visible) { border-color: ${restingReader.border}; }
+      #reasoning-panel > .agent-panel-content:focus-visible { outline: 2px solid var(--accent); }
+    ` });
+    try { await captureZoomedWindow(page, '-progress-details-focus-before-200'); }
+    finally { await previousFocus.evaluate(element => element.remove()); }
+  }
   await reasoningJump.hover();
   await jumpArrow.waitFor();
   await jumpDots.waitFor({ state: 'hidden' });
   await captureZoomedWindow(page, '-progress-details-arrow-200');
   await page.mouse.move(0, 0);
+  await reasoningBody.press('Shift+Tab');
+  const processClose = reasoningPanel.getByRole('button', { name: '关闭面板' });
+  assert.ok(await processClose.evaluate(button => button.matches(':focus-visible')));
+  assert.deepEqual(await processReaderFocus(), restingReader, 'Focus on the close button clears the reader highlight.');
   await reasoningBody.press('Escape');
   await reasoningPanel.waitFor({ state: 'detached' });
   assert.ok(await liveReasoning.evaluate(button => button === document.activeElement));
@@ -1596,6 +1619,9 @@ try {
   });
   await page.emulateMedia({ forcedColors: 'active' });
   try {
+    await reasoningPanel.getByRole('button', { name: '关闭面板' }).press('Tab');
+    const highContrastReader = await processReaderFocus();
+    assert.ok(highContrastReader.focused && highContrastReader.outline === 'solid', 'The system focus outline remains in forced colors.');
     const openReasoning = await stripColors(liveReasoning);
     assert.ok(openReasoning.expanded && openReasoning.uniform && openReasoning.colorAdjust === 'none');
     const closedGoal = await stripColors(goal);
