@@ -2311,10 +2311,16 @@ button.transcript-jump:is(:hover, :focus-visible) {
 #usage-context-panel dt { font-size: var(--text-meta); }
 #usage-context-panel :is(.usage-value, dd) { white-space: normal; overflow-wrap: anywhere; }
 @container conversation (max-height: 175px) {
+  .composer-wrap:not(:has(> .approval)) #usage-context-panel {
+    --context-panel-height: min(102px, 100cqb - 16px);
+    inset-block-end: min(5px, 100% - 8px - var(--context-panel-height));
+    max-height: max(100% - 10px, var(--context-panel-height));
+  }
   #usage-context-panel > header { padding: 1px 5px 1px 8px; }
   #usage-context-panel > header .icon-button { width: 22px; height: 22px; }
   #usage-context-panel .agent-panel-content { padding: 2px 8px 6px; line-height: 16px; }
   #usage-context-panel .quota { gap: 2px; }
+  #usage-context-panel dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 60px), 1fr)); }
 }
 #usage-account-panel > header .panel-meta { margin-inline: 3px 0; }
 #usage-account-panel > header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

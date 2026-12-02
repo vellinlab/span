@@ -2110,6 +2110,9 @@ try {
     const rect = element => element.getBoundingClientRect();
     const frame = rect(panel);
     const form = rect(panel.closest('.composer-wrap').querySelector('.composer'));
+    const conversation = rect(panel.closest('.conversation'));
+    const short = conversation.height <= 175;
+    const bottomLimit = short ? rect(panel.closest('.composer-wrap').querySelector('.composer-bar')).top : form.top;
     const body = panel.querySelector('.agent-panel-content');
     const viewport = rect(body);
     const remaining = rect(panel.querySelector('.quota-label'));
@@ -2120,23 +2123,37 @@ try {
     const stats = [...panel.querySelector('.usage-group dl').children];
     return {
       fits: Math.abs(frame.width - Math.min(form.width, 264)) <= 1 && frame.left >= form.left - 1
-        && frame.right <= form.right + 1 && frame.bottom <= form.top && body.scrollWidth === body.clientWidth,
+        && frame.right <= form.right + 1 && frame.top >= conversation.top && frame.bottom <= bottomLimit
+        && body.scrollWidth === body.clientWidth,
       inline: Math.abs(remaining.top - amount.top) <= 1 && remaining.right < amount.left,
       summaryVisible: Math.min(remaining.top, amount.top) >= viewport.top && meter.bottom <= viewport.bottom + 0.5,
+      statsVisible: stats.every(item => rect(item).top >= viewport.top && rect(item).bottom <= viewport.bottom + 0.5),
       reachable: close.contains(document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)),
       columns: new Set(stats.map(item => Math.round(rect(item).left))).size,
     };
   });
-  assert.deepEqual(await contextLayout(), { fits: true, inline: true, summaryVisible: true, reachable: true, columns: 3 });
+  const readableContext = { fits: true, inline: true, summaryVisible: true, statsVisible: true, reachable: true, columns: 3 };
+  assert.deepEqual(await contextLayout(), readableContext);
   await captureZoomedWindow(page, '-context-remaining');
   for (const zoom of [1.25, 2]) {
     await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom);
     await page.waitForFunction(({ width, zoom }) => Math.abs(innerWidth * zoom - width) <= 2, { width: originalWidth, zoom });
-    const layout = await contextLayout();
-    assert.ok(layout.fits && layout.inline && layout.summaryVisible && layout.reachable,
-      `Context totals, progress, and dismissal fit at ${zoom * 100}% zoom: ${JSON.stringify(layout)}.`);
+    assert.deepEqual(await contextLayout(), readableContext,
+      `Context summary, token totals and dismissal fit at ${zoom * 100}% zoom.`);
     const frame = await captureZoomedWindow(page, `-context-remaining-${zoom * 100}`);
     if (frame) await checkQuotaFill(contextMeter, 73, frame);
+    if (screenshot && zoom === 2) {
+      const previousContextLayout = await page.addStyleTag({ content: `
+        .composer-wrap #usage-context-panel { inset-block-end: 5px !important; max-height: min(100% - 10px, 55vh) !important; }
+        #usage-context-panel dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 70px), 1fr)); }
+      ` });
+      try {
+        assert.equal((await contextLayout()).statsVisible, false);
+        await captureZoomedWindow(page, '-context-remaining-before-200');
+      } finally {
+        await previousContextLayout.evaluate(element => element.remove());
+      }
+    }
   }
   await context.getByRole('button', { name: '关闭面板' }).press('Escape');
   await context.waitFor({ state: 'detached' });
