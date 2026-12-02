@@ -204,6 +204,24 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     return reader.querySelector('canvas') && reader.scrollHeight - reader.clientHeight <= 1 && reader.scrollTop === 0;
   });
   await captureZoomed('-pdf-fit-page-125');
+  const fittedPage = await firstPage.elementHandle();
+  const [fitWidth, fitHeight] = await pdfReader.evaluate(reader => [reader.clientWidth, reader.clientHeight]);
+  try {
+    await preview.getByRole('button', { name: '展开预览', exact: true }).click();
+    await page.waitForFunction(width => document.querySelector('.pdf-page')?.clientWidth > width + 100, fitWidth);
+    // Wait beyond the preview's 100 ms resize debounce before checking the painted surface.
+    await pdfReader.evaluate(() => new Promise(resolve => setTimeout(resolve, 350)));
+    assert.equal(await pdfReader.evaluate(reader => reader.clientHeight), fitHeight);
+    assert.ok(await firstPage.evaluate((canvas, previous) => canvas === previous, fittedPage),
+      'A wider pane at the same fit-page height keeps the existing PDF canvas.');
+    await preview.getByRole('button', { name: '恢复并排', exact: true }).click();
+    await page.waitForFunction(width => document.querySelector('.pdf-page')?.clientWidth === width, fitWidth);
+    await pdfReader.evaluate(() => new Promise(resolve => setTimeout(resolve, 350)));
+    assert.ok(await firstPage.evaluate((canvas, previous) => canvas === previous, fittedPage),
+      'Returning to the previous pane width still keeps the existing PDF canvas.');
+  } finally {
+    await fittedPage.dispose();
+  }
   await nextPage.click();
   const secondPage = preview.locator('canvas[aria-label="PDF 第 2 页"]');
   await secondPage.waitFor();
