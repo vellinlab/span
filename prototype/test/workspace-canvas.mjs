@@ -1095,13 +1095,14 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   if (screenshot) {
     const previousHeader = await page.addStyleTag({ content: `
       .preview > .preview-tab-header { gap: 5px; padding-inline: 8px; }
-      .preview-tab-header .preview-actions { gap: 2px; }
-      .preview-tab-header .preview-actions .icon-button { width: 26px; }
+      .preview > .preview-tab-header .preview-actions { gap: 2px; }
+      .preview > .preview-tab-header .preview-actions .icon-button { width: 26px; }
     ` });
     try {
       const original = await matchingHeader();
-      assert.ok(compactMatchingHeader.available > original.available && !original.complete);
       await captureZoomed('-matching-preview-header-before-125');
+      assert.ok(compactMatchingHeader.available > original.available && !original.complete,
+        `The previous spacing truncates the selected filename: ${JSON.stringify({ original, compactMatchingHeader })}`);
     } finally {
       await previousHeader.evaluate(element => element.remove());
     }
