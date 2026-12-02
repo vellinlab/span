@@ -13,13 +13,13 @@ import { observeWindowHidden } from './window-visibility.js';
 
 const number = new Intl.NumberFormat('zh-CN');
 
-function UsageMeter({ label, period, resetTime, amount, valueText = amount, value, max, nearLimit, children }) {
+function UsageMeter({ label, heading = label, period, resetTime, amount, valueText = amount, value, max, nearLimit, children }) {
   const showMeter = value !== undefined && max !== undefined;
   const fullLabel = period ? `${label} · ${period}` : label;
   return <div className="quota" data-near-limit={nearLimit ?? (showMeter && value >= max * 0.9)}>
     <div className="quota-heading">
       <span className="quota-label" title={fullLabel}>
-        <span className="quota-name">{label}</span>{period && <span className="quota-period">· {period}</span>}
+        <span className="quota-name">{heading}</span>{period && <span className="quota-period">· {period}</span>}
       </span>
       <span className="usage-value">{amount}</span>
       {resetTime}
@@ -43,12 +43,15 @@ function UsageStats({ stats }) {
 function UsagePanel({ usage, refreshing, accountQuota, scope }) {
   const { tokens, recentTokens, account, cost } = usage;
   const limits = scope === 'account' ? account?.limits.filter(limit => limit.scope !== 'specific') : account?.limits;
+  const compactContext = scope === 'context';
   const showSession = scope !== 'account';
-  const showAccount = scope !== 'context' && Boolean(accountQuota || limits?.length);
+  const showAccount = !compactContext && Boolean(accountQuota || limits?.length);
   const { used: contextUsed, limit: contextLimit, usedPercent } = contextWindow(tokens);
   const hasContext = contextUsed !== undefined || contextLimit !== undefined;
   const contextAmount = !hasContext ? '' : contextUsed === undefined ? `上限 ${number.format(contextLimit)}`
     : contextLimit === undefined ? `已用 ${number.format(contextUsed)}` : `${number.format(contextUsed)} / ${number.format(contextLimit)}`;
+  const contextRemaining = compactContext && usedPercent !== undefined ? Math.round(remainingQuota(usedPercent)) : undefined;
+  const remainingLabel = contextRemaining === undefined ? undefined : `剩余 ${contextRemaining}%`;
   const stats = showSession ? tokenStats(tokens) : [];
   const recent = showSession ? tokenStats(recentTokens) : [];
   if (showSession && Number.isFinite(cost?.amount) && cost.currency) {
@@ -58,10 +61,10 @@ function UsagePanel({ usage, refreshing, accountQuota, scope }) {
   }
   return <div className="usage-panel">
     {showSession && (hasContext || stats.length > 0) && <section className="usage-group" aria-label="会话用量">
-      <h3>会话用量</h3>
-      {hasContext && <UsageMeter label="上下文" amount={contextAmount} value={contextUsed} max={contextLimit}>
-        {scope === 'context' && usedPercent !== undefined && <small>剩余 {Math.round(remainingQuota(usedPercent))}%</small>}
-      </UsageMeter>}
+      {!compactContext && <h3>会话用量</h3>}
+      {hasContext && <UsageMeter label="上下文" heading={compactContext ? remainingLabel ?? 'Token' : undefined}
+        amount={contextAmount} valueText={remainingLabel} value={compactContext ? contextRemaining : contextUsed}
+        max={compactContext ? 100 : contextLimit} nearLimit={remainingLabel ? contextRemaining <= 10 : undefined} />}
       <UsageStats stats={stats} />
     </section>}
     {recent.length > 0 && <section className="usage-group" aria-label="最近一次用量">
@@ -93,7 +96,7 @@ function UsagePanel({ usage, refreshing, accountQuota, scope }) {
         : refreshing ? '正在读取账号额度…' : '当前连接未提供账号额度。'}
     </p>}
     {!showAccount && !hasContext && !stats.length && !recent.length && <p role="status">
-      {scope === 'context' ? '当前会话未提供上下文用量。' : refreshing ? '正在读取用量…' : '当前没有可显示的用量。'}
+      {compactContext ? '当前会话未提供上下文用量。' : refreshing ? '正在读取用量…' : '当前没有可显示的用量。'}
     </p>}
   </div>;
 }

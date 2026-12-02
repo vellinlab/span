@@ -61,19 +61,24 @@ async function checkCompactComposer(page, actionCount) {
     'At 200% the composer keeps its controls in one row, with the main actions on the right.');
 }
 
-async function checkQuotaFill(meter, remaining) {
-  const png = await meter.screenshot();
-  const fill = await app.evaluate(({ nativeImage }, data) => {
-    const image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'));
+async function checkQuotaFill(meter, remaining, frame) {
+  const png = frame ?? (await meter.screenshot()).toString('base64');
+  const meterFrame = frame && await meter.evaluate(element => ({ rect: element.getBoundingClientRect().toJSON(), viewportWidth: innerWidth }));
+  const fill = await app.evaluate(({ nativeImage }, { png, meterFrame }) => {
+    const image = nativeImage.createFromBuffer(Buffer.from(png, 'base64'));
     const { width, height } = image.getSize();
     const pixels = image.toBitmap();
-    const row = 4 * Math.floor(height / 2) * width;
+    const scale = meterFrame ? width / meterFrame.viewportWidth : 1;
+    const rect = meterFrame?.rect ?? { left: 0, right: width, top: 0, bottom: height };
+    const start = Math.ceil(rect.left * scale);
+    const end = Math.floor(rect.right * scale);
+    const row = 4 * Math.floor((rect.top + rect.bottom) / 2 * scale) * width;
     let filled = 0;
-    for (let x = 0; x < width; x++) {
+    for (let x = start; x < end; x++) {
       if (pixels[row + x * 4 + 1] > 160) filled++;
     }
-    return 100 * filled / width;
-  }, png.toString('base64'));
+    return 100 * filled / (end - start);
+  }, { png, meterFrame });
   assert.ok(Math.abs(fill - remaining) <= 2, `Quota meter shows ${fill.toFixed(1)}% fill, expected ${remaining}%`);
 }
 
@@ -1938,10 +1943,47 @@ try {
   await context.getByText('剩余 73%', { exact: true }).waitFor();
   assert.equal(await contextRing.getAttribute('aria-description'), '剩余 73%');
   assert.equal(await context.getByRole('region', { name: '账号额度', exact: true }).count(), 0);
-  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-context-remaining.png') });
+  assert.equal(await context.getByRole('heading', { name: '会话用量' }).count(), 0);
+  const contextMeter = context.getByRole('progressbar', { name: '上下文', exact: true });
+  assert.deepEqual(await contextMeter.evaluate(meter => [meter.value, meter.max]), [73, 100]);
+  assert.equal(await contextMeter.getAttribute('aria-valuetext'), '剩余 73%');
+  const contextLayout = () => context.evaluate(panel => {
+    const rect = element => element.getBoundingClientRect();
+    const frame = rect(panel);
+    const form = rect(panel.closest('.composer-wrap').querySelector('.composer'));
+    const body = panel.querySelector('.agent-panel-content');
+    const viewport = rect(body);
+    const remaining = rect(panel.querySelector('.quota-label'));
+    const amount = rect(panel.querySelector('.usage-value'));
+    const meter = rect(panel.querySelector('progress'));
+    const close = panel.querySelector('header > button');
+    const button = rect(close);
+    const stats = [...panel.querySelector('.usage-group dl').children];
+    return {
+      fits: Math.abs(frame.width - Math.min(form.width, 264)) <= 1 && frame.left >= form.left - 1
+        && frame.right <= form.right + 1 && frame.bottom <= form.top && body.scrollWidth === body.clientWidth,
+      inline: Math.abs(remaining.top - amount.top) <= 1 && remaining.right < amount.left,
+      summaryVisible: Math.min(remaining.top, amount.top) >= viewport.top && meter.bottom <= viewport.bottom + 0.5,
+      reachable: close.contains(document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)),
+      columns: new Set(stats.map(item => Math.round(rect(item).left))).size,
+    };
+  });
+  assert.deepEqual(await contextLayout(), { fits: true, inline: true, summaryVisible: true, reachable: true, columns: 3 });
+  await captureZoomedWindow(page, '-context-remaining');
+  for (const zoom of [1.25, 2]) {
+    await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom);
+    await page.waitForFunction(({ width, zoom }) => Math.abs(innerWidth * zoom - width) <= 2, { width: originalWidth, zoom });
+    const layout = await contextLayout();
+    assert.ok(layout.fits && layout.inline && layout.summaryVisible && layout.reachable,
+      `Context totals, progress, and dismissal fit at ${zoom * 100}% zoom: ${JSON.stringify(layout)}.`);
+    const frame = await captureZoomedWindow(page, `-context-remaining-${zoom * 100}`);
+    if (frame) await checkQuotaFill(contextMeter, 73, frame);
+  }
   await context.getByRole('button', { name: '关闭面板' }).press('Escape');
   await context.waitFor({ state: 'detached' });
   assert.ok(await contextRing.evaluate(element => document.activeElement === element));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(width => innerWidth === width, originalWidth);
   assert.equal(await composer.inputValue(), settingsDraft);
 
   await composer.fill('/model');
@@ -1971,6 +2013,8 @@ try {
   const sessionUsage = usage.getByRole('region', { name: '会话用量' });
   const accountUsage = usage.getByRole('region', { name: '账号额度' });
   await sessionUsage.getByText('140 / 512', { exact: true }).waitFor();
+  assert.deepEqual(await sessionUsage.getByRole('progressbar', { name: '上下文', exact: true })
+    .evaluate(meter => [meter.value, meter.max]), [140, 512]);
   await accountUsage.getByText('剩余 76%', { exact: true }).waitFor();
   const weekly = accountUsage.getByRole('progressbar', { name: /项目共享额度与连续交付窗口 · 每周$/ });
   await weekly.waitFor();
@@ -2041,6 +2085,11 @@ try {
   await page.keyboard.press('Escape');
   await usage.waitFor({ state: 'detached' });
   assert.ok(await composer.evaluate(element => document.activeElement === element));
+  await contextRing.press('Enter');
+  await context.getByText('上限 512', { exact: true }).waitFor();
+  assert.equal(await contextMeter.count(), 0);
+  await context.getByRole('button', { name: '关闭面板' }).press('Escape');
+  await context.waitFor({ state: 'detached' });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
   await composer.fill('/mcp');
