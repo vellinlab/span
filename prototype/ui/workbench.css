@@ -1668,7 +1668,18 @@ button.transcript-jump:is(:hover, :focus-visible) {
   line-height: 18px;
   text-align: start;
 }
-.command-list button[aria-selected="true"] { background: #c2dbc91b; }
+.command-list button[aria-selected="true"] { position: relative; background: #c2dbc927; }
+.command-list button[aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 5px;
+  inset-inline-start: 2px;
+  inline-size: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.command-list button[aria-selected="false"]:hover { background: transparent; outline: 1px solid #ffffff22; outline-offset: -1px; }
 .command-list button[aria-selected="true"] > svg { color: var(--accent); }
 .command-list button > svg { color: var(--secondary); }
 .command-content { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
@@ -1690,6 +1701,8 @@ button.transcript-jump:is(:hover, :focus-visible) {
 }
 @media (forced-colors: active) {
   .command-list button[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
+  .command-list button[aria-selected="true"]::before { forced-color-adjust: none; background: Highlight; }
+  .command-list button[aria-selected="false"]:hover { outline-color: GrayText; }
 }
 .agent-menu { position: relative; flex: none; }
 .agent-menu-popover { display: contents; }
