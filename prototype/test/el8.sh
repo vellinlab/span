@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ ${1:-} != desktop ]]; then
-    dnf -y install epel-release rpm-build
+    install_packages=(dnf -y --setopt=minrate=64k --setopt=max_parallel_downloads=6 install)
+    "${install_packages[@]}" epel-release rpm-build
     rpmbuild -bb --define '_topdir /tmp/span-preview-rpmbuild' \
         --define 'preview_runtime /artifacts/linux' --define 'dist .el8' \
         --define '_binary_payload w6.gzdio' prototype/test/span-web-preview.spec
-    dnf -y install /artifacts/span-0.1.0-1.el8.x86_64.rpm /tmp/span-preview-rpmbuild/RPMS/x86_64/span-web-preview-*.rpm \
+    "${install_packages[@]}" /artifacts/span-0.1.0-1.el8.x86_64.rpm /tmp/span-preview-rpmbuild/RPMS/x86_64/span-web-preview-*.rpm \
         curl git nss alsa-lib cups-libs mesa-libgbm libXScrnSaver libXtst libxkbcommon \
         python39 python39-pip python3-pyatspi xorg-x11-server-Xvfb xdotool \
         dbus-daemon openbox openssh-server openssl google-noto-sans-cjk-ttc-fonts ImageMagick
