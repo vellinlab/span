@@ -1308,7 +1308,7 @@ function App() {
           disabled={previewBlocked} onClick={togglePreview}>
           <PanelRight size={16} aria-hidden="true" /><span>{previewToggleLabel}</span>
         </button>}
-        {config && !config.ssh && <button type="button" className="icon-button canvas-toggle" aria-label="打开画布"
+        {config && !config.ssh && !previewBlocked && <button type="button" className="icon-button canvas-toggle" aria-label="打开画布"
           aria-controls="file-preview" aria-pressed={Boolean(previewTabId && !preview.parked)} title="打开画布" onClick={openCanvas}>
           <PanelsTopLeft size={16} aria-hidden="true" /><span>画布</span>
         </button>}

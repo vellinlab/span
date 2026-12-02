@@ -165,6 +165,8 @@ p { margin-block: 0 12px; }
 }
 .topbar .icon-button { app-region: no-drag; }
 .preview-toggle {
+  display: inline-grid;
+  place-items: center;
   flex: none;
   min-height: 30px;
   padding: 3px 8px;
@@ -174,6 +176,9 @@ p { margin-block: 0 12px; }
   app-region: no-drag;
 }
 .preview-toggle > svg { display: none; }
+.preview-toggle:disabled { width: 30px; padding-inline: 0; }
+.preview-toggle:disabled > svg { display: inline; }
+.preview-toggle:disabled > span { display: none; }
 @media (max-width: 650px) {
   .preview-toggle { width: 30px; padding: 0; }
   .preview-toggle > svg { display: inline; }
