@@ -988,6 +988,9 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   }
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  const narrowCanvas = await readingLayout(renderedCanvas);
+  assert.ok(narrowCanvas[0].x === 10 && narrowCanvas[5].x - narrowCanvas[0].x === canvasLayout[5].x - canvasLayout[0].x,
+    'The narrow Markdown Canvas uses the compact gutter and keeps the nested list indentation.');
   const wideTable = renderedCanvas.locator('.table-scroll').last();
   assert.ok(await wideTable.evaluate(element => element.scrollWidth > element.clientWidth &&
     element.clientWidth === element.closest('.prose').clientWidth), 'The wide table scrolls inside the narrow text column.');

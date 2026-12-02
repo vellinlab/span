@@ -2536,6 +2536,9 @@ summary.extension-heading { cursor: pointer; }
 .preview[hidden] { display: none; }
 .preview-content:focus-visible { outline-width: 1px; outline-offset: -1px; }
 .preview-content { flex: 1; overflow: auto; padding: 16px var(--preview-gutter); scrollbar-width: thin; }
+@container file-preview (max-width: 300px) {
+  :is(.preview-content[data-kind="markdown"], .canvas-editor[data-format="markdown"]) { --preview-gutter: 10px; }
+}
 :is(.preview-content, .canvas-rendered) > .prose {
   max-inline-size: var(--reading-width);
   margin-inline: auto;

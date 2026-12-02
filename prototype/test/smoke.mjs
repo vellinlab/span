@@ -3902,7 +3902,36 @@ try {
   }), { parentClipped: true, leafVisible: true, leaf: '/interface-review', suffixVisible: true, suffix: 'cklist.md' });
   assert.equal(await previewFolder.getAttribute('title'), 'workbench-guides/interface-review');
   await previewContent.focus();
+  const compactChecklist = () => previewContent.evaluate(reader => {
+    const list = reader.querySelector('.prose > ol');
+    const entries = [...list.children];
+    const viewport = reader.getBoundingClientRect();
+    return {
+      width: list.getBoundingClientRect().width,
+      height: entries[0].getBoundingClientRect().height,
+      indent: getComputedStyle(list).paddingInlineStart,
+      readable: entries.filter(entry => {
+        const bounds = entry.getBoundingClientRect();
+        return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
+      }).length,
+    };
+  });
+  const compactList = await compactChecklist();
+  assert.ok(compactList.height === 20 && compactList.indent === '25px',
+    `The checklist fits one line per item while retaining its indentation: ${JSON.stringify(compactList)}`);
   await captureZoomedWindow(page, '-preview-directory-compact');
+  if (screenshot) {
+    const previousGutter = await page.addStyleTag({ content: '.preview-content[data-kind="markdown"] { --preview-gutter: 14px; }' });
+    try {
+      const original = await compactChecklist();
+      await captureZoomedWindow(page, '-preview-directory-compact-before');
+      assert.ok(compactList.width - original.width === 8 && compactList.readable >= 1.8 * original.readable && original.height > compactList.height,
+        `The narrower margins keep more checklist items in view: ${JSON.stringify({ original, compactList })}`);
+      console.log(`The 252px Markdown pane shows ${original.readable} → ${compactList.readable} complete checklist items.`);
+    } finally {
+      await previousGutter.evaluate(element => element.remove());
+    }
+  }
   await previewGrip.dblclick();
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, splitWidth);
   const layoutDraft = '展开文件预览时保留这条草稿。';
