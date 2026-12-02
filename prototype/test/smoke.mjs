@@ -2441,6 +2441,7 @@ try {
   await page.locator('section.terminal-panel').waitFor();
   const preview = page.getByRole('complementary', { name: '文件预览' });
   const restorePreview = page.getByRole('button', { name: '继续预览', exact: true });
+  const canvasAction = page.getByRole('button', { name: '打开画布', exact: true });
   let fileContent;
   if (!process.env.SPAN_TEST_SSH_ALIAS) {
     await page.getByRole('button', { name: '文件', exact: true }).click();
@@ -2457,6 +2458,10 @@ try {
     await preview.waitFor({ state: 'hidden' });
     await restorePreview.waitFor();
     assert.equal(await restorePreview.isEnabled(), false);
+    assert.equal(await restorePreview.getAttribute('title'), '处理请求后可继续预览');
+    assert.ok(await restorePreview.locator('svg').isVisible());
+    assert.equal(await restorePreview.locator('span').isVisible(), false);
+    assert.equal(await canvasAction.count(), 0);
     assert.ok(await approval.evaluate(element => document.activeElement === element));
   }
   await mountedTerminal.evaluate((element, height) =>
@@ -2579,6 +2584,7 @@ try {
   assert.equal(await approvalContext.count(), 1);
   await approvalProcess.press('Enter');
   if (fileContent) {
+    await canvasAction.waitFor();
     await restorePreview.click();
     await preview.getByText('README.md', { exact: true }).waitFor();
     assert.ok(await fileContent.evaluate(element => element.isConnected && document.activeElement === element));
