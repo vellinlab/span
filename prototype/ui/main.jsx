@@ -33,7 +33,8 @@ import './workbench.css';
 
 const TerminalPanel = lazy(() => import('./terminal.jsx').then(module => ({ default: module.TerminalPanel })));
 const PdfPreview = lazy(() => import('./pdf-preview.jsx'));
-const OfficePreview = lazy(() => import('./office-preview.jsx'));
+const WordPreview = lazy(() => import('./word-preview.jsx'));
+const ExcelPreview = lazy(() => import('./excel-preview.jsx'));
 const documentKinds = new Set(['pdf', 'docx', 'xlsx']);
 const initialDocumentView = {};
 const imageScales = [25, 50, 75, 100, 125, 150, 200];
@@ -1590,9 +1591,9 @@ function App() {
               : documentKinds.has(preview.kind) ? !preview.parked && <Suspense fallback={<p role="status">正在打开文档…</p>}>
                 {preview.kind === 'pdf' ? <PdfPreview data={preview.data} view={preview.view ?? initialDocumentView} update={updateDocumentView}
                   scroll={previewReader} onScroll={rememberPreviewScroll} onReady={restoreDocumentPosition} />
-                  : <OfficePreview kind={preview.kind} data={preview.data} view={preview.view ?? initialDocumentView}
-                    update={updateDocumentView} onReady={restoreDocumentPosition}
-                    scroll={documentScroll ? previewReader : undefined} onScroll={rememberPreviewScroll} />}
+                  : preview.kind === 'docx' ? <WordPreview data={preview.data} onReady={restoreDocumentPosition} />
+                  : <ExcelPreview data={preview.data} view={preview.view ?? initialDocumentView} update={updateDocumentView}
+                    onReady={restoreDocumentPosition} scroll={previewReader} onScroll={rememberPreviewScroll} />}
               </Suspense> : <TextFile path={preview.path} text={preview.data} wrap={wrapCode} onReady={restoreTextPosition} />}
           </div>
           {preview.kind === 'image' && preview.blob && <footer className="image-preview-tools">
