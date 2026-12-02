@@ -2293,7 +2293,6 @@ button.transcript-jump:is(:hover, :focus-visible) {
   #usage-context-panel > header .icon-button { width: 22px; height: 22px; }
   #usage-context-panel .agent-panel-content { padding: 2px 8px 6px; line-height: 16px; }
   #usage-context-panel .quota { gap: 2px; }
-  #usage-context-panel .quota progress { height: 4px; }
 }
 #usage-account-panel > header .panel-meta { margin-inline: 3px 0; }
 #usage-account-panel > header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2337,12 +2336,12 @@ button.transcript-jump:is(:hover, :focus-visible) {
   #usage-account-panel .quota-heading { line-height: 18px; }
   #usage-account-panel .quota-heading time { line-height: 15px; }
 }
-#usage-account-panel .quota progress { height: 4px; }
+:is(#usage-account-panel, #usage-context-panel) .quota progress { height: 4px; }
 @media (forced-colors: none) {
-  #usage-account-panel .quota progress { appearance: none; border-radius: 2px; overflow: hidden; }
-  #usage-account-panel progress::-webkit-progress-bar { background: #ffffff36; }
-  #usage-account-panel progress::-webkit-progress-value { background: var(--accent); }
-  #usage-account-panel [data-near-limit="true"] progress::-webkit-progress-value { background: #e0c78c; }
+  :is(#usage-account-panel, #usage-context-panel) .quota progress { appearance: none; border-radius: 2px; overflow: hidden; }
+  :is(#usage-account-panel, #usage-context-panel) progress::-webkit-progress-bar { background: #ffffff36; }
+  :is(#usage-account-panel, #usage-context-panel) progress::-webkit-progress-value { background: var(--accent); }
+  :is(#usage-account-panel, #usage-context-panel) [data-near-limit="true"] progress::-webkit-progress-value { background: #e0c78c; }
 }
 .usage-refresh { margin-inline-start: auto; min-inline-size: 68px; padding-block: 2px; text-align: center; }
 .usage-refresh-icon { margin-inline-start: auto; }

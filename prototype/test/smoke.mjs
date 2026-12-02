@@ -61,19 +61,24 @@ async function checkCompactComposer(page, actionCount) {
     'At 200% the composer keeps its controls in one row, with the main actions on the right.');
 }
 
-async function checkQuotaFill(meter, remaining) {
-  const png = await meter.screenshot();
-  const fill = await app.evaluate(({ nativeImage }, data) => {
-    const image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'));
+async function checkQuotaFill(meter, remaining, frame) {
+  const png = frame ?? (await meter.screenshot()).toString('base64');
+  const meterFrame = frame && await meter.evaluate(element => ({ rect: element.getBoundingClientRect().toJSON(), viewportWidth: innerWidth }));
+  const fill = await app.evaluate(({ nativeImage }, { png, meterFrame }) => {
+    const image = nativeImage.createFromBuffer(Buffer.from(png, 'base64'));
     const { width, height } = image.getSize();
     const pixels = image.toBitmap();
-    const row = 4 * Math.floor(height / 2) * width;
+    const scale = meterFrame ? width / meterFrame.viewportWidth : 1;
+    const rect = meterFrame?.rect ?? { left: 0, right: width, top: 0, bottom: height };
+    const start = Math.ceil(rect.left * scale);
+    const end = Math.floor(rect.right * scale);
+    const row = 4 * Math.floor((rect.top + rect.bottom) / 2 * scale) * width;
     let filled = 0;
-    for (let x = 0; x < width; x++) {
+    for (let x = start; x < end; x++) {
       if (pixels[row + x * 4 + 1] > 160) filled++;
     }
-    return 100 * filled / width;
-  }, png.toString('base64'));
+    return 100 * filled / (end - start);
+  }, { png, meterFrame });
   assert.ok(Math.abs(fill - remaining) <= 2, `Quota meter shows ${fill.toFixed(1)}% fill, expected ${remaining}%`);
 }
 
@@ -1971,7 +1976,8 @@ try {
     const layout = await contextLayout();
     assert.ok(layout.fits && layout.inline && layout.summaryVisible && layout.reachable,
       `Context totals, progress, and dismissal fit at ${zoom * 100}% zoom: ${JSON.stringify(layout)}.`);
-    await captureZoomedWindow(page, `-context-remaining-${zoom * 100}`);
+    const frame = await captureZoomedWindow(page, `-context-remaining-${zoom * 100}`);
+    if (frame) await checkQuotaFill(contextMeter, 73, frame);
   }
   await context.getByRole('button', { name: '关闭面板' }).press('Escape');
   await context.waitFor({ state: 'detached' });
