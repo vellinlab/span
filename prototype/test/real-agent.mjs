@@ -1,5 +1,6 @@
 import { _electron as electron } from 'playwright';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -114,7 +115,7 @@ try {
   if (await alert.isVisible()) throw new Error(await alert.innerText());
   await page.getByRole('button', { name: '发送', exact: true }).waitFor();
   assert.equal(await alert.count(), 0);
-  const title = `Span CI Search ${process.pid}`;
+  const title = `Span CI Search ${randomUUID()}`;
   const composer = page.getByRole('textbox', { name: '消息' });
   if (agentTest) {
     await composer.fill('Check the preview child conversation.');
