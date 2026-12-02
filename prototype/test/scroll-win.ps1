@@ -2,14 +2,150 @@ param([long]$Handle, [int]$X, [int]$Y, [int]$Width, [int]$Height)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-$assemblies = @([Drawing.Bitmap].Assembly.Location, [Diagnostics.Process].Assembly.Location)
+$assemblies = @(
+    [Drawing.Bitmap].Assembly.Location,
+    [Diagnostics.Process].Assembly.Location,
+    [Collections.Generic.HashSet[int]].Assembly.Location
+) | Select-Object -Unique
 Add-Type -ReferencedAssemblies $assemblies -TypeDefinition @'
 using System;
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Threading;
+
+public sealed class SpanResources : IDisposable {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ProcessEntry {
+        public uint Size, Usage, Id;
+        public UIntPtr DefaultHeap;
+        public uint ModuleId, Threads, Parent;
+        public int Priority;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool Process32First(IntPtr snapshot, ref ProcessEntry entry);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool Process32Next(IntPtr snapshot, ref ProcessEntry entry);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+
+    private readonly int root;
+    private readonly ManualResetEvent ready = new ManualResetEvent(false);
+    private readonly ManualResetEvent stopping = new ManualResetEvent(false);
+    private readonly List<object> samples = new List<object>();
+    private readonly Dictionary<Tuple<int, long>, double> observedCpu =
+        new Dictionary<Tuple<int, long>, double>();
+    private readonly Thread collector;
+    private Exception fault;
+
+    public SpanResources(int root) {
+        this.root = root;
+        collector = new Thread(Collect) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
+        collector.Start();
+        ready.WaitOne();
+        if (fault != null) {
+            Dispose();
+            throw new InvalidOperationException("Could not sample the Span process tree.", fault);
+        }
+    }
+
+    private static HashSet<int> Descendants(int root) {
+        const uint processSnapshot = 2;
+        var snapshot = CreateToolhelp32Snapshot(processSnapshot, 0);
+        if (snapshot == new IntPtr(-1)) throw new Win32Exception();
+        var children = new Dictionary<int, List<int>>();
+        try {
+            var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf(typeof(ProcessEntry)) };
+            if (!Process32First(snapshot, ref entry)) throw new Win32Exception();
+            do {
+                List<int> siblings;
+                int parent = (int)entry.Parent;
+                if (!children.TryGetValue(parent, out siblings)) {
+                    siblings = new List<int>();
+                    children[parent] = siblings;
+                }
+                siblings.Add((int)entry.Id);
+            } while (Process32Next(snapshot, ref entry));
+        } finally {
+            CloseHandle(snapshot);
+        }
+        var tree = new HashSet<int> { root };
+        var queue = new Queue<int>();
+        queue.Enqueue(root);
+        while (queue.Count > 0) {
+            List<int> descendants;
+            if (!children.TryGetValue(queue.Dequeue(), out descendants)) continue;
+            foreach (int child in descendants) if (tree.Add(child)) queue.Enqueue(child);
+        }
+        return tree;
+    }
+
+    private void Collect() {
+        const int intervalMs = 100;
+        var clock = Stopwatch.StartNew();
+        double due = 0;
+        try {
+            while (true) {
+                bool stop = stopping.WaitOne(0);
+                double elapsedMs = clock.Elapsed.TotalMilliseconds;
+                var tree = Descendants(root);
+                long workingSet = 0;
+                int processes = 0;
+                bool sawRoot = false;
+                foreach (Process process in Process.GetProcesses()) {
+                    using (process) {
+                        if (!tree.Contains(process.Id)) continue;
+                        try {
+                            var key = Tuple.Create(process.Id, process.StartTime.Ticks);
+                            double cpu = process.TotalProcessorTime.TotalMilliseconds;
+                            workingSet += process.WorkingSet64;
+                            observedCpu[key] = cpu;
+                            sawRoot |= process.Id == root;
+                            processes++;
+                        } catch (InvalidOperationException) {
+                            if (process.Id == root) throw;
+                        } catch (Win32Exception) {
+                            if (process.Id == root) throw;
+                        }
+                    }
+                }
+                if (!sawRoot) throw new InvalidOperationException("Span exited during process-tree sampling.");
+                double cpuMs = 0;
+                foreach (double value in observedCpu.Values) cpuMs += value;
+                samples.Add(new { elapsedMs, workingSetKiB = workingSet / 1024,
+                    cpuMs, processes, unavailable = tree.Count - processes });
+                ready.Set();
+                if (stop) return;
+                due = Math.Max(due + intervalMs, elapsedMs);
+                stopping.WaitOne(Math.Max(0, (int)Math.Ceiling(due - clock.Elapsed.TotalMilliseconds)));
+            }
+        } catch (Exception error) {
+            fault = error;
+            ready.Set();
+        }
+    }
+
+    public object[] Finish() {
+        stopping.Set();
+        collector.Join();
+        if (fault != null) throw new InvalidOperationException("Could not sample the Span process tree.", fault);
+        return samples.ToArray();
+    }
+
+    public void Dispose() {
+        stopping.Set();
+        collector.Join();
+        stopping.Dispose();
+        ready.Dispose();
+    }
+}
 
 public sealed class SpanScroll : IDisposable {
     [StructLayout(LayoutKind.Sequential)]
@@ -18,6 +154,7 @@ public sealed class SpanScroll : IDisposable {
     [DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern void mouse_event(uint flags, uint x, uint y, int data, UIntPtr extra);
     [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint milliseconds);
@@ -29,6 +166,7 @@ public sealed class SpanScroll : IDisposable {
     private readonly Graphics graphics;
     private readonly Rectangle area;
     private readonly byte[] pixels;
+    private SpanResources resources;
 
     public SpanScroll(long handle, int x, int y, int width, int height) {
         SetProcessDPIAware();
@@ -70,6 +208,23 @@ public sealed class SpanScroll : IDisposable {
 
     public void Wheel(int direction) {
         mouse_event(0x0800, 0, 0, -direction * 120, UIntPtr.Zero);
+    }
+
+    public void StartResources() {
+        if (resources != null) throw new InvalidOperationException("Resource sampling is already active.");
+        int pid;
+        if (GetWindowThreadProcessId(window, out pid) == 0) throw new Win32Exception();
+        resources = new SpanResources(pid);
+    }
+
+    public object[] StopResources() {
+        if (resources == null) throw new InvalidOperationException("Resource sampling has not started.");
+        try {
+            return resources.Finish();
+        } finally {
+            resources.Dispose();
+            resources = null;
+        }
     }
 
     public static object Cpu() {
@@ -148,6 +303,7 @@ public sealed class SpanScroll : IDisposable {
     }
 
     public void Dispose() {
+        if (resources != null) resources.Dispose();
         graphics.Dispose();
         bitmap.Dispose();
     }
@@ -163,11 +319,13 @@ try {
             'position' { $driver.Position(); 'positioned' }
             'frame' { $driver.Frame() }
             'cpu' { [SpanScroll]::Cpu() }
+            'resources-start' { $driver.StartResources(); 'sampling' }
+            'resources-stop' { [pscustomobject]@{ samples = $driver.StopResources() } }
             'wheel' { $driver.Wheel([int]$target); 'sent' }
             'observe' { $driver.Observe($target, [int]$direction, [int]$count, [int]$interval) }
             default { throw "Unknown driver command $command" }
         }
-        [Console]::WriteLine((ConvertTo-Json -InputObject $result -Compress))
+        [Console]::WriteLine((ConvertTo-Json -InputObject $result -Compress -Depth 4))
     }
 } finally {
     $driver.Dispose()
