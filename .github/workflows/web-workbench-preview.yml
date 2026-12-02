@@ -152,6 +152,7 @@ jobs:
           printf 'f395c1d3f4679173cc314574d902311ea82ced8b736883e2f5ed44556c220148  %s\n'             "/tmp/span-workbench-artifacts/$baseline" | sha256sum --check -
           docker run --rm --shm-size=1g --cap-add SYS_ADMIN \
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            -e SPAN_BENCHMARK_COMMIT="$(git rev-parse HEAD)" \
             -v "$PWD:/work:ro" -v /tmp/span-workbench-artifacts:/artifacts -w /work \
             -v "$RUNNER_TEMP/span-workbench-dnf:/var/cache/dnf" \
             almalinux:8 bash prototype/test/el8.sh
