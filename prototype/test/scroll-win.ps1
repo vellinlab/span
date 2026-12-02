@@ -37,6 +37,7 @@ public sealed class SpanResources : IDisposable {
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
 
     private readonly int root;
+    private readonly int renderer;
     private readonly ManualResetEvent ready = new ManualResetEvent(false);
     private readonly ManualResetEvent stopping = new ManualResetEvent(false);
     private readonly List<object> samples = new List<object>();
@@ -45,8 +46,9 @@ public sealed class SpanResources : IDisposable {
     private readonly Thread collector;
     private Exception fault;
 
-    public SpanResources(int root) {
+    public SpanResources(int root, int renderer) {
         this.root = root;
+        this.renderer = renderer;
         collector = new Thread(Collect) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
         collector.Start();
         ready.WaitOne();
@@ -98,7 +100,8 @@ public sealed class SpanResources : IDisposable {
                 var tree = Descendants(root);
                 long workingSet = 0;
                 int processes = 0;
-                bool sawRoot = false;
+                double? mainCpuMs = null;
+                double? rendererCpuMs = null;
                 foreach (Process process in Process.GetProcesses()) {
                     using (process) {
                         if (!tree.Contains(process.Id)) continue;
@@ -107,7 +110,8 @@ public sealed class SpanResources : IDisposable {
                             double cpu = process.TotalProcessorTime.TotalMilliseconds;
                             workingSet += process.WorkingSet64;
                             observedCpu[key] = cpu;
-                            sawRoot |= process.Id == root;
+                            if (process.Id == root) mainCpuMs = cpu;
+                            if (process.Id == renderer) rendererCpuMs = cpu;
                             processes++;
                         } catch (InvalidOperationException) {
                             if (process.Id == root) throw;
@@ -116,11 +120,13 @@ public sealed class SpanResources : IDisposable {
                         }
                     }
                 }
-                if (!sawRoot) throw new InvalidOperationException("Span exited during process-tree sampling.");
+                if (!mainCpuMs.HasValue) throw new InvalidOperationException("Span exited during process-tree sampling.");
+                if (!rendererCpuMs.HasValue)
+                    throw new InvalidOperationException("The active renderer is missing from the process-tree sample.");
                 double cpuMs = 0;
                 foreach (double value in observedCpu.Values) cpuMs += value;
                 samples.Add(new { elapsedMs, workingSetKiB = workingSet / 1024,
-                    cpuMs, processes, unavailable = tree.Count - processes });
+                    cpuMs, mainCpuMs, rendererCpuMs, processes, unavailable = tree.Count - processes });
                 ready.Set();
                 if (stop) return;
                 due = Math.Max(due + intervalMs, elapsedMs);
@@ -210,11 +216,11 @@ public sealed class SpanScroll : IDisposable {
         mouse_event(0x0800, 0, 0, -direction * 120, UIntPtr.Zero);
     }
 
-    public void StartResources() {
+    public void StartResources(int renderer) {
         if (resources != null) throw new InvalidOperationException("Resource sampling is already active.");
         int pid;
         if (GetWindowThreadProcessId(window, out pid) == 0) throw new Win32Exception();
-        resources = new SpanResources(pid);
+        resources = new SpanResources(pid, renderer);
     }
 
     public object[] StopResources() {
@@ -319,7 +325,7 @@ try {
             'position' { $driver.Position(); 'positioned' }
             'frame' { $driver.Frame() }
             'cpu' { [SpanScroll]::Cpu() }
-            'resources-start' { $driver.StartResources(); 'sampling' }
+            'resources-start' { $driver.StartResources([int]$target); 'sampling' }
             'resources-stop' { [pscustomobject]@{ samples = $driver.StopResources() } }
             'wheel' { $driver.Wheel([int]$target); 'sent' }
             'observe' { $driver.Observe($target, [int]$direction, [int]$count, [int]$interval) }
