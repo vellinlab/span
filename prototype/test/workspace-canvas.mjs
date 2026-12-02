@@ -81,11 +81,20 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     ...Array.from({ length: 70 }, (_, index) => `const result${index + 1} = verify(workspace);`),
     '',
   ].join('\n');
+  const wordRow = values => '<w:tr>' + values.map(text =>
+    `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`).join('') + '</w:tr>';
   const wordFile = officeFile('word/document.xml', {
     'word/document.xml': `<w:document xmlns:w="${word}" xmlns:r="${documentRels}"><w:body>
       <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>画布文档验收</w:t></w:r></w:p>
       <w:p><w:hyperlink r:id="external"><w:r><w:t>外部链接</w:t></w:r></w:hyperlink></w:p>
-      <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Word 表格</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+      <w:tbl>${wordRow(['Word 表格', '发布验收'])}</w:tbl>
+      <w:p><w:r><w:t>安装验收记录</w:t></w:r></w:p>
+      <w:tbl>
+        ${wordRow(['目标平台', '检查场景', '安装结果', '耗时', '记录位置'])}
+        ${wordRow(['Windows', '解压启动', '通过', '24 秒', 'Windows 安装日志'])}
+        ${wordRow(['EL8', 'RPM 安装', '通过', '28 秒', 'EL8 安装日志'])}
+      </w:tbl>
+      <w:p><w:r><w:t>结论：两个安装包均可启动。</w:t></w:r></w:p>
     </w:body></w:document>`,
     'word/_rels/document.xml.rels': `<Relationships xmlns="${packageRels}">
       <Relationship Id="external" Type="${documentRels}/hyperlink" Target="https://example.com/preview" TargetMode="External"/>
@@ -212,6 +221,44 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await preview.locator('.word-preview strong').filter({ hasText: /^画布文档验收$/ }).waitFor();
   await preview.getByRole('cell', { name: 'Word 表格', exact: true }).waitFor();
   assert.equal(await preview.getByRole('link').count(), 0);
+  const wordPaneWidth = await preview.evaluate(element => element.offsetWidth);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  const wordReader = preview.locator('.preview-content[data-kind="docx"]');
+  const wordTable = wordReader.locator('.table-scroll').last();
+  assert.ok(await wordTable.evaluate(scroll => {
+    const prose = scroll.closest('.prose');
+    const reader = prose.parentElement;
+    const small = prose.querySelector('.table-scroll');
+    const row = scroll.querySelector('tr');
+    return reader.scrollWidth === reader.clientWidth &&
+      small.clientWidth < prose.clientWidth && small.scrollWidth === small.clientWidth &&
+      scroll.clientWidth === prose.clientWidth && scroll.scrollWidth > scroll.clientWidth &&
+      [...row.cells].every(cell => cell.getBoundingClientRect().width >= 83);
+  }), 'Wide Word tables preserve cell measure and scroll independently in a 252px pane.');
+  await wordReader.press('Tab');
+  assert.ok(await wordTable.evaluate(scroll => document.activeElement === scroll && scroll.matches(':focus-visible')));
+  for (let index = 0; index < 10; index++) await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(scroll => scroll.scrollLeft > 0 &&
+    scroll.scrollLeft >= scroll.scrollWidth - scroll.clientWidth - 1, await wordTable.elementHandle());
+  await captureZoomed('-word-table-scrolled-125');
+  await wordTable.evaluate(scroll => { scroll.scrollLeft = 0; scroll.blur(); });
+  await captureZoomed('-word-table-125');
+  if (screenshot) {
+    const originalTable = await page.addStyleTag({ content: `
+      .word-preview .table-scroll { display: contents; }
+      .word-preview .table-scroll > table { inline-size: auto; }
+      .word-preview .table-scroll table :is(th, td):not([colspan]) { min-inline-size: 0; }
+    ` });
+    try { await captureZoomed('-word-table-before-125'); }
+    finally { await originalTable.evaluate(element => element.remove()); }
+  }
+  await grip.dblclick();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(({ windowWidth, wordPaneWidth }) => innerWidth === windowWidth &&
+    document.querySelector('#file-preview').offsetWidth === wordPaneWidth, { windowWidth, wordPaneWidth });
   await open('数据.xlsx');
   await preview.getByRole('cell', { name: '表格验收', exact: true }).waitFor();
   const sheetPicker = preview.getByRole('combobox', { name: '工作表', exact: true });
