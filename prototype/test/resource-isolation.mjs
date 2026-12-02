@@ -556,7 +556,35 @@ async function watchTerminalFit(page) {
   });
 }
 
-async function reflow(page, app, screenshot, capture, terminalFit) {
+async function watchTerminalStyles(page, allowRewrites) {
+  return page.locator('.terminal-canvas .xterm-screen').evaluateHandle((screen, allowRewrites) => {
+    const styles = [...screen.querySelectorAll(':scope > style')].filter(style => {
+      const rules = style.sheet?.cssRules;
+      return rules?.length === 1 && rules[0].selectorText?.endsWith(' .xterm-rows span')
+        && rules[0].style.display === 'inline-block';
+    });
+    const [style] = styles;
+    const descriptor = style && Object.getOwnPropertyDescriptor(style, 'textContent');
+    if (styles.length !== 1 || !descriptor?.configurable || !style.firstChild) {
+      throw new Error('Expected a reusable xterm dimensions stylesheet.');
+    }
+    if (allowRewrites) delete style.textContent;
+    let text;
+    let content;
+    return {
+      begin() {
+        text = style.firstChild;
+        content = style.textContent;
+      },
+      result() {
+        return { replaced: style.firstChild !== text, sameContent: style.textContent === content, allowRewrites };
+      },
+      restore() { if (allowRewrites) Object.defineProperty(style, 'textContent', descriptor); },
+    };
+  }, allowRewrites);
+}
+
+async function reflow(page, app, screenshot, capture, terminalFit, terminalStyles) {
   const column = page.locator('.timeline .reading-column');
   const screen = page.locator('.terminal-canvas .xterm-screen');
   const observation = await screen.evaluateHandle((element, staticGrid) => {
@@ -599,6 +627,7 @@ async function reflow(page, app, screenshot, capture, terminalFit) {
       const initialGrid = await screen.evaluate(element => element.offsetWidth);
       let precedingGrid = initialGrid;
       await observation.evaluate(probe => { probe.samples.length = 0; });
+      await terminalStyles?.evaluate(styles => styles.begin());
       const startedAt = performance.now();
       for (let index = 0; index < 16; index++) {
         await resize(app, page, index % 2 === 0 ? small : large);
@@ -626,9 +655,15 @@ async function reflow(page, app, screenshot, capture, terminalFit) {
       if (terminalFit) assert.equal(samples.length, 0, 'The control dock must keep the initial terminal grid.');
       else assert.ok(lastByResize.size >= 14, 'Observe both the window size and the terminal grid at most target widths.');
       const ordered = [...lastByResize.values()].map(sample => sample.viewportToGridMs).sort((a, b) => a - b);
+      const after = await capture();
+      const stylesheet = await terminalStyles?.evaluate(styles => styles.result());
+      if (stylesheet) {
+        assert.ok(stylesheet.sameContent, 'The dimensions stylesheet rules stay identical as the terminal grid changes.');
+        assert.equal(stylesheet.replaced, stylesheet.allowRewrites, 'Only the control rewrites the unchanged dimensions stylesheet.');
+      }
       scenes[name] = { large, small, widthChanges: 16, activeMs, initialGrid, extraGridUpdates: samples.length - lastByResize.size,
         samples, viewportToGridP95Ms: terminalFit ? null : ordered[Math.ceil(ordered.length * 0.95) - 1],
-        before, after: await capture() };
+        stylesheet, before, after };
       await terminalFit?.evaluate(fit => fit.resume());
     }
   } finally {
@@ -808,7 +843,7 @@ async function revisitMarkdown(page, cdp, capture, screenshot) {
     beforeWorkload, active, closed, settled, diagnosticGc };
 }
 
-const exercise = { output, scroll, reflow, 'reflow-static-grid': reflow };
+const exercise = { output, scroll, reflow, 'reflow-static-grid': reflow, 'reflow-rewrite-style': reflow };
 
 async function snapshot(app, page, cdp, pid) {
   const [dom, heap, performance, scene, native] = await Promise.all([
@@ -917,11 +952,22 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     assert.ok(beforeWorkload.terminalElements > 0);
     const sampleAllocations = workload === 'scroll' && Boolean(markdownBaseline);
     if (sampleAllocations) await cdp.send('HeapProfiler.startSampling', allocationSampling);
+    const rewriteStyle = workload === 'reflow-rewrite-style';
+    const resizesGrid = workload === 'reflow' || rewriteStyle;
+    const terminalStyles = resizesGrid && variant === 'candidate' ? await watchTerminalStyles(page, rewriteStyle) : undefined;
     const startedAt = performance.now();
-    const screenshot = workload === 'reflow' && saveImage
-      ? reportPath.replace(/\.json$/, `-${variant}-terminal-reflow.png`) : undefined;
-    const events = await exercise[workload]?.(page, app, screenshot, capture, terminalFit) ?? {};
-    await terminalFit?.dispose();
+    const screenshot = saveImage && resizesGrid
+      ? reportPath.replace(/\.json$/, `-${rewriteStyle ? 'rewrite-style' : variant}-terminal-reflow.png`) : undefined;
+    let events;
+    try {
+      events = await exercise[workload]?.(page, app, screenshot, capture, terminalFit, terminalStyles) ?? {};
+    } finally {
+      await terminalFit?.dispose();
+      if (terminalStyles) {
+        await terminalStyles.evaluate(styles => styles.restore());
+        await terminalStyles.dispose();
+      }
+    }
     await delay(Math.max(0, activeWindowMs - (performance.now() - startedAt)));
     await settle(page);
     const activeMs = Math.round(performance.now() - startedAt);
@@ -969,19 +1015,18 @@ const pairedBaselines = {
   output: baselineBinary, scroll: markdownBaseline, revisit: markdownBaseline, reflow: reflowBaseline, files: reflowBaseline,
 };
 const previousPairs = new Set();
-for (const workload of ['idle', 'output', 'scroll', 'revisit', 'files', 'reflow-static-grid', 'reflow', 'reflow',
-  'reflow-static-grid', 'files', 'revisit', 'scroll', 'output', 'idle']) {
+for (const workload of ['idle', 'output', 'scroll', 'revisit', 'files', 'reflow-static-grid',
+  'reflow-rewrite-style', 'reflow', 'reflow', 'reflow-rewrite-style', 'reflow-static-grid',
+  'files', 'revisit', 'scroll', 'output', 'idle']) {
   const baseline = pairedBaselines[workload];
   if ((workload === 'files' || workload === 'revisit') && !baseline) continue;
   const first = !previousPairs.has(workload);
-  let variants = ['candidate'];
-  if (baseline) {
-    variants = first ? ['baseline', 'candidate'] : ['candidate', 'baseline'];
-    previousPairs.add(workload);
-  }
+  previousPairs.add(workload);
+  const variants = baseline ? (first ? ['baseline', 'candidate'] : ['candidate', 'baseline']) : ['candidate'];
+  const saveImage = first && (workload === 'reflow-rewrite-style'
+    || (Boolean(baseline) && ['reflow', 'files', 'revisit'].includes(workload)));
   for (const variant of variants) {
-    const sample = await trial(workload, variant, variant === 'baseline' ? baseline : binary,
-      undefined, ['reflow', 'files', 'revisit'].includes(workload) && Boolean(baseline) && first);
+    const sample = await trial(workload, variant, variant === 'baseline' ? baseline : binary, undefined, saveImage);
     report.trials.push(sample);
     await publish();
     console.log(`${variant} ${workload} ${sample.activeMs}ms, DOM nodes ${sample.beforeWorkload.dom.nodes}` +

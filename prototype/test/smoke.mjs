@@ -431,7 +431,19 @@ try {
   const dockHeight = () => mountedTerminal.evaluate(element => element.offsetHeight);
   const defaultDockHeight = await dockHeight();
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-terminal-dock-default.png') });
-  await dockGrip.press('ArrowUp');
+  const dockGrid = mountedTerminal.locator('.xterm-screen');
+  const gridHeight = await dockGrid.evaluate(element => element.offsetHeight);
+  const gridStyle = await dockGrid.evaluateHandle(screen => [...screen.querySelectorAll(':scope > style')]
+    .find(style => style.sheet?.cssRules[0]?.selectorText?.endsWith(' .xterm-rows span'))?.firstChild);
+  try {
+    await dockGrip.press('ArrowUp');
+    await page.waitForFunction(height => document.querySelector('#workbench-terminal .xterm-screen').offsetHeight > height,
+      gridHeight);
+    assert.ok(await gridStyle.evaluate(text => text?.isConnected),
+      'Resizing the terminal grid reuses the DOM dimensions stylesheet.');
+  } finally {
+    await gridStyle.dispose();
+  }
   const keyboardDockHeight = await dockHeight();
   assert.equal(keyboardDockHeight, defaultDockHeight + 24);
   const dockHandle = await dockGrip.boundingBox();

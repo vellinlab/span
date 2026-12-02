@@ -12,6 +12,21 @@ const OUTPUT_BATCH_MS = 64;
 const HIDDEN_OUTPUT_BATCH_MS = 160;
 const INPUT_PRIORITY_MS = 140;
 
+function preserveDimensionsStylesheet(renderService) {
+  // xterm 6 rewrites this stylesheet on resize, even though its rules are independent of grid size.
+  const style = renderService?._renderer?.value?._dimensionsStyleElement;
+  if (!(style instanceof HTMLStyleElement) || Object.hasOwn(style, 'textContent')) return;
+  const { get, set } = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent') ?? {};
+  if (!get || !set) return;
+  Object.defineProperty(style, 'textContent', {
+    configurable: true,
+    get,
+    set(value) {
+      if (value !== get.call(this)) set.call(this, value);
+    },
+  });
+}
+
 function dockGeometry(panel) {
   const style = getComputedStyle(panel);
   return {
@@ -155,6 +170,8 @@ export const TerminalPanel = memo(function TerminalPanel({
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(host);
+    const renderService = terminal._core?._renderService;
+    preserveDimensionsStylesheet(renderService);
     fit.fit();
     instance.current = terminal;
     const selection = terminal.onSelectionChange(() => setHasSelection(terminal.hasSelection()));
@@ -165,7 +182,6 @@ export const TerminalPanel = memo(function TerminalPanel({
       fitPending = hidden.current;
       if (!fitPending) fit.fit();
     };
-    const renderService = terminal._core?._renderService;
     const viewport = terminal._core?._viewport;
     let syncViewport;
     let viewportSyncDeferred = false;
@@ -232,6 +248,7 @@ export const TerminalPanel = memo(function TerminalPanel({
           terminal.loadAddon(webgl);
         } catch {
           webgl.dispose();
+          preserveDimensionsStylesheet(renderService);
           return;
         }
         host.dataset.renderer = 'webgl';
@@ -239,6 +256,7 @@ export const TerminalPanel = memo(function TerminalPanel({
         fitWhenVisible();
         webgl.onContextLoss(() => {
           webgl.dispose();
+          preserveDimensionsStylesheet(renderService);
           host.dataset.renderer = 'dom';
           fitWhenVisible();
         });
