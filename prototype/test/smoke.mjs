@@ -1940,7 +1940,8 @@ try {
   assert.equal(await context.getByRole('region', { name: '账号额度', exact: true }).count(), 0);
   assert.equal(await context.getByRole('heading', { name: '会话用量' }).count(), 0);
   const contextMeter = context.getByRole('progressbar', { name: '上下文', exact: true });
-  assert.deepEqual(await contextMeter.evaluate(meter => [meter.value, meter.max]), [140, 512]);
+  assert.deepEqual(await contextMeter.evaluate(meter => [meter.value, meter.max]), [73, 100]);
+  assert.equal(await contextMeter.getAttribute('aria-valuetext'), '剩余 73%');
   const contextLayout = () => context.evaluate(panel => {
     const rect = element => element.getBoundingClientRect();
     const frame = rect(panel);
@@ -2006,6 +2007,8 @@ try {
   const sessionUsage = usage.getByRole('region', { name: '会话用量' });
   const accountUsage = usage.getByRole('region', { name: '账号额度' });
   await sessionUsage.getByText('140 / 512', { exact: true }).waitFor();
+  assert.deepEqual(await sessionUsage.getByRole('progressbar', { name: '上下文', exact: true })
+    .evaluate(meter => [meter.value, meter.max]), [140, 512]);
   await accountUsage.getByText('剩余 76%', { exact: true }).waitFor();
   const weekly = accountUsage.getByRole('progressbar', { name: /项目共享额度与连续交付窗口 · 每周$/ });
   await weekly.waitFor();
