@@ -16,6 +16,12 @@ function WordDocument({ html, onReady }) {
       ALLOW_DATA_ATTR: false,
       ALLOW_ARIA_ATTR: false,
     });
+    for (const table of fragment.querySelectorAll('table')) {
+      const scroll = document.createElement('div');
+      scroll.className = 'table-scroll';
+      table.before(scroll);
+      scroll.append(table);
+    }
     const urls = [];
     for (const image of fragment.querySelectorAll('img')) {
       const match = /^data:(image\/(?:png|jpeg|gif|webp));base64,([a-z0-9+/=]+)$/i.exec(image.getAttribute('src') ?? '');

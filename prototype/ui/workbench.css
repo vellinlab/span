@@ -2732,7 +2732,11 @@ summary.extension-heading { cursor: pointer; }
 .document-toolbar select { max-width: 100%; padding: 4px 6px; background: var(--panel); color: var(--foreground); }
 .document-pagination .icon-button { width: 24px; height: 24px; }
 .word-preview img { display: block; max-width: 100%; height: auto; }
-.word-preview table { border-collapse: collapse; }
+.word-preview .table-scroll > table { overflow-wrap: anywhere; }
+.word-preview .table-scroll:has(> table > :is(thead, tbody) > tr > :nth-child(4)) {
+  inline-size: 100%;
+  & > table > :is(thead, tbody) > tr > :is(th, td):not([colspan]) { min-inline-size: 7em; }
+}
 .preview-content:is([data-kind="xlsx"], [data-kind="pdf"]), .excel-preview, .pdf-preview {
   display: flex;
   flex: 1;
