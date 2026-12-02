@@ -2269,7 +2269,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
 #usage-account-panel .agent-panel-content { padding: 9px 13px 11px; }
 #usage-account-panel .account-quota { gap: 8px; }
 #usage-account-panel .quota-heading:has(time) {
-  grid-template-columns: minmax(0, max-content) minmax(0, 1fr) max-content;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
   align-items: baseline;
 }
 #usage-account-panel .usage-value { grid-column: -2; }
