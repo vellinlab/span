@@ -369,6 +369,39 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(narrowToolbar.twoRows && narrowToolbar.pagingAligned && narrowToolbar.fits && narrowToolbar.pickerWidth >= 190,
     `The long sheet name and both pagers should fit in two aligned rows: ${JSON.stringify(narrowToolbar)}`);
   await captureZoomed('-excel-compact-toolbar-125');
+  const visibleNumericColumns = () => grid.evaluate(async element => {
+    const rect = cell => cell.getBoundingClientRect();
+    const [corner, ...headers] = element.querySelector('thead tr').cells;
+    const first = headers.find(cell => cell.textContent === 'D');
+    element.scrollLeft += rect(first).left - rect(corner).right;
+    await new Promise(requestAnimationFrame);
+    const left = rect(corner).right;
+    const right = rect(element).left + element.clientWidth;
+    const row = [...element.querySelector('tbody').rows].find(row => rect(row).top >= rect(corner).bottom);
+    return {
+      columns: headers.flatMap((header, index) => {
+        const { left: start, right: end } = rect(header);
+        const cell = row.cells[index + 1];
+        return start >= left - 1 && end <= right + 1 && cell.matches('td[data-number]') &&
+          cell.clientWidth >= cell.scrollWidth ? [header.textContent] : [];
+      }),
+      font: getComputedStyle(row.cells[1]).fontSize,
+      rowHeight: rect(row).height,
+    };
+  });
+  const compactColumns = await visibleNumericColumns();
+  assert.deepEqual(compactColumns.columns, ['D', 'E', 'F'], 'Three complete numeric columns fit beside the pinned row number.');
+  await captureZoomed('-excel-columns-compact-125');
+  if (screenshot) {
+    const oldColumns = await page.addStyleTag({ content: '.excel-scroll { --sheet-column-min: 76px !important; }' });
+    try {
+      const before = await visibleNumericColumns();
+      assert.deepEqual(before, { ...compactColumns, columns: ['D', 'E'] });
+      await captureZoomed('-excel-columns-before-125');
+    } finally {
+      await oldColumns.evaluate(element => element.remove());
+    }
+  }
   await preview.getByRole('button', { name: '下一组行', exact: true }).press('Enter');
   await grid.getByRole('rowheader', { name: '51', exact: true }).waitFor();
   assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [0, 0]);
