@@ -9,7 +9,7 @@ import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
 
 const [binary, reportPath, baselineBinary, baselineCommit, coveredBaseline, coveredBaselineCommit,
   minimizedBaseline, minimizedBaselineCommit, collapsedBaseline, collapsedBaselineCommit,
-  markdownBaseline, markdownBaselineCommit, reflowBaseline, reflowBaselineCommit] = process.argv.slice(2);
+  markdownBaseline, markdownBaselineCommit, fileListBaseline, fileListBaselineCommit] = process.argv.slice(2);
 const linux = process.platform === 'linux';
 const initialSize = [880, 640];
 const coveredSize = [800, initialSize[1]];
@@ -821,6 +821,10 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     }
     const page = await app.firstWindow();
     if (workload === 'interaction') page.setDefaultTimeout(interactionTimeoutMs);
+    if (workload === 'reflow' && variant === 'baseline') {
+      // Change only containment. Both variants use the same packaged workbench.
+      await page.addStyleTag({ content: '.terminal-canvas { contain: none; }' });
+    }
     await resize(app, page, workload === 'covered' ? coveredSize : initialSize);
     const tail = page.getByTestId('transcript').getByText('第 160 项', { exact: false });
     await tail.waitFor();
@@ -861,6 +865,10 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     }
     await terminalLine(page, linux ? `printf '%s_%s\\n' resources ready` : 'echo resources_ready', 'resources_ready');
     await settle(page);
+    if (workload === 'reflow') {
+      const containment = await page.locator('.terminal-canvas').evaluate(host => getComputedStyle(host).contain.split(' '));
+      assert.deepEqual(containment.sort(), variant === 'baseline' ? ['none'] : ['layout', 'size']);
+    }
     const beforeWorkload = await capture();
     assert.ok(beforeWorkload.terminalElements > 0);
     const sampleAllocations = workload === 'scroll' && Boolean(markdownBaseline);
@@ -898,7 +906,8 @@ const report = {
   platform: process.platform, osRelease: release(), availableCpus: availableParallelism(), terminalRenderer: 'dom',
   window: initialSize, coveredWindow: coveredSize, activeWindowMs,
   baselineCommit, coveredBaselineCommit, minimizedBaselineCommit, collapsedBaselineCommit,
-  markdownBaselineCommit, reflowBaselineCommit, fileListBaselineCommit: reflowBaselineCommit,
+  markdownBaselineCommit, fileListBaselineCommit,
+  reflowComparison: 'Same package with terminal layout containment enabled or disabled',
   trials: [], interaction: [], palettes: [], covered: [], minimized: [], collapsed: [],
 };
 const publish = () => writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
@@ -913,7 +922,7 @@ for (const [workload, hiddenBaseline] of [['covered', coveredBaseline], ['minimi
   }
 }
 const pairedBaselines = {
-  output: baselineBinary, scroll: markdownBaseline, revisit: markdownBaseline, reflow: reflowBaseline, files: reflowBaseline,
+  output: baselineBinary, scroll: markdownBaseline, revisit: markdownBaseline, reflow: binary, files: fileListBaseline,
 };
 const previousPairs = new Set();
 for (const workload of ['idle', 'output', 'scroll', 'revisit', 'files', 'reflow', 'reflow', 'files', 'revisit', 'scroll', 'output', 'idle']) {

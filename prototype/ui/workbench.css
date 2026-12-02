@@ -2526,6 +2526,8 @@ summary.extension-heading { cursor: pointer; }
 .terminal-canvas {
   /* FitAddon uses the host's computed dimensions to size the cell grid. */
   box-sizing: content-box;
+  /* The dock sets the viewport size independently of the terminal grid. */
+  contain: size layout;
   flex: 1;
   min-height: 0;
   overflow: hidden;
