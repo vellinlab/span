@@ -136,6 +136,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await Promise.all([
     writeFile(join(workspace, 'runner.js'), script.replaceAll('\n', '\r\n')),
     writeFile(join(workspace, 'release-check.js'), longCode.replaceAll('\n', '\r\n')),
+    writeFile(join(workspace, '验收配置.toml'), '[workbench]\nready = true\n'),
+    writeFile(join(workspace, '嵌入代码.html'), '<style>body { color: green; }</style>\n<script>const ready = true;</script>\n'),
     writeFile(join(workspace, '报告.pdf'), testPdf()),
     writeFile(join(workspace, '说明.docx'), wordFile),
     writeFile(join(workspace, '数据.xlsx'), sheetFile),
@@ -498,6 +500,31 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, windowWidth);
 
+  const debuggerSession = await page.context().newCDPSession(page);
+  const parsedScripts = new Map();
+  debuggerSession.on('Debugger.scriptParsed', ({ url, scriptId }) => {
+    const name = url.match(/\/dist\/assets\/([^/]+\.js)$/)?.[1];
+    if (name) parsedScripts.set(name, scriptId);
+  });
+  await debuggerSession.send('Debugger.enable');
+  try {
+    const beforeSyntax = new Set(parsedScripts.keys());
+    await open('验收配置.toml');
+    await preview.locator('.code-file .hljs-section').filter({ hasText: '[workbench]' }).waitFor();
+    const newScripts = [...parsedScripts.keys()].filter(name => !beforeSyntax.has(name));
+    assert.ok(newScripts.some(name => /^ini-[^/]+\.js$/.test(name)), `Expected the TOML grammar: ${newScripts}`);
+    assert.ok(newScripts.every(name => !/^(javascript|xml|css|ruby|php|swift)-[^/]+\.js$/.test(name)),
+      `Opening TOML loaded unrelated grammars: ${newScripts}`);
+    const bytes = await Promise.all(newScripts.map(async name => ({ name, bytes: Buffer.byteLength(
+      (await debuggerSession.send('Debugger.getScriptSource', { scriptId: parsedScripts.get(name) })).scriptSource),
+    })));
+    console.log(`Code preview scripts parsed for TOML: ${JSON.stringify(bytes)}`);
+    await open('嵌入代码.html');
+    await preview.locator('.code-file .css .hljs-selector-tag').filter({ hasText: /^body$/ }).waitFor();
+    await preview.locator('.code-file .javascript .hljs-keyword').filter({ hasText: /^const$/ }).waitFor();
+  } finally {
+    await debuggerSession.detach();
+  }
   await open('release-check.js');
   const wrap = preview.getByRole('button', { name: '自动换行', exact: true });
   const source = preview.locator('.code-file > code');
