@@ -1455,7 +1455,15 @@ try {
     const attachedViewport = await transcript.boundingBox();
     await last.focus();
     assert.deepEqual(await transcript.boundingBox(), attachedViewport, 'Focusing an attachment keeps the reading viewport fixed.');
-    assert.ok(attachedViewport.height > 0 && await jumpPlacement(), 'The jump stays above the entire attached draft at 200%.');
+    const attachmentLayout = await tray.evaluate(element => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const tray = element.getBoundingClientRect();
+      const draft = box('.composer-input');
+      return { shareLine: tray.right < draft.left && Math.abs(tray.top - draft.top) <= 1,
+        historyHeight: box('.timeline').height, gap: box('.reasoning-strip').top - box('.transcript-jump').bottom };
+    });
+    assert.ok(attachmentLayout.shareLine && attachedViewport.height >= 18 && await jumpPlacement(),
+      `The jump stays above the attached draft and leaves room to read a line of history at 200%: ${JSON.stringify(attachmentLayout)}`);
     assert.ok(await last.evaluate(button => {
       const tray = button.closest('ul');
       const bounds = button.getBoundingClientRect();
@@ -1465,7 +1473,8 @@ try {
     await checkCompactComposer(page, 2);
     if (screenshot) {
       const oldAttachmentHeight = await page.addStyleTag({ content: `
-        .conversation .composer-wrap > .composer .composer-files:focus-within { max-height: 56px; }
+        .conversation:not(.conversation-empty) .composer-wrap > .composer:has(> .composer-files) { display: block; }
+        .conversation .composer-wrap > .composer .composer-files:focus-within { max-height: 56px; margin-block-end: 5px; }
       ` });
       try {
         assert.ok((await transcript.boundingBox()).height < attachedViewport.height,
@@ -1475,6 +1484,7 @@ try {
         await oldAttachmentHeight.evaluate(element => element.remove());
       }
     }
+    console.log(`The 200% conversation with a focused attachment keeps ${attachedViewport.height}px of history above the jump.`);
     await captureZoomedWindow(page, '-jump-running-attachments-200');
     await reasoningJump.hover();
     await jumpArrow.waitFor();

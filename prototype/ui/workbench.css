@@ -2146,8 +2146,14 @@ button.transcript-jump:is(:hover, :focus-visible) {
   .transcript-viewport:has(+ .transcript-jump-slot)::after { block-size: min(6px, 15%); }
   /* Give the row back to the transcript when there is no jump control. */
   .transcript-jump-slot:empty { min-height: 0; }
-  /* Focusing an attachment must leave the transcript and its jump row in view. */
-  .conversation:not(.conversation-empty) .composer-wrap > .composer .composer-files { max-height: 28px; }
+  /* Keep the transcript and jump row visible when the short dock leaves little height. */
+  .conversation:not(.conversation-empty) .composer-wrap > .composer:has(> .composer-files) {
+    display: grid;
+    grid-template-columns: min(36%, 96px) minmax(0, 1fr);
+    column-gap: 6px;
+    & > .composer-files { align-self: start; max-height: 28px; margin-block-end: 0; }
+    & > .composer-bar { grid-column: 1 / -1; }
+  }
   .composer-wrap:has(#reasoning-panel) > .goal-strip { display: none; }
   #reasoning-panel {
     bottom: 4px;
