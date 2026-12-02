@@ -533,29 +533,52 @@ async function scroll(page) {
   return { wheelSteps: 36, offsets };
 }
 
-async function reflow(page, app, screenshot, capture) {
+async function watchTerminalFit(page) {
+  return page.evaluateHandle(() => {
+    const observe = ResizeObserver.prototype.observe;
+    const subscriptions = [];
+    ResizeObserver.prototype.observe = function (element, options) {
+      if (element.classList.contains('terminal-canvas')) subscriptions.push({ observer: this, element, options });
+      return observe.call(this, element, options);
+    };
+    return {
+      restore() {
+        ResizeObserver.prototype.observe = observe;
+        return subscriptions.length;
+      },
+      pause() {
+        for (const { observer, element } of subscriptions) observer.unobserve(element);
+      },
+      resume() {
+        for (const { observer, element, options } of subscriptions) observe.call(observer, element, options);
+      },
+    };
+  });
+}
+
+async function reflow(page, app, screenshot, capture, terminalFit) {
   const column = page.locator('.timeline .reading-column');
   const screen = page.locator('.terminal-canvas .xterm-screen');
-  const observation = await screen.evaluateHandle(element => {
+  const observation = await screen.evaluateHandle((element, staticGrid) => {
     const samples = [];
     let resizedAt;
     let sequence = 0;
-    let width = element.getBoundingClientRect().width;
+    let { width, height } = element.getBoundingClientRect();
     const remember = () => {
       sequence++;
       resizedAt = performance.now();
     };
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width === width) return;
-      width = entry.contentRect.width;
+    const observer = new ResizeObserver(([{ contentRect }]) => {
+      if (contentRect.width === width && (!staticGrid || contentRect.height === height)) return;
+      ({ width, height } = contentRect);
       if (resizedAt === undefined) return;
       samples.push({ sequence, windowWidth: innerWidth, windowHeight: innerHeight, gridWidth: width,
-        viewportToGridMs: performance.now() - resizedAt });
+        gridHeight: height, viewportToGridMs: performance.now() - resizedAt });
     });
     window.addEventListener('resize', remember);
     observer.observe(element);
     return { samples, stop() { observer.disconnect(); window.removeEventListener('resize', remember); } };
-  });
+  }, Boolean(terminalFit));
   const scenes = {};
   try {
     for (const [name, large, small] of [
@@ -568,15 +591,22 @@ async function reflow(page, app, screenshot, capture) {
       await settle(page);
       await resize(app, page, large);
       await settle(page);
+      // Compare the same starting grid and dock layout. Suspend only future fits
+      // in the control scene, with the terminal and the PTY still running.
+      await terminalFit?.evaluate(fit => fit.pause());
       const before = await capture();
       const start = await column.boundingBox();
       const initialGrid = await screen.evaluate(element => element.offsetWidth);
       let precedingGrid = initialGrid;
       await observation.evaluate(probe => { probe.samples.length = 0; });
+      const startedAt = performance.now();
       for (let index = 0; index < 16; index++) {
         await resize(app, page, index % 2 === 0 ? small : large);
-        await page.waitForFunction(before => document.querySelector('.terminal-canvas .xterm-screen').offsetWidth !== before,
-          precedingGrid);
+        const grid = await page.waitForFunction(({ before, fits }) => {
+          const width = document.querySelector('.terminal-canvas .xterm-screen').offsetWidth;
+          return (width !== before) === fits;
+        }, { before: precedingGrid, fits: !terminalFit });
+        await grid.dispose();
         await settle(page);
         precedingGrid = await screen.evaluate(element => element.offsetWidth);
         if (index === 0) {
@@ -588,15 +618,18 @@ async function reflow(page, app, screenshot, capture) {
           }
         }
       }
+      const activeMs = Math.round(performance.now() - startedAt);
       assert.equal(precedingGrid, initialGrid);
       assert.ok(Math.abs(start.width - (await column.boundingBox()).width) <= 2);
       const samples = await observation.evaluate(probe => probe.samples);
       const lastByResize = new Map(samples.map(sample => [sample.sequence, sample]));
-      assert.ok(lastByResize.size >= 14, 'Observe both the window size and the terminal grid at most target widths.');
+      if (terminalFit) assert.equal(samples.length, 0, 'The control dock must keep the initial terminal grid.');
+      else assert.ok(lastByResize.size >= 14, 'Observe both the window size and the terminal grid at most target widths.');
       const ordered = [...lastByResize.values()].map(sample => sample.viewportToGridMs).sort((a, b) => a - b);
-      scenes[name] = { widthChanges: 16, extraGridUpdates: samples.length - lastByResize.size,
-        samples, viewportToGridP95Ms: ordered[Math.ceil(ordered.length * 0.95) - 1],
+      scenes[name] = { large, small, widthChanges: 16, activeMs, initialGrid, extraGridUpdates: samples.length - lastByResize.size,
+        samples, viewportToGridP95Ms: terminalFit ? null : ordered[Math.ceil(ordered.length * 0.95) - 1],
         before, after: await capture() };
+      await terminalFit?.evaluate(fit => fit.resume());
     }
   } finally {
     await observation.evaluate(probe => probe.stop());
@@ -775,7 +808,7 @@ async function revisitMarkdown(page, cdp, capture, screenshot) {
     beforeWorkload, active, closed, settled, diagnosticGc };
 }
 
-const exercise = { output, scroll, reflow };
+const exercise = { output, scroll, reflow, 'reflow-static-grid': reflow };
 
 async function snapshot(app, page, cdp, pid) {
   const [dom, heap, performance, scene, native] = await Promise.all([
@@ -869,11 +902,16 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
       return { workload, variant, ...await revisitMarkdown(page, cdp, capture, screenshot) };
     }
     const beforeOpen = await capture();
+    const terminalFit = workload === 'reflow-static-grid' ? await watchTerminalFit(page) : undefined;
     await openTerminal();
     if (workload === 'covered' || workload === 'minimized' || workload === 'collapsed') {
       return await hiddenOutput(app, page, { profile, capture, variant, saveImage, workload });
     }
     await terminalLine(page, linux ? `printf '%s_%s\\n' resources ready` : 'echo resources_ready', 'resources_ready');
+    if (terminalFit) {
+      assert.equal(await terminalFit.evaluate(fit => fit.restore()), 1,
+        'The control identifies one terminal-host resize subscription.');
+    }
     await settle(page);
     const beforeWorkload = await capture();
     assert.ok(beforeWorkload.terminalElements > 0);
@@ -882,7 +920,8 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     const startedAt = performance.now();
     const screenshot = workload === 'reflow' && saveImage
       ? reportPath.replace(/\.json$/, `-${variant}-terminal-reflow.png`) : undefined;
-    const events = await exercise[workload]?.(page, app, screenshot, capture) ?? {};
+    const events = await exercise[workload]?.(page, app, screenshot, capture, terminalFit) ?? {};
+    await terminalFit?.dispose();
     await delay(Math.max(0, activeWindowMs - (performance.now() - startedAt)));
     await settle(page);
     const activeMs = Math.round(performance.now() - startedAt);
@@ -930,7 +969,8 @@ const pairedBaselines = {
   output: baselineBinary, scroll: markdownBaseline, revisit: markdownBaseline, reflow: reflowBaseline, files: reflowBaseline,
 };
 const previousPairs = new Set();
-for (const workload of ['idle', 'output', 'scroll', 'revisit', 'files', 'reflow', 'reflow', 'files', 'revisit', 'scroll', 'output', 'idle']) {
+for (const workload of ['idle', 'output', 'scroll', 'revisit', 'files', 'reflow-static-grid', 'reflow', 'reflow',
+  'reflow-static-grid', 'files', 'revisit', 'scroll', 'output', 'idle']) {
   const baseline = pairedBaselines[workload];
   if ((workload === 'files' || workload === 'revisit') && !baseline) continue;
   const first = !previousPairs.has(workload);
