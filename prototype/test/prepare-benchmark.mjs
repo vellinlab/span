@@ -57,10 +57,12 @@ try {
       });
     }, name);
     if (await endpoint.count() !== 1) throw new Error(`Expected one visible catalog endpoint: ${name}`);
-  } else if (command === '--open-terminal') {
+  } else if (/^--open-terminal(?:-dom|-webgl)?$/.test(command)) {
     await page.getByRole('button', { name: '切换终端' }).click();
     await page.locator('.xterm-helper-textarea').waitFor();
-    await page.locator('.xterm-rows > div').first().waitFor();
+    if (command === '--open-terminal-webgl') {
+      await page.locator('.terminal-canvas[data-renderer="webgl"] canvas').first().waitFor({ timeout: 12000 });
+    } else await page.locator('.xterm-rows > div').first().waitFor();
   } else if (!command.startsWith('--')) {
     await page.locator('.xterm-helper-textarea').focus();
     await page.keyboard.type(command);
@@ -77,7 +79,17 @@ try {
     ]);
     const mounted = command.startsWith('--catalog-') ?
       await page.locator('.workspaces .session-list button, .workspaces [role="treeitem"][aria-level="2"]').count() : undefined;
-    console.log(JSON.stringify({ processes: processes.processInfo.map(({ id, type }) => ({ id, type })), heap, dom, mounted }));
+    const terminal = command.startsWith('--open-terminal') || command === '--snapshot'
+      ? await page.evaluate(() => {
+        const host = document.querySelector('.terminal-canvas');
+        if (!host) return null;
+        const { x, y, width, height } = host.getBoundingClientRect();
+        return { renderer: host.dataset.renderer, x, y, width, height };
+      }) : undefined;
+    const graphics = /^--open-terminal-(?:dom|webgl)$/.test(command)
+      ? (await system.send('SystemInfo.getInfo')).gpu : undefined;
+    console.log(JSON.stringify({ processes: processes.processInfo.map(({ id, type }) => ({ id, type })),
+      heap, dom, mounted, terminal, graphics }));
   }
 } finally {
   await browser.close();
