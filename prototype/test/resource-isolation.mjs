@@ -866,10 +866,13 @@ async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
   await cdp.send('Tracing.start', {
     transferMode: 'ReturnAsStream',
     streamFormat: 'json',
+    // Each detailed dump captures the whole browser. Use Chromium's default trace buffer.
     traceConfig: { includedCategories: ['disabled-by-default-memory-infra'],
-      traceBufferSizeInKb: 16 * 1024, memoryDumpConfig: { triggers: [] } },
+      memoryDumpConfig: { triggers: [] } },
   });
   let sizes;
+  let trace;
+  let dataLossOccurred;
   try {
     await capture('before-terminal');
     const fit = variant === 'fixed-grid' ? await watchTerminalFit(page) : undefined;
@@ -890,29 +893,36 @@ async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
     await capture('after-diagnostic-gc');
   } finally {
     const complete = once(cdp, 'Tracing.tracingComplete', { signal: AbortSignal.timeout(15_000) });
-    const [, [{ stream, dataLossOccurred }]] = await Promise.all([cdp.send('Tracing.end'), complete]);
-    assert.ok(stream && !dataLossOccurred, 'Collect a complete Chromium memory trace.');
-    const chunks = [];
-    try {
-      let end;
-      do {
-        const { data, base64Encoded, eof } = await cdp.send('IO.read', { handle: stream, size: 256 * 1024 });
-        chunks.push(Buffer.from(data, base64Encoded ? 'base64' : 'utf8'));
-        end = eof;
-      } while (!end);
-    } finally {
-      await cdp.send('IO.close', { handle: stream });
+    const [, [completion]] = await Promise.all([cdp.send('Tracing.end'), complete]);
+    const { stream } = completion;
+    dataLossOccurred = completion.dataLossOccurred;
+    if (stream) {
+      const chunks = [];
+      try {
+        let end;
+        do {
+          const { data, base64Encoded, eof } = await cdp.send('IO.read', { handle: stream, size: 256 * 1024 });
+          chunks.push(Buffer.from(data, base64Encoded ? 'base64' : 'utf8'));
+          end = eof;
+        } while (!end);
+      } finally {
+        await cdp.send('IO.close', { handle: stream });
+      }
+      trace = Buffer.concat(chunks);
+      await writeFile(tracePath, trace);
     }
-    const trace = Buffer.concat(chunks);
-    await writeFile(tracePath, trace);
-    const dumps = JSON.parse(trace).traceEvents.filter(event =>
-      event.pid === pid && Object.keys(event.args?.dumps?.allocators ?? {}).length > 0)
-      .sort((a, b) => a.ts - b.ts);
-    assert.equal(dumps.length, stages.length, 'Each sampled stage includes an allocator dump for the workbench renderer.');
-    for (const [index, dump] of dumps.entries()) {
-      // JSON export may assign its own trace IDs. Match the explicitly requested dumps by time.
-      stages[index].traceEvent = { id: dump.id, timestampUs: dump.ts };
-    }
+    console.log(JSON.stringify({ memoryTrace: variant, stages: stages.map(sample => sample.stage),
+      bytes: trace?.length ?? 0, dataLossOccurred }));
+  }
+  assert.ok(trace?.length, 'Chromium returned a memory trace stream.');
+  assert.equal(dataLossOccurred, false, 'Chromium retained the complete memory trace.');
+  const dumps = JSON.parse(trace).traceEvents.filter(event =>
+    event.pid === pid && Object.keys(event.args?.dumps?.allocators ?? {}).length > 0)
+    .sort((a, b) => a.ts - b.ts);
+  assert.equal(dumps.length, stages.length, 'Each sampled stage includes an allocator dump for the workbench renderer.');
+  for (const [index, dump] of dumps.entries()) {
+    // JSON export may assign its own trace IDs. Match the explicitly requested dumps by time.
+    stages[index].traceEvent = { id: dump.id, timestampUs: dump.ts };
   }
   return { variant, rendererPid: pid, tracePath, sizes, stages };
 }
