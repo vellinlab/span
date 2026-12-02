@@ -238,8 +238,20 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   });
   const pin = preview.getByRole('button', { name: '固定预览', exact: true });
   const canvasTabs = preview.getByRole('group', { name: '右侧标签', exact: true });
+  async function checkPdfRasterReleased(leave) {
+    const visiblePage = await secondPage.elementHandle();
+    try {
+      const pixelCount = await visiblePage.evaluate(canvas => canvas.width * canvas.height);
+      assert.ok(pixelCount > 0, 'The current PDF page has a populated raster.');
+      await leave();
+      await page.waitForFunction(canvas => !canvas.isConnected && canvas.width * canvas.height === 0, visiblePage);
+      console.log(`Released a PDF raster with ${pixelCount} pixels.`);
+    } finally {
+      await visiblePage.dispose();
+    }
+  }
   await pin.click();
-  await open('说明.docx');
+  await checkPdfRasterReleased(() => open('说明.docx'));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, windowWidth);
   await preview.locator('.word-preview strong').filter({ hasText: /^画布文档验收$/ }).waitFor();
@@ -435,7 +447,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await canvasTabs.getByRole('button', { name: '报告.pdf', exact: true }).click();
   await secondPage.waitFor();
   assert.ok(Math.abs(await pdfReader.evaluate(reader => reader.scrollTop) - pinnedPdfTop) <= 1);
-  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await checkPdfRasterReleased(() => preview.getByRole('button', { name: '关闭预览', exact: true }).click());
   await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
   assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [left, top]);
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
