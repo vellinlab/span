@@ -1,12 +1,65 @@
-import { memo, useMemo } from 'react';
+import { memo, use, useMemo } from 'react';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime';
-import { common, createLowlight } from 'lowlight';
-import cmake from 'highlight.js/lib/languages/cmake';
-import dockerfile from 'highlight.js/lib/languages/dockerfile';
-import powershell from 'highlight.js/lib/languages/powershell';
+import { createLowlight } from 'lowlight';
 
-const syntax = createLowlight({ ...common, cmake, dockerfile, powershell });
+const syntax = createLowlight();
+const grammars = {
+  bash: () => import('highlight.js/lib/languages/bash'),
+  c: () => import('highlight.js/lib/languages/c'),
+  cmake: () => import('highlight.js/lib/languages/cmake'),
+  cpp: () => import('highlight.js/lib/languages/cpp'),
+  csharp: () => import('highlight.js/lib/languages/csharp'),
+  css: () => import('highlight.js/lib/languages/css'),
+  diff: () => import('highlight.js/lib/languages/diff'),
+  dockerfile: () => import('highlight.js/lib/languages/dockerfile'),
+  go: () => import('highlight.js/lib/languages/go'),
+  graphql: () => import('highlight.js/lib/languages/graphql'),
+  ini: () => import('highlight.js/lib/languages/ini'),
+  java: () => import('highlight.js/lib/languages/java'),
+  javascript: () => import('highlight.js/lib/languages/javascript'),
+  json: () => import('highlight.js/lib/languages/json'),
+  kotlin: () => import('highlight.js/lib/languages/kotlin'),
+  lua: () => import('highlight.js/lib/languages/lua'),
+  makefile: () => import('highlight.js/lib/languages/makefile'),
+  php: () => import('highlight.js/lib/languages/php'),
+  powershell: () => import('highlight.js/lib/languages/powershell'),
+  python: () => import('highlight.js/lib/languages/python'),
+  r: () => import('highlight.js/lib/languages/r'),
+  ruby: () => import('highlight.js/lib/languages/ruby'),
+  rust: () => import('highlight.js/lib/languages/rust'),
+  scss: () => import('highlight.js/lib/languages/scss'),
+  sql: () => import('highlight.js/lib/languages/sql'),
+  swift: () => import('highlight.js/lib/languages/swift'),
+  typescript: () => import('highlight.js/lib/languages/typescript'),
+  xml: () => import('highlight.js/lib/languages/xml'),
+  yaml: () => import('highlight.js/lib/languages/yaml'),
+};
+const webGrammars = ['javascript', 'xml', 'css', 'graphql'];
+const relatedGrammars = {
+  dockerfile: ['dockerfile', 'bash'],
+  javascript: webGrammars,
+  toml: ['ini'],
+  typescript: ['typescript', ...webGrammars],
+  xml: webGrammars,
+  yaml: ['yaml', 'ruby'],
+};
+const grammarRequests = new Map();
+
+function loadSyntax(language) {
+  if (!grammarRequests.has(language)) {
+    const names = relatedGrammars[language] ?? [language];
+    const request = Promise.all(names.map(async name => {
+      if (syntax.registered(name)) return;
+      const { default: grammar } = await grammars[name]();
+      // Another preview can finish loading the same embedded language first.
+      if (!syntax.registered(name)) syntax.register(name, grammar);
+    })).then(() => syntax.registered(language), () => false);
+    grammarRequests.set(language, request);
+  }
+  return grammarRequests.get(language);
+}
+
 const tabSize = 4;
 const maxContinuationColumns = 12;
 
@@ -49,7 +102,8 @@ function splitSourceLines(nodes) {
 const renderTokens = tree => toJsxRuntime(tree, { Fragment, jsx, jsxs });
 
 export default memo(function CodeFile({ language, text, wrap, onReady }) {
-  const tree = useMemo(() => syntax.registered(language) && syntax.highlight(language, text), [language, text]);
+  const ready = use(loadSyntax(language));
+  const tree = useMemo(() => ready && syntax.highlight(language, text), [language, text, ready]);
   const sourceLines = text.split(/\r\n?|\n/);
   if (wrap) {
     const rows = splitSourceLines(tree ? tree.children : [{ type: 'text', value: text }]);
