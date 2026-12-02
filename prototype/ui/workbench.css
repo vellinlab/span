@@ -2750,6 +2750,27 @@ summary.extension-heading { cursor: pointer; }
 .pdf-toolbar { justify-content: space-between; font-variant-numeric: tabular-nums; }
 .pdf-page { padding: 14px var(--preview-gutter); scrollbar-gutter: stable both-edges; }
 .pdf-page canvas { display: block; max-inline-size: 100%; block-size: auto; margin-inline: auto; background: white; }
+.excel-toolbar { flex-wrap: nowrap; gap: 8px; }
+.excel-toolbar > select {
+  min-inline-size: 64px;
+  text-overflow: ellipsis;
+}
+.excel-pagination { display: flex; flex: none; align-items: center; gap: 5px; }
+.excel-pagination .document-pagination + .document-pagination {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 5px;
+}
+.excel-pagination .document-pagination > span { white-space: nowrap; font-variant-numeric: tabular-nums; }
+@container file-preview (max-width: 350px) {
+  .excel-toolbar:has(.document-pagination + .document-pagination) {
+    flex-wrap: wrap;
+    row-gap: 3px;
+    & > .excel-pagination { flex-basis: 100%; }
+  }
+  .excel-pagination { max-inline-size: 100%; flex-wrap: wrap; }
+  .excel-pagination .document-pagination { gap: 2px; font-size: var(--text-meta); }
+  .excel-pagination .icon-button { width: 22px; }
+}
 .excel-scroll table { border-collapse: separate; border-spacing: 0; font-size: var(--text-ui); }
 .excel-scroll thead { position: sticky; inset-block-start: 0; z-index: 2; }
 .excel-scroll :is(th, td) {

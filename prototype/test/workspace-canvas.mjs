@@ -101,9 +101,10 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     <c r="A1" t="inlineStr"><is><t>${text}</t></is></c><c r="B1"><v>42</v></c>
     ${rows && '<c r="R1"><v>1017</v></c>'}
     </row>${rows}</sheetData></worksheet>`;
+  const resultsSheet = 'Windows 与 EL8 工作台发布验收和交付记录汇总';
   const sheetFile = officeFile('xl/workbook.xml', {
     'xl/workbook.xml': `<workbook xmlns="${spreadsheet}" xmlns:r="${documentRels}"><sheets>
-      <sheet name="配置" sheetId="1" r:id="rId1"/><sheet name="结果" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+      <sheet name="配置" sheetId="1" r:id="rId1"/><sheet name="${resultsSheet}" sheetId="2" r:id="rId2"/></sheets></workbook>`,
     'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${packageRels}">
       <Relationship Id="rId1" Type="${documentRels}/worksheet" Target="worksheets/sheet1.xml"/>
       <Relationship Id="rId2" Type="${documentRels}/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`,
@@ -120,6 +121,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   ]);
   await sidebar.getByRole('button', { name: '上一级', exact: true }).press('Enter');
   const open = name => sidebar.getByRole('button', { name, exact: true }).press('Enter');
+  const grip = preview.getByRole('separator', { name: '调整预览宽度', exact: true });
   assert.ok(await page.evaluate(async () => {
     const [cmap, font] = await Promise.all([
       window.span.pdfResource('cMapUrl', 'UniGB-UCS2-H.bcmap'),
@@ -205,7 +207,9 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await preview.getByRole('link').count(), 0);
   await open('数据.xlsx');
   await preview.getByRole('cell', { name: '表格验收', exact: true }).waitFor();
-  await preview.getByRole('combobox', { name: '工作表', exact: true }).selectOption({ label: '结果' });
+  const sheetPicker = preview.getByRole('combobox', { name: '工作表', exact: true });
+  await sheetPicker.selectOption({ label: resultsSheet });
+  assert.equal(await sheetPicker.getAttribute('title'), resultsSheet);
   await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
   await preview.getByRole('cell', { name: '42', exact: true }).waitFor();
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-excel-preview.png') });
@@ -231,14 +235,55 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const scrolled = await scrollSheet();
   assert.ok(scrolled.top > 0 && scrolled.left > 0 && scrolled.rowAligned && scrolled.cornerVisible);
   assert.deepEqual(scrolled.pinned, scrolled.before, 'Worksheet navigation and grid headers stay visible at 125% zoom.');
+  const toolbarLayout = () => sheetPicker.evaluate(picker => {
+    const toolbar = picker.closest('.document-toolbar');
+    const controls = [...toolbar.querySelectorAll('.document-pagination')];
+    const box = element => element.getBoundingClientRect();
+    const centerY = element => (box(element).top + box(element).bottom) / 2;
+    const aligned = (first, second) => Math.abs(centerY(first) - centerY(second)) <= 1;
+    return {
+      pagingAligned: controls.length === 2 && aligned(...controls) && box(controls[0]).right <= box(controls[1]).left,
+      singleRow: controls.every(control => aligned(picker, control)),
+      twoRows: controls.every(control => box(picker).bottom <= box(control).top),
+      pickerWidth: box(picker).width,
+      fits: toolbar.scrollWidth === toolbar.clientWidth && [...toolbar.querySelectorAll('select, button')].every(control => {
+        const { left, right, width } = box(control);
+        return left >= box(toolbar).left && right <= box(toolbar).right &&
+          control.contains(document.elementFromPoint(left + width / 2, centerY(control)));
+      }),
+    };
+  });
+  const wideToolbar = await toolbarLayout();
+  assert.ok(wideToolbar.singleRow && wideToolbar.pagingAligned && wideToolbar.fits, JSON.stringify(wideToolbar));
   await captureZoomed('-excel-preview-scrolled-125');
-  await preview.getByRole('button', { name: '下一组行', exact: true }).click();
+  if (screenshot) {
+    const previousToolbar = await page.addStyleTag({ content: `
+      .excel-toolbar { flex-wrap: wrap; gap: 4px; }
+      .excel-toolbar > select { min-inline-size: 0; max-inline-size: 100%; text-overflow: clip; }
+      .excel-pagination { display: contents; }
+      .excel-pagination .document-pagination + .document-pagination { border: 0; padding-inline-start: 0; }
+      .excel-pagination .document-pagination > span { font-variant-numeric: normal; white-space: normal; }
+    ` });
+    try { await captureZoomed('-excel-preview-scrolled-before-125'); }
+    finally { await previousToolbar.evaluate(element => element.remove()); }
+  }
+  const sheetPaneWidth = await preview.evaluate(element => element.offsetWidth);
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  const narrowToolbar = await toolbarLayout();
+  assert.ok(narrowToolbar.twoRows && narrowToolbar.pagingAligned && narrowToolbar.fits && narrowToolbar.pickerWidth >= 190,
+    `The long sheet name and both pagers should fit in two aligned rows: ${JSON.stringify(narrowToolbar)}`);
+  await captureZoomed('-excel-compact-toolbar-125');
+  await preview.getByRole('button', { name: '下一组行', exact: true }).press('Enter');
   await grid.getByRole('rowheader', { name: '51', exact: true }).waitFor();
   assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [0, 0]);
   await preview.getByRole('button', { name: '上一组行', exact: true }).click();
   await preview.getByRole('button', { name: '下一组列', exact: true }).click();
   await grid.getByRole('columnheader', { name: 'Q', exact: true }).waitFor();
   await preview.getByRole('button', { name: '上一组列', exact: true }).click();
+  await grip.dblclick();
+  await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, sheetPaneWidth);
+  assert.deepEqual(await toolbarLayout(), wideToolbar, 'Restoring the wider pane returns the toolbar to a single row.');
   const { left, top } = await scrollSheet();
   await pin.click();
   await canvasTabs.getByRole('button', { name: '报告.pdf', exact: true }).click();
@@ -304,7 +349,6 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     try { await captureZoomed('-code-wrapped-125-before'); }
     finally { await oldIndent.evaluate(element => element.remove()); }
   }
-  const grip = preview.getByRole('separator', { name: '调整预览宽度', exact: true });
   const codePaneWidth = await preview.evaluate(element => element.offsetWidth);
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
