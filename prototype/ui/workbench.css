@@ -875,6 +875,28 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .card-subject:has(> .file-reference-name) > .card-title { flex: none; max-width: 48%; }
 .activity[data-card="notice"] .card-title { flex: none; }
 .activity[data-card="reasoning"] .card-title { color: var(--muted); }
+.activity[data-card="patch"] summary:has(> .patch-file-preview) {
+  display: grid;
+  grid-template-columns: 13px 15px minmax(0, 1fr) auto;
+  row-gap: 0;
+  & > .card-subject { display: flex; min-inline-size: 0; align-items: baseline; gap: 8px; }
+}
+.patch-file-preview {
+  display: flex;
+  grid-column: 3 / -1;
+  gap: 7px;
+  color: var(--muted);
+  font: var(--text-meta)/18px var(--mono);
+}
+.patch-file-preview > span { display: flex; min-inline-size: 0; }
+.patch-file-preview > span + span { border-inline-start: 1px solid var(--line); padding-inline-start: 7px; }
+.patch-file-preview .file-reference-name { white-space: nowrap; }
+@container (max-width: 460px) {
+  .patch-file-preview > :nth-child(n+3) { display: none; }
+}
+@container (max-width: 320px) {
+  .patch-file-preview > :nth-child(n+2) { display: none; }
+}
 .card-status {
   display: inline-flex;
   gap: 4px;

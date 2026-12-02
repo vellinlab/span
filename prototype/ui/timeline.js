@@ -69,7 +69,7 @@ function estimateRow(row) {
   if (!visibleRow(row)) return 0;
   if (row.kind === 'message' || row.kind === 'user') return 92;
   if (isDeliveredArtifact(row)) return 62 * row.artifacts.length;
-  return activityFailurePreview(row) ? 52 : 34;
+  return hasPatchFilePreview(row) || activityFailurePreview(row) ? 52 : 34;
 }
 
 export function activityStatus(row) {
@@ -83,6 +83,12 @@ export function activityStatus(row) {
 export function isDeliveredArtifact(row) {
   return row.kind === 'artifact' && row.purpose !== 'viewed' && row.final && row.artifacts.length > 0 &&
     (!activityStatus(row) || row.status === 'completed');
+}
+
+export function hasPatchFilePreview(row) {
+  if (row.kind !== 'patch' || !row.final || !(row.files?.length > 1)) return false;
+  const status = activityStatus(row);
+  return !status || status === 'completed';
 }
 
 export function activityFailurePreview(row, status = activityStatus(row)) {

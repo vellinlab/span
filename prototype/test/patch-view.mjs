@@ -42,6 +42,52 @@ async function checkReview(page, composer, profile, legacy, screenshot) {
   if (screenshot) await page.screenshot({ path: screenshot });
 }
 
+async function checkCollapsedFiles(app, page, summary, screenshot) {
+  const width = await page.evaluate(() => innerWidth);
+  const filenames = ['workbench.css', 'REVIEW.md', 'README.md'];
+  for (const [zoom, count] of [[1, 3], [1.25, 2], [2, 1]]) {
+    await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom);
+    await page.waitForFunction(expected => Math.abs(innerWidth - expected) <= 1, width / zoom);
+    await summary.scrollIntoViewIfNeeded();
+    const layout = await summary.evaluate(async element => {
+      const timeline = element.closest('.timeline');
+      const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      // Wait for the resized transcript to finish following the reply before framing the card.
+      await settle();
+      const view = timeline.getBoundingClientRect();
+      const card = element.getBoundingClientRect();
+      if (card.top < view.top + 8 || card.bottom > view.bottom - 8) {
+        timeline.scrollTop += card.top - view.top - 12;
+        await settle();
+      }
+      const framed = element.getBoundingClientRect();
+      const preview = element.querySelector('.patch-file-preview');
+      const names = [...preview.querySelectorAll('.file-reference-name')].filter(name => name.getClientRects().length);
+      const title = element.querySelector('.card-title').getBoundingClientRect();
+      const row = preview.getBoundingClientRect();
+      return {
+        names: names.map(name => name.textContent),
+        fits: names.every(name => {
+          const bounds = name.getBoundingClientRect();
+          return Math.abs(bounds.top - row.top) <= 1 && bounds.right <= row.right + 1 &&
+            name.scrollWidth <= name.clientWidth + 1;
+        }),
+        aligned: Math.abs(row.left - title.left) <= 1 && row.top >= title.bottom - 1,
+        inView: framed.top >= view.top + 8 && framed.bottom <= view.bottom - 4,
+        diffMounted: Boolean(element.closest('details').querySelector('.diff-scroll')),
+      };
+    });
+    assert.deepEqual(layout, { names: filenames.slice(0, count), fits: true, aligned: true, inView: true, diffMounted: false });
+    if (screenshot) {
+      const png = await app.evaluate(async ({ BrowserWindow }) =>
+        (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
+      await writeFile(screenshot.replace(/\.png$/, `-summary-${zoom * 100}.png`), Buffer.from(png, 'base64'));
+    }
+  }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(expected => innerWidth === expected, width);
+}
+
 async function check(binary, legacy, screenshot) {
   const profile = await mkdtemp(join(tmpdir(), 'span-patch-'));
   let app;
@@ -72,6 +118,11 @@ async function check(binary, legacy, screenshot) {
     const summary = patch.locator('summary');
     await summary.getByText('文件变更', { exact: true }).waitFor();
     assert.equal(await patch.locator('pre').count(), 0);
+    if (legacy) {
+      if (screenshot) await page.screenshot({ path: screenshot.replace(/-before\.png$/, '-summary-100-before.png') });
+    } else {
+      await checkCollapsedFiles(app, page, summary, screenshot);
+    }
     await summary.click();
     const viewport = patch.locator(legacy ? '.diff' : '.diff-scroll').first();
     await viewport.locator(legacy ? 'span' : '.diff-line').first().waitFor();
