@@ -447,7 +447,20 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const codePaneWidth = await preview.evaluate(element => element.offsetWidth);
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
-  await codeReader.focus();
+  await codeReader.press('Home');
+  const codeSpacing = () => codeReader.evaluate(reader => {
+    const line = reader.querySelector('.code-line');
+    const text = line.firstElementChild;
+    const padding = parseFloat(getComputedStyle(text).paddingInlineStart);
+    return {
+      top: line.getBoundingClientRect().top - reader.getBoundingClientRect().top,
+      gutter: text.getBoundingClientRect().left - line.getBoundingClientRect().left,
+      textWidth: text.getBoundingClientRect().width - padding,
+    };
+  });
+  const narrowSpacing = await codeSpacing();
+  assert.ok(narrowSpacing.top === 8 && narrowSpacing.gutter === 28);
+  assert.deepEqual(await readingFocus(codeReader), normalReadingFocus);
   const codeHeader = () => preview.locator(':scope > header').evaluate(header => {
     const box = element => element.getBoundingClientRect();
     const name = header.querySelector('.file-reference-name');
@@ -521,7 +534,30 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     return name.firstElementChild.scrollWidth === name.firstElementChild.clientWidth &&
       range.getBoundingClientRect().right <= right - 1;
   }), 'The current file name fits in the narrow sidebar at 200%.');
+  await codeReader.press('Home');
+  const overlaySpacing = await codeSpacing();
+  assert.ok(overlaySpacing.top === 8 && overlaySpacing.gutter === 28);
+  assert.deepEqual(await readingFocus(codeReader), normalReadingFocus);
   await captureZoomed('-code-header-overlay-200');
+  if (screenshot) {
+    const originalCodeSpacing = await page.addStyleTag({ content: `
+      .preview-content:has(> .code-file) {
+        --code-gutter-min: 32px;
+        --code-number-padding: 8px;
+        --code-text-inset: 12px;
+        padding-block-start: 16px;
+        padding-inline-end: var(--preview-gutter);
+      }
+    ` });
+    try {
+      const original = await codeSpacing();
+      assert.ok(original.top - overlaySpacing.top === 8 && overlaySpacing.textWidth - original.textWidth >= 12,
+        `The compact code body gains visible space: ${JSON.stringify({ original, overlaySpacing })}`);
+      await captureZoomed('-code-spacing-overlay-200-before');
+    } finally {
+      await originalCodeSpacing.evaluate(element => element.remove());
+    }
+  }
   const fileList = sidebar.locator('.file-list');
   await currentFile.press('End');
   await page.waitForFunction(() => {
