@@ -189,7 +189,7 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
     'The split preview must cause the conversation text to wrap.');
   assert.ok(Math.abs(besidePreview.top - beforePreview.top) <= 2,
     `The paragraph moved beside the file preview: ${JSON.stringify({ beforePreview, besidePreview })}`);
-  console.log(`Split preview reflow at a fixed window width: ${beforePreview.width} → ${besidePreview.width} CSS px.`);
+  console.error(`Split preview reflow at a fixed window width: ${beforePreview.width} → ${besidePreview.width} CSS px.`);
   if (screenshot) await page.screenshot({ path: `${screenshot}-split-preview-reading.png` });
   await closePreview();
   await settleFrame(page);
@@ -215,7 +215,7 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
   const afterRapidClose = await measure(nextPassage);
   assert.ok(Math.abs(afterRapidClose.top - beforeRapidClose.top) <= 2,
     `Closing a preview before scrolling settles moved the paragraph: ${JSON.stringify({ beforeRapidClose, afterRapidClose })}`);
-  console.log(`Rapid preview close kept the current paragraph at ${afterRapidClose.top.toFixed(2)} CSS px.`);
+  console.error(`Rapid preview close kept the current paragraph at ${afterRapidClose.top.toFixed(2)} CSS px.`);
   if (screenshot) await page.screenshot({ path: `${screenshot}-split-preview-rapid-close.png` });
 
   await latest.click();
@@ -448,6 +448,44 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
   }
 }
 
+async function sampleLatestAnimation(page, latest, metrics, trial) {
+  const setMotion = moving => latest.evaluate(async (element, moving) => {
+    const dots = element.querySelector('.jump-dots');
+    const animations = dots?.getAnimations({ subtree: true }) ?? [];
+    if (animations.length !== 3) throw new Error('Expected three visible jump indicator animations.');
+    for (const animation of animations) {
+      if (moving) animation.play();
+      else animation.pause();
+    }
+    await Promise.all(animations.map(animation => animation.ready));
+    return animations.every(animation => animation.playState === (moving ? 'running' : 'paused'));
+  }, moving);
+  const readTime = () => latest.evaluate(element => element.querySelector('.jump-dots i').getAnimations()[0].currentTime);
+  const samples = [];
+  try {
+    for (const moving of trial % 2 === 0 ? [true, false] : [false, true]) {
+      assert.ok(await setMotion(moving));
+      await settleFrame(page);
+      const firstFrameTime = await readTime();
+      const start = await metrics();
+      await delay(2300);
+      const end = await metrics();
+      const motionTimeMs = await readTime() - firstFrameTime;
+      assert.ok(moving ? motionTimeMs >= 2000 : motionTimeMs === 0);
+      const elapsedMs = (end.Timestamp - start.Timestamp) * 1000;
+      const rendererCpuMs = (end.ProcessTime - start.ProcessTime) * 1000;
+      samples.push({ moving, elapsedMs, motionTimeMs, rendererCpuMs,
+        rendererCpuPercentOfOneCore: 100 * rendererCpuMs / elapsedMs,
+        mainThreadCpuMs: (end.ThreadTime - start.ThreadTime) * 1000,
+        layoutMs: (end.LayoutDuration - start.LayoutDuration) * 1000,
+        styleMs: (end.RecalcStyleDuration - start.RecalcStyleDuration) * 1000 });
+    }
+  } finally {
+    await setMotion(true);
+  }
+  return samples;
+}
+
 async function checkReasoning(app, page, composer, transcript, profile, rendererPid, label, trial) {
   const deferredDetails = label === 'candidate' || reasoningIndex;
   const keepsArchive = label === 'candidate' || reasoningIndex;
@@ -595,6 +633,9 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
         && strip.width === goal.width && goal.width === composer.width;
     }));
     if (screenshot && trial === 0) await page.screenshot({ path: `${screenshot}-${label}.png` });
+    // Compare both states of the same indicator with Agent output paused by the fixture.
+    const latestAnimation = reasoningIndex && label === 'candidate'
+      ? await sampleLatestAnimation(page, latest, metrics, trial) : undefined;
 
     if (detail) {
       if (reasoningFollowing) {
@@ -815,7 +856,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
         element.closest('.timeline').getBoundingClientRect().bottom));
     }
     return { label, updates, bodyUpdates, goalEditorScriptMs, startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
-      startMemory, endMemory, typing, diagnosticMemory,
+      startMemory, endMemory, typing, diagnosticMemory, latestAnimation,
       rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
       mainThreadCpuMs: (end.ThreadTime - start.ThreadTime) * 1000,
       scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000, layouts: end.LayoutCount - start.LayoutCount };
