@@ -1445,6 +1445,47 @@ try {
     }));
     assert.equal(await draftHeight(), 24);
     assert.equal(await composer.inputValue(), longDraft);
+
+    await closeReasoning.press('Escape');
+    await reasoningPanel.waitFor({ state: 'detached' });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
+    await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
+    await page.mouse.move(0, 0);
+    await jumpDots.waitFor();
+    const attachedViewport = await transcript.boundingBox();
+    await last.focus();
+    assert.deepEqual(await transcript.boundingBox(), attachedViewport, 'Focusing an attachment keeps the reading viewport fixed.');
+    assert.ok(attachedViewport.height > 0 && await jumpPlacement(), 'The jump stays above the entire attached draft at 200%.');
+    assert.ok(await last.evaluate(button => {
+      const tray = button.closest('ul');
+      const bounds = button.getBoundingClientRect();
+      return document.activeElement === button && tray.scrollTop > 0 &&
+        bounds.top >= tray.getBoundingClientRect().top && bounds.bottom <= tray.getBoundingClientRect().bottom;
+    }), 'The final attachment can be reached by keyboard inside the compact tray.');
+    await checkCompactComposer(page, 2);
+    if (screenshot) {
+      const oldAttachmentHeight = await page.addStyleTag({ content: `
+        .conversation .composer-wrap > .composer .composer-files:focus-within { max-height: 56px; }
+      ` });
+      try {
+        assert.ok((await transcript.boundingBox()).height < attachedViewport.height,
+          'The former attachment height takes space from the transcript when a file gains focus.');
+        await captureZoomedWindow(page, '-jump-attachments-200-before');
+      } finally {
+        await oldAttachmentHeight.evaluate(element => element.remove());
+      }
+    }
+    await captureZoomedWindow(page, '-jump-running-attachments-200');
+    await reasoningJump.hover();
+    await jumpArrow.waitFor();
+    await jumpDots.waitFor({ state: 'hidden' });
+    assert.ok(await jumpPlacement());
+    await captureZoomedWindow(page, '-jump-arrow-attachments-200');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+    await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
+    await liveReasoning.press('Enter');
+    await reasoningPanel.waitFor();
+
     for (const button of removeButtons) await button.press('Enter');
     await tray.waitFor({ state: 'detached' });
     await closeReasoning.focus();

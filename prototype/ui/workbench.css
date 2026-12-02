@@ -2146,6 +2146,8 @@ button.transcript-jump:is(:hover, :focus-visible) {
   .transcript-viewport:has(+ .transcript-jump-slot)::after { block-size: min(6px, 15%); }
   /* Give the row back to the transcript when there is no jump control. */
   .transcript-jump-slot:empty { min-height: 0; }
+  /* Focusing an attachment must leave the transcript and its jump row in view. */
+  .conversation:not(.conversation-empty) .composer-wrap > .composer .composer-files { max-height: 28px; }
   .composer-wrap:has(#reasoning-panel) > .goal-strip { display: none; }
   #reasoning-panel {
     bottom: 4px;
