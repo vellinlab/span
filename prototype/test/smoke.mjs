@@ -4057,6 +4057,36 @@ try {
   const divider = await previewGrip.boundingBox();
   const dividerX = divider.x + divider.width / 2;
   const dividerY = divider.y + divider.height / 2;
+  const dragBurst = await previewGrip.evaluateHandle(element => {
+    let start;
+    element.addEventListener('pointerdown', event => { start = event; }, { once: true });
+    return async () => {
+      if (!start || !element.hasPointerCapture(start.pointerId)) {
+        throw new Error('The preview divider did not capture the pointer.');
+      }
+      const { pointerId, clientX, clientY } = start;
+      const pane = element.parentElement;
+      let writes = 0;
+      const observer = new MutationObserver(records => { writes += records.length; });
+      observer.observe(pane.parentElement, { attributeFilter: ['style'] });
+      for (const offset of [4, 8, 12, 16, 20, 24, 28, 32]) {
+        element.dispatchEvent(new PointerEvent('pointermove', {
+          bubbles: true, isPrimary: true, pointerType: 'mouse', pointerId, clientX: clientX - offset, clientY,
+        }));
+      }
+      await new Promise(requestAnimationFrame);
+      writes += observer.takeRecords().length;
+      observer.disconnect();
+      return { writes, width: pane.offsetWidth };
+    };
+  });
+  await page.mouse.move(dividerX, dividerY);
+  await page.mouse.down();
+  assert.deepEqual(await dragBurst.evaluate(run => run()), { writes: 1, width: splitWidth + 32 },
+    'Pointer updates in one frame write only the final split width.');
+  await dragBurst.dispose();
+  await page.mouse.up();
+  await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, splitWidth);
   await page.mouse.move(dividerX, dividerY);
   await page.mouse.down();
   await page.mouse.move(dividerX - 72, dividerY, { steps: 4 });

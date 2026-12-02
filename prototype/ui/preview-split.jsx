@@ -33,7 +33,10 @@ export function PreviewGrip() {
     const observer = new ResizeObserver(measure);
     observer.observe(pane);
     observer.observe(workspace);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      finishDrag(workspace);
+    };
   }, []);
 
   function apply(width, persist = false) {
@@ -50,12 +53,21 @@ export function PreviewGrip() {
     if (persist) localStorage.setItem(storageKey, String(ratio));
   }
 
+  function finishDrag(workspace, clientX) {
+    const active = drag.current;
+    if (!active) return;
+    drag.current = null;
+    if (active.frame !== undefined) cancelAnimationFrame(active.frame);
+    if (clientX !== undefined && active.start !== clientX) apply(active.width + active.start - clientX, true);
+    else workspace.style.setProperty('--preview-width', active.previous);
+  }
+
   return <div ref={grip} className="preview-grip" role="separator" tabIndex={0} aria-label="调整预览宽度"
     aria-controls="file-preview" aria-orientation="vertical" aria-valuemin={previewMinimum}
     aria-valuemax={geometry.maximum} aria-valuenow={geometry.width} aria-valuetext={`${geometry.width} 像素`}
     data-dragging={dragging} title="拖动调整宽度，双击恢复默认"
     onPointerDown={event => {
-      if (!event.isPrimary || event.button !== 0) return;
+      if (!event.isPrimary || event.button !== 0 || drag.current) return;
       const { pane, workspace } = split();
       drag.current = { start: event.clientX, width: pane.getBoundingClientRect().width,
         previous: workspace.style.getPropertyValue('--preview-width') };
@@ -63,23 +75,23 @@ export function PreviewGrip() {
       setDragging(true);
     }}
     onPointerMove={event => {
-      if (drag.current && event.currentTarget.hasPointerCapture(event.pointerId)) {
-        apply(drag.current.width + drag.current.start - event.clientX);
-      }
+      const active = drag.current;
+      if (!active || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      active.clientX = event.clientX;
+      if (active.frame !== undefined) return;
+      // Applying the width reads workspace geometry before writing the split.
+      active.frame = requestAnimationFrame(() => {
+        active.frame = undefined;
+        apply(active.width + active.start - active.clientX);
+      });
     }}
     onPointerUp={event => {
       if (!drag.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-      const change = drag.current.start - event.clientX;
-      if (change) apply(drag.current.width + change, true);
-      drag.current = null;
+      finishDrag(split().workspace, event.clientX);
       event.currentTarget.releasePointerCapture(event.pointerId);
     }}
     onLostPointerCapture={() => {
-      if (drag.current) {
-        const { workspace } = split();
-        workspace.style.setProperty('--preview-width', drag.current.previous);
-      }
-      drag.current = null;
+      if (drag.current) finishDrag(split().workspace);
       setDragging(false);
     }}
     onDoubleClick={() => apply(null)}
