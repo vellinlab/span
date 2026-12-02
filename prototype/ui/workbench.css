@@ -883,20 +883,19 @@ button.transcript-jump:is(:hover, :focus-visible) {
 }
 .patch-file-preview {
   display: flex;
+  /* Keep the names that fit on the first line without squeezing them together. */
+  flex-wrap: wrap;
   grid-column: 3 / -1;
-  gap: 7px;
+  column-gap: 5px;
+  min-inline-size: 0;
+  max-block-size: 1lh;
+  overflow: clip;
   color: var(--muted);
   font: var(--text-meta)/18px var(--mono);
 }
-.patch-file-preview > span { display: flex; min-inline-size: 0; }
-.patch-file-preview > span + span { border-inline-start: 1px solid var(--line); padding-inline-start: 7px; }
+.patch-file-preview > span { display: flex; flex: none; max-inline-size: 100%; }
+.patch-file-preview > span + span { border-inline-start: 1px solid var(--line); padding-inline-start: 5px; }
 .patch-file-preview .file-reference-name { white-space: nowrap; }
-@container (max-width: 460px) {
-  .patch-file-preview > :nth-child(n+3) { display: none; }
-}
-@container (max-width: 320px) {
-  .patch-file-preview > :nth-child(n+2) { display: none; }
-}
 .card-status {
   display: inline-flex;
   gap: 4px;

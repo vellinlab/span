@@ -45,7 +45,13 @@ async function checkReview(page, composer, profile, legacy, screenshot) {
 async function checkCollapsedFiles(app, page, summary, screenshot) {
   const width = await page.evaluate(() => innerWidth);
   const filenames = ['workbench.css', 'REVIEW.md', 'README.md'];
-  for (const [zoom, count] of [[1, 3], [1.25, 2], [2, 1]]) {
+  const capture = async suffix => {
+    if (!screenshot) return;
+    const png = await app.evaluate(async ({ BrowserWindow }) =>
+      (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
+    await writeFile(screenshot.replace(/\.png$/, `${suffix}.png`), Buffer.from(png, 'base64'));
+  };
+  for (const [zoom, count] of [[1, 3], [1.25, 3], [2, 2]]) {
     await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom);
     await page.waitForFunction(expected => Math.abs(innerWidth - expected) <= 1, width / zoom);
     await summary.scrollIntoViewIfNeeded();
@@ -62,9 +68,9 @@ async function checkCollapsedFiles(app, page, summary, screenshot) {
       }
       const framed = element.getBoundingClientRect();
       const preview = element.querySelector('.patch-file-preview');
-      const names = [...preview.querySelectorAll('.file-reference-name')].filter(name => name.getClientRects().length);
       const title = element.querySelector('.card-title').getBoundingClientRect();
       const row = preview.getBoundingClientRect();
+      const names = [...preview.querySelectorAll('.file-reference-name')].filter(name => name.getBoundingClientRect().top < row.bottom);
       return {
         names: names.map(name => name.textContent),
         fits: names.every(name => {
@@ -72,16 +78,17 @@ async function checkCollapsedFiles(app, page, summary, screenshot) {
           return Math.abs(bounds.top - row.top) <= 1 && bounds.right <= row.right + 1 &&
             name.scrollWidth <= name.clientWidth + 1;
         }),
-        aligned: Math.abs(row.left - title.left) <= 1 && row.top >= title.bottom - 1,
+        aligned: Math.abs(row.left - title.left) <= 1 && row.top >= title.bottom - 1 && Math.abs(row.height - 18) <= 1,
         inView: framed.top >= view.top + 8 && framed.bottom <= view.bottom - 4,
         diffMounted: Boolean(element.closest('details').querySelector('.diff-scroll')),
       };
     });
     assert.deepEqual(layout, { names: filenames.slice(0, count), fits: true, aligned: true, inView: true, diffMounted: false });
-    if (screenshot) {
-      const png = await app.evaluate(async ({ BrowserWindow }) =>
-        (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
-      await writeFile(screenshot.replace(/\.png$/, `-summary-${zoom * 100}.png`), Buffer.from(png, 'base64'));
+    await capture(`-summary-${zoom * 100}`);
+    if (screenshot && zoom === 2) {
+      const previousLimit = await page.addStyleTag({ content: '.patch-file-preview > :nth-child(n+2) { display: none; }' });
+      try { await capture('-summary-200-previous-limit'); }
+      finally { await previousLimit.evaluate(element => element.remove()); }
     }
   }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
