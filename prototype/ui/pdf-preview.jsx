@@ -18,6 +18,7 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
   const [paintedPage, setPaintedPage] = useState(0);
   const [size, setSize] = useState(null);
   const paper = useRef(null);
+  const paintedRaster = useRef(null);
 
   useEffect(() => {
     let pending;
@@ -81,28 +82,36 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
     let renderTask;
     let page;
     let target;
+    let raster;
     setError('');
     pdf.getPage(pageNumber).then(result => {
-      page = result;
       if (!active) return;
-      const base = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: Math.min(width / base.width, height / base.height, 1.5) });
-      const scale = Math.min(window.devicePixelRatio || 1, 2);
+      const base = result.getViewport({ scale: 1 });
+      const zoom = Math.min(width / base.width, height / base.height, 1.5);
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      const painted = paintedRaster.current;
+      // A taller page can keep the same fit when the pane gains horizontal space.
+      if (painted?.pdf === pdf && painted.pageNumber === pageNumber
+        && painted.zoom === zoom && painted.pixelRatio === pixelRatio) return;
+      page = result;
+      raster = { pdf, pageNumber, zoom, pixelRatio };
+      const viewport = page.getViewport({ scale: zoom });
       // Keep the existing page visible while a new size is rasterized.
       target = document.createElement('canvas');
       target.setAttribute('aria-label', `PDF 第 ${pageNumber} 页`);
-      target.width = Math.ceil(viewport.width * scale);
-      target.height = Math.ceil(viewport.height * scale);
+      target.width = Math.ceil(viewport.width * pixelRatio);
+      target.height = Math.ceil(viewport.height * pixelRatio);
       target.style.width = `${viewport.width}px`;
       target.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
-      renderTask = page.render({ canvas: target, viewport, transform: [scale, 0, 0, scale, 0, 0],
+      renderTask = page.render({ canvas: target, viewport, transform: [pixelRatio, 0, 0, pixelRatio, 0, 0],
         annotationMode: AnnotationMode.DISABLE });
       return renderTask.promise;
     }).then(() => {
-      if (!active) return;
+      if (!active || !target) return;
       const previous = paper.current.firstElementChild;
       paper.current.replaceChildren(target);
       if (previous) previous.width = 0;
+      paintedRaster.current = raster;
       setPaintedPage(pageNumber);
     }).catch(() => {
       if (active) setError('无法显示此页。');
