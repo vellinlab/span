@@ -136,12 +136,12 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await Promise.all([
     writeFile(join(workspace, 'runner.js'), script.replaceAll('\n', '\r\n')),
     writeFile(join(workspace, 'release-check.js'), longCode.replaceAll('\n', '\r\n')),
-    writeFile(join(workspace, 'workspace-history.js'), Array.from({ length: 550 }, (_, index) =>
-      `const operation${index + 1} = recordWorkspaceVerification(workspace, ${index + 1});`).join('\n')),
     writeFile(join(workspace, '报告.pdf'), testPdf()),
     writeFile(join(workspace, '说明.docx'), wordFile),
     writeFile(join(workspace, '数据.xlsx'), sheetFile),
     writeFile(join(workspace, '截图.PNG'), samplePng),
+    writeFile(join(workspace, 'workspace-history.js'), Array.from({ length: 550 }, (_, index) =>
+      `const operation${index + 1} = recordWorkspaceVerification(workspace, ${index + 1});`).join('\n')),
   ]);
   await sidebar.getByRole('button', { name: '上一级', exact: true }).press('Enter');
   const open = name => sidebar.getByRole('button', { name, exact: true }).press('Enter');
