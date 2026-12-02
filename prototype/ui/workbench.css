@@ -2312,7 +2312,8 @@ button.transcript-jump:is(:hover, :focus-visible) {
 #usage-context-panel :is(.usage-value, dd) { white-space: normal; overflow-wrap: anywhere; }
 @container conversation (max-height: 175px) {
   .composer-wrap:not(:has(> .approval)) #usage-context-panel {
-    --context-panel-height: min(102px, 100cqb - 16px);
+    /* Leave room for the toolbar below the popover, even in a shorter viewport. */
+    --context-panel-height: min(102px, 100cqb - 62px);
     inset-block-end: min(5px, 100% - 8px - var(--context-panel-height));
     max-height: max(100% - 10px, var(--context-panel-height));
   }
