@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ClipboardItem, clipboard, dialog, ipcMain, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const { mkdir, mkdtemp, readFile, realpath, rm, writeFile } = require('node:fs/promises');
+const { release } = require('node:os');
 const { createInterface } = require('node:readline');
 const path = require('node:path');
 const { acpChildHistory, prepareAcpHttp } = require('./acp-http.cjs');
@@ -224,6 +225,9 @@ ipcMain.handle('span:workspace', (event, choose) => {
     cwd: demo ? path.join(root, 'sample') : app.getPath('home'),
     demo,
     windows: process.platform === 'win32',
+    windowsPty: process.platform === 'win32'
+      ? { backend: 'conpty', buildNumber: Number(release().split('.')[2]) || undefined }
+      : undefined,
     terminalRenderer: app.commandLine.getSwitchValue('terminal-renderer') === 'dom' ? 'dom' : 'auto',
   };
   return dialog.showOpenDialog(window, { properties: ['openDirectory'] })
