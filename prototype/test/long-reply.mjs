@@ -899,11 +899,16 @@ async function check(binary, label, trial) {
       const requestedAt = performance.now();
       await group.press('Enter');
       await progress.waitFor();
-      const firstVisibleMs = performance.now() - requestedAt;
       await settleFrame(page);
+      const firstRowInViewportMs = performance.now() - requestedAt;
       const afterDisclosure = await metrics();
+      assert.ok(await progress.evaluate(line => {
+        const bounds = line.getBoundingClientRect();
+        const viewport = line.closest('.timeline').getBoundingClientRect();
+        return bounds.top >= viewport.top - 1 && bounds.bottom <= viewport.bottom + 1;
+      }), 'The first revealed progress line should be inside the transcript viewport.');
       processDisclosure = {
-        firstVisibleMs,
+        firstRowInViewportMs,
         scriptMs: (afterDisclosure.ScriptDuration - beforeDisclosure.ScriptDuration) * 1000,
         rendererCpuMs: (afterDisclosure.ProcessTime - beforeDisclosure.ProcessTime) * 1000,
         mountedRows: await transcript.locator('.message[data-empty="false"]').count(),
@@ -1082,7 +1087,8 @@ async function check(binary, label, trial) {
     if (grouped) {
       await tailInView();
       const group = transcript.getByRole('button', { name: '40 条命令', exact: true });
-      if (label === 'candidate') {
+      // The process-history baseline already has turn-level folding.
+      if (label === 'candidate' || processHistory) {
         const finished = transcript.getByRole('button', { name: '任务过程', exact: true }).last();
         const lastCommand = transcript.getByText('workspace verify --live 40', { exact: true });
         await finished.waitFor();
