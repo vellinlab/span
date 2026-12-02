@@ -412,8 +412,32 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await grip.dblclick();
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, sheetPaneWidth);
   assert.deepEqual(await toolbarLayout(), wideToolbar, 'Restoring the wider pane returns the toolbar to a single row.');
-  const { left, top } = await scrollSheet();
   await pin.click();
+  await canvasTabs.getByRole('button', { name: '数据.xlsx', exact: true }).waitFor();
+  const composer = page.getByRole('textbox', { name: '消息', exact: true });
+  const draft = await composer.inputValue();
+  const coverage = await page.context().newCDPSession(page);
+  const officeCodeRan = async () => {
+    const { result } = await coverage.send('Profiler.takePreciseCoverage');
+    return result.some(script => /\/office-preview-[^/]+\.js$/.test(script.url) &&
+      script.functions.some(fn => fn.ranges.some(range => range.count > 0)));
+  };
+  await coverage.send('Profiler.enable');
+  await coverage.send('Profiler.startPreciseCoverage', { callCount: true });
+  try {
+    await composer.fill(draft + '核对工作表');
+    await composer.fill(draft);
+    assert.equal(await officeCodeRan(), false, 'Editing a chat draft does not rebuild the pinned worksheet.');
+    await sheetPicker.selectOption('0');
+    await grid.getByRole('cell', { name: '表格验收', exact: true }).waitFor();
+    assert.equal(await officeCodeRan(), true, 'Changing sheets executes the packaged Office preview renderer.');
+  } finally {
+    await coverage.send('Profiler.stopPreciseCoverage');
+    await coverage.detach();
+  }
+  await sheetPicker.selectOption('1');
+  await grid.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
+  const { left, top } = await scrollSheet();
   await canvasTabs.getByRole('button', { name: '报告.pdf', exact: true }).click();
   await secondPage.waitFor();
   assert.ok(Math.abs(await pdfReader.evaluate(reader => reader.scrollTop) - pinnedPdfTop) <= 1);

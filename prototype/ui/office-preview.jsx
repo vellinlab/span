@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import OfficeWorker from './office-worker.js?worker&inline';
@@ -114,7 +114,7 @@ function ExcelWorkbook({ sheets, view, update, scroll, onScroll, onReady }) {
   </div>;
 }
 
-export default function OfficePreview({ kind, data, view, update, scroll, onScroll, onReady }) {
+export default memo(function OfficePreview({ kind, data, view, update, scroll, onScroll, onReady }) {
   const [result, setResult] = useState(null);
   useEffect(() => {
     let worker;
@@ -143,4 +143,4 @@ export default function OfficePreview({ kind, data, view, update, scroll, onScro
   if (result.error) return <p role="alert">无法预览此文件。{result.error}</p>;
   return kind === 'docx' ? <WordDocument html={result.html} onReady={onReady} />
     : <ExcelWorkbook sheets={result.sheets} view={view} update={update} scroll={scroll} onScroll={onScroll} onReady={onReady} />;
-}
+});
