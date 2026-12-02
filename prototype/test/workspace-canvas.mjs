@@ -204,6 +204,24 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     return reader.querySelector('canvas') && reader.scrollHeight - reader.clientHeight <= 1 && reader.scrollTop === 0;
   });
   await captureZoomed('-pdf-fit-page-125');
+  const fittedPage = await firstPage.elementHandle();
+  const [fitWidth, fitHeight] = await pdfReader.evaluate(reader => [reader.clientWidth, reader.clientHeight]);
+  try {
+    await preview.getByRole('button', { name: '展开预览', exact: true }).click();
+    await page.waitForFunction(width => document.querySelector('.pdf-page')?.clientWidth > width + 100, fitWidth);
+    // Wait beyond the preview's 100 ms resize debounce before checking the painted surface.
+    await pdfReader.evaluate(() => new Promise(resolve => setTimeout(resolve, 350)));
+    assert.equal(await pdfReader.evaluate(reader => reader.clientHeight), fitHeight);
+    assert.ok(await firstPage.evaluate((canvas, previous) => canvas === previous, fittedPage),
+      'A wider pane at the same fit-page height keeps the existing PDF canvas.');
+    await preview.getByRole('button', { name: '恢复并排', exact: true }).click();
+    await page.waitForFunction(width => document.querySelector('.pdf-page')?.clientWidth === width, fitWidth);
+    await pdfReader.evaluate(() => new Promise(resolve => setTimeout(resolve, 350)));
+    assert.ok(await firstPage.evaluate((canvas, previous) => canvas === previous, fittedPage),
+      'Returning to the previous pane width still keeps the existing PDF canvas.');
+  } finally {
+    await fittedPage.dispose();
+  }
   await nextPage.click();
   const secondPage = preview.locator('canvas[aria-label="PDF 第 2 页"]');
   await secondPage.waitFor();
@@ -220,6 +238,18 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   });
   const pin = preview.getByRole('button', { name: '固定预览', exact: true });
   const canvasTabs = preview.getByRole('group', { name: '右侧标签', exact: true });
+  async function checkPdfRasterReleased(leave) {
+    const visiblePage = await secondPage.elementHandle();
+    try {
+      const pixelCount = await visiblePage.evaluate(canvas => canvas.width * canvas.height);
+      assert.ok(pixelCount > 0, 'The current PDF page has a populated raster.');
+      await leave();
+      await page.waitForFunction(canvas => !canvas.isConnected && canvas.width * canvas.height === 0, visiblePage);
+      console.log(`Released a PDF raster with ${pixelCount} pixels.`);
+    } finally {
+      await visiblePage.dispose();
+    }
+  }
   await pin.click();
   const officeDebugger = await page.context().newCDPSession(page);
   const officeAssets = new Map();
@@ -229,7 +259,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   });
   await officeDebugger.send('Debugger.enable');
   assert.equal(officeAssets.size, 0, 'Office modules load only when opening an Office file.');
-  await open('说明.docx');
+  await checkPdfRasterReleased(() => open('说明.docx'));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, windowWidth);
   await preview.locator('.word-preview strong').filter({ hasText: /^画布文档验收$/ }).waitFor();
@@ -461,7 +491,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await canvasTabs.getByRole('button', { name: '报告.pdf', exact: true }).click();
   await secondPage.waitFor();
   assert.ok(Math.abs(await pdfReader.evaluate(reader => reader.scrollTop) - pinnedPdfTop) <= 1);
-  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await checkPdfRasterReleased(() => preview.getByRole('button', { name: '关闭预览', exact: true }).click());
   await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
   assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [left, top]);
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
