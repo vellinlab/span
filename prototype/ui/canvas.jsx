@@ -11,7 +11,7 @@ const markdownPath = /\.(?:md|markdown)$/i;
 const binaryPath = /\.(?:pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|webp|svg|zip|gz|exe)$/i;
 
 export function canvasDirty(tab) {
-  return !tab.readOnly && tab.draft !== normalizeLines(tab.original ?? '');
+  return !tab.readOnly && tab.draft !== tab.savedText;
 }
 
 export function useCanvas(refreshDirectory) {
@@ -34,10 +34,11 @@ export function useCanvas(refreshDirectory) {
     if (open && (!open.readOnly || readOnly)) return open;
     if (!open && currentTabs.current.length >= tabLimit) return null;
     const original = readOnly ? null : file?.data ?? null;
+    const savedText = normalizeLines(original ?? '');
     const tab = {
       id: open?.id ?? crypto.randomUUID(), workspace, root: file?.root ?? workspace,
       path: file?.path ?? '', name: file?.path ?? '未命名.md',
-      readOnly, original, draft: normalizeLines(original ?? ''), mode: 'edit',
+      readOnly, original, savedText, draft: savedText, mode: 'edit',
     };
     positions.current.set(tab.id, readOnly ? { view: file.view } : {});
     setTabs(tabs => open ? tabs.map(value => value.id === open.id ? tab : value) : [...tabs, tab]);
@@ -65,7 +66,7 @@ export function useCanvas(refreshDirectory) {
     update(tab.id, { saving: true, saved: false, error: null });
     try {
       await window.span.request('files.save', { cwd: tab.root, path, original, text: data });
-      update(tab.id, { path, name: path, original: data, saved: true, copy: false });
+      update(tab.id, { path, name: path, original: data, savedText: tab.draft, saved: true, copy: false });
       if (!same) refreshDirectory();
     } catch (error) {
       update(tab.id, { error: error.message });

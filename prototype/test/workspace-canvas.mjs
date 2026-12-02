@@ -693,9 +693,16 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   });
   assert.ok(Math.abs((await editorType()).widthRatio - 1) < 0.01, 'Code editing uses fixed-width glyphs.');
   const edited = script.replace('7', '19');
+  const saveCode = preview.getByRole('button', { name: '保存', exact: true });
+  assert.equal(await saveCode.isEnabled(), false);
+  await editor.fill(edited);
+  assert.equal(await saveCode.isEnabled(), true);
+  await editor.fill(script);
+  assert.equal(await saveCode.isEnabled(), false, 'Reverting a CRLF file to its saved text clears the dirty state.');
   await editor.fill(edited);
   await editor.press('Control+s');
   await preview.getByText('已保存', { exact: true }).waitFor();
+  assert.equal(await saveCode.isEnabled(), false);
   assert.equal(await readFile(join(workspace, 'runner.js'), 'utf8'), edited.replaceAll('\n', '\r\n'));
   await preview.getByRole('button', { name: '新建画布', exact: true }).click();
   await preview.getByRole('textbox', { name: '文件名', exact: true }).fill('验收文稿.md');
