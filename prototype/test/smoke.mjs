@@ -1946,8 +1946,10 @@ try {
     const frame = rect(panel);
     const form = rect(panel.closest('.composer-wrap').querySelector('.composer'));
     const body = panel.querySelector('.agent-panel-content');
+    const viewport = rect(body);
     const remaining = rect(panel.querySelector('.quota-label'));
     const amount = rect(panel.querySelector('.usage-value'));
+    const meter = rect(panel.querySelector('progress'));
     const close = panel.querySelector('header > button');
     const button = rect(close);
     const stats = [...panel.querySelector('.usage-group dl').children];
@@ -1955,17 +1957,19 @@ try {
       fits: Math.abs(frame.width - Math.min(form.width, 264)) <= 1 && frame.left >= form.left - 1
         && frame.right <= form.right + 1 && frame.bottom <= form.top && body.scrollWidth === body.clientWidth,
       inline: Math.abs(remaining.top - amount.top) <= 1 && remaining.right < amount.left,
+      summaryVisible: Math.min(remaining.top, amount.top) >= viewport.top && meter.bottom <= viewport.bottom + 0.5,
       reachable: close.contains(document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)),
       columns: new Set(stats.map(item => Math.round(rect(item).left))).size,
     };
   });
-  assert.deepEqual(await contextLayout(), { fits: true, inline: true, reachable: true, columns: 3 });
+  assert.deepEqual(await contextLayout(), { fits: true, inline: true, summaryVisible: true, reachable: true, columns: 3 });
   await captureZoomedWindow(page, '-context-remaining');
   for (const zoom of [1.25, 2]) {
     await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom);
     await page.waitForFunction(({ width, zoom }) => Math.abs(innerWidth * zoom - width) <= 2, { width: originalWidth, zoom });
-    const { fits, inline, reachable } = await contextLayout();
-    assert.ok(fits && inline && reachable, `Context totals and dismissal fit at ${zoom * 100}% zoom.`);
+    const layout = await contextLayout();
+    assert.ok(layout.fits && layout.inline && layout.summaryVisible && layout.reachable,
+      `Context totals, progress, and dismissal fit at ${zoom * 100}% zoom: ${JSON.stringify(layout)}.`);
     await captureZoomedWindow(page, `-context-remaining-${zoom * 100}`);
   }
   await context.getByRole('button', { name: '关闭面板' }).press('Escape');
