@@ -311,6 +311,61 @@ try {
   await page.getByRole('button', { name: 'README.md' }).click();
   await page.locator('.preview .prose').waitFor();
   await checkAlignment(page);
+  const splitWindow = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const size = window.getContentSize();
+    window.setContentSize(1400, 760);
+    window.webContents.setZoomFactor(1.25);
+    return size;
+  });
+  await page.waitForFunction(() => Math.abs(innerWidth * 1.25 - 1400) <= 2);
+  const readingSplit = page.getByRole('separator', { name: '调整预览宽度' });
+  const conversationWidth = () => transcript.evaluate(element => element.closest('.conversation').clientWidth);
+  const { x: splitX, y: splitY, width: splitHandleWidth, height: splitHandleHeight } = await readingSplit.boundingBox();
+  const splitStartX = splitX + splitHandleWidth / 2;
+  const splitCenterY = splitY + splitHandleHeight / 2;
+  const splitStartWidth = await conversationWidth();
+  await page.mouse.move(splitStartX, splitCenterY);
+  await page.mouse.down();
+  const splitSamples = [];
+  try {
+    for (const width of [554, 566]) {
+      await page.mouse.move(splitStartX + width - splitStartWidth, splitCenterY, { steps: 4 });
+      await page.waitForFunction(expected =>
+        Math.abs(document.querySelector('.conversation').clientWidth - expected) <= 2, width);
+      await checkAlignment(page);
+      splitSamples.push(await transcript.evaluate(element => ({
+        pane: element.closest('.conversation').clientWidth,
+        reading: element.querySelector('.reading-column').getBoundingClientRect().width,
+      })));
+    }
+  } finally {
+    await page.mouse.up();
+  }
+  const [narrowSplit, wideSplit] = splitSamples;
+  assert.ok(wideSplit.reading > narrowSplit.reading &&
+    wideSplit.reading - narrowSplit.reading <= wideSplit.pane - narrowSplit.pane + 1,
+  `Widening the conversation grows the reading column without a gutter jump: ${JSON.stringify(splitSamples)}`);
+  await captureZoomedWindow(page, '-conversation-gutters-125');
+  if (screenshot) {
+    const previous = await page.addStyleTag({ content:
+      '.reading-column { --reading-gutter: clamp(16px, 4vw, 40px); }' });
+    try {
+      const previousWidth = await transcript.locator('.reading-column').evaluate(element => element.getBoundingClientRect().width);
+      assert.ok(wideSplit.reading - previousWidth >= 35, 'The same split gives the conversation more reading space.');
+      await captureZoomedWindow(page, '-conversation-gutters-125-before');
+    } finally {
+      await previous.evaluate(element => element.remove());
+    }
+  }
+  console.log(`Conversation width and reading width at 125%: ${JSON.stringify(splitSamples)}`);
+  await readingSplit.dblclick();
+  await app.evaluate(({ BrowserWindow }, size) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    window.webContents.setZoomFactor(1);
+    window.setContentSize(...size);
+  }, splitWindow);
+  await page.waitForFunction(([width, height]) => innerWidth === width && innerHeight === height, splitWindow);
   if (!linux) {
     const size = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(800, 640));
