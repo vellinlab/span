@@ -533,7 +533,7 @@ async function scroll(page) {
   return { wheelSteps: 36, offsets };
 }
 
-async function reflow(page, app, screenshot) {
+async function reflow(page, app, screenshot, capture) {
   const column = page.locator('.timeline .reading-column');
   const screen = page.locator('.terminal-canvas .xterm-screen');
   const observation = await screen.evaluateHandle(element => {
@@ -568,6 +568,7 @@ async function reflow(page, app, screenshot) {
       await settle(page);
       await resize(app, page, large);
       await settle(page);
+      const before = await capture();
       const start = await column.boundingBox();
       const initialGrid = await screen.evaluate(element => element.offsetWidth);
       let precedingGrid = initialGrid;
@@ -594,7 +595,8 @@ async function reflow(page, app, screenshot) {
       assert.ok(lastByResize.size >= 14, 'Observe both the window size and the terminal grid at most target widths.');
       const ordered = [...lastByResize.values()].map(sample => sample.viewportToGridMs).sort((a, b) => a - b);
       scenes[name] = { widthChanges: 16, extraGridUpdates: samples.length - lastByResize.size,
-        samples, viewportToGridP95Ms: ordered[Math.ceil(ordered.length * 0.95) - 1] };
+        samples, viewportToGridP95Ms: ordered[Math.ceil(ordered.length * 0.95) - 1],
+        before, after: await capture() };
     }
   } finally {
     await observation.evaluate(probe => probe.stop());
@@ -789,16 +791,28 @@ async function snapshot(app, page, cdp, pid) {
     }, pid),
   ]);
   const metrics = Object.fromEntries(performance.metrics.map(({ name, value }) => [name, value]));
-  const renderer = { cpuMs: metrics.ProcessTime * 1000, mainThreadCpuMs: metrics.ThreadTime * 1000 };
+  const renderer = {
+    cpuMs: metrics.ProcessTime * 1000, mainThreadCpuMs: metrics.ThreadTime * 1000,
+    scriptDurationMs: metrics.ScriptDuration * 1000,
+    layoutDurationMs: metrics.LayoutDuration * 1000, layoutCount: metrics.LayoutCount,
+    styleRecalcDurationMs: metrics.RecalcStyleDuration * 1000, styleRecalcCount: metrics.RecalcStyleCount,
+  };
   if (linux) {
     const map = await readFile(`/proc/${pid}/smaps_rollup`, 'utf8');
-    const kib = name => Number(map.match(new RegExp(`^${name}:\\s+(\\d+)`, 'm'))[1]);
-    Object.assign(renderer, { pssKiB: kib('Pss'), rssKiB: kib('Rss'), privateDirtyKiB: kib('Private_Dirty') });
+    const kib = name => {
+      const amount = map.match(new RegExp(`^${name}:\\s+(\\d+)`, 'm'))?.[1];
+      return amount === undefined ? undefined : Number(amount);
+    };
+    Object.assign(renderer, { pssKiB: kib('Pss'), rssKiB: kib('Rss'), privateDirtyKiB: kib('Private_Dirty'),
+      anonymousPssKiB: kib('Pss_Anon'), filePssKiB: kib('Pss_File'), sharedPssKiB: kib('Pss_Shmem') });
+    assert.ok(renderer.pssKiB > 0 && renderer.rssKiB > 0 && renderer.privateDirtyKiB !== undefined);
   } else {
     assert.ok(native.memory?.workingSetSize > 0 && native.memory.privateBytes > 0);
     Object.assign(renderer, { workingSetKiB: native.memory.workingSetSize, privateKiB: native.memory.privateBytes });
   }
-  return { renderer, mainCpuMs: native.mainCpuMs, dom, usedHeapBytes: heap.usedSize, ...scene };
+  return { renderer, mainCpuMs: native.mainCpuMs, dom, usedHeapBytes: heap.usedSize,
+    totalHeapBytes: heap.totalSize, embedderHeapBytes: heap.embedderHeapUsedSize, backingStorageBytes: heap.backingStorageSize,
+    ...scene };
 }
 
 async function trial(workload, variant, executable, recordEcho, saveImage) {
@@ -868,7 +882,7 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     const startedAt = performance.now();
     const screenshot = workload === 'reflow' && saveImage
       ? reportPath.replace(/\.json$/, `-${variant}-terminal-reflow.png`) : undefined;
-    const events = await exercise[workload]?.(page, app, screenshot) ?? {};
+    const events = await exercise[workload]?.(page, app, screenshot, capture) ?? {};
     await delay(Math.max(0, activeWindowMs - (performance.now() - startedAt)));
     await settle(page);
     const activeMs = Math.round(performance.now() - startedAt);
