@@ -250,10 +250,15 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     const originalTable = await page.addStyleTag({ content: `
       .word-preview .table-scroll { display: contents; }
       .word-preview .table-scroll > table { inline-size: auto; }
-      .word-preview .table-scroll table :is(th, td):not([colspan]) { min-inline-size: 0; }
+      .word-preview :is(th, td) { min-inline-size: 0 !important; }
     ` });
-    try { await captureZoomed('-word-table-before-125'); }
-    finally { await originalTable.evaluate(element => element.remove()); }
+    try {
+      assert.ok(await wordTable.evaluate(scroll => [...scroll.querySelector('tr').cells]
+        .some(cell => cell.getBoundingClientRect().width < 60)), 'The comparison restores the old squeezed columns.');
+      await captureZoomed('-word-table-before-125');
+    } finally {
+      await originalTable.evaluate(element => element.remove());
+    }
   }
   await grip.dblclick();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
