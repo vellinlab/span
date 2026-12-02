@@ -900,18 +900,24 @@ try {
     const rows = [...list.querySelectorAll('button')];
     const bounds = element => element.getBoundingClientRect();
     const centers = (a, b) => Math.abs((a.top + a.bottom) - (b.top + b.bottom)) <= 4;
-    const shortcutEnds = [...list.querySelectorAll('button > code')].map(code => bounds(code).right);
+    const onOneLine = row => centers(bounds(row.querySelector('strong')), bounds(row.querySelector('small')));
+    const shortcutEnds = [...list.querySelectorAll('.command-content > code')].map(code => bounds(code).right);
+    const listBounds = bounds(list);
+    const visibleRows = rows.filter(row => bounds(row).top >= listBounds.top && bounds(row).bottom <= listBounds.bottom);
+    const longRow = rows.find(row => row.querySelector('code')?.textContent === '/delete');
+    const longDescription = longRow.querySelector('small');
     return {
-      singleLine: rows.every(row => centers(bounds(row.querySelector('strong')), bounds(row.querySelector('small')))),
-      twoLines: rows.every(row => bounds(row.querySelector('strong')).bottom <= bounds(row.querySelector('small')).top + 1),
-      uniformRows: Math.max(...rows.map(row => bounds(row).height)) - Math.min(...rows.map(row => bounds(row).height)) <= 1,
+      singleLine: rows.every(onOneLine),
+      firstRowsInline: rows.slice(0, 4).every(onOneLine),
+      longDescriptionWrapped: !onOneLine(longRow) && longDescription.scrollWidth === longDescription.clientWidth
+        && Math.abs(bounds(longDescription).left - bounds(longRow.querySelector('strong')).left) <= 1,
       alignedShortcuts: Math.max(...shortcutEnds) - Math.min(...shortcutEnds) <= 1,
-      fits: list.scrollWidth === list.clientWidth && bounds(list).left >= 0 && bounds(list).right <= innerWidth,
+      fits: list.scrollWidth === list.clientWidth && listBounds.left >= 0 && listBounds.right <= innerWidth,
+      visibleRows: visibleRows.length,
     };
   });
-  assert.deepEqual(await commandLayout(), {
-    singleLine: true, twoLines: false, uniformRows: true, alignedShortcuts: true, fits: true,
-  });
+  const standardCommands = await commandLayout();
+  assert.ok(standardCommands.singleLine && standardCommands.alignedShortcuts && standardCommands.fits);
   await captureZoomedWindow(page, '-commands');
   for (let index = 1, count = await commandList.locator('button').count(); index < count; index++) await composer.press('ArrowDown');
   const activeCommandVisible = () => commandList.locator('button[aria-selected="true"]').evaluate(button => {
@@ -926,10 +932,11 @@ try {
   await grip.press('End');
   await composer.fill('/');
   await commandList.waitFor();
-  assert.deepEqual(await commandLayout(), {
-    singleLine: false, twoLines: true, uniformRows: true, alignedShortcuts: true, fits: true,
-  });
+  const narrowCommands = await commandLayout();
+  assert.ok(narrowCommands.firstRowsInline && narrowCommands.longDescriptionWrapped && narrowCommands.alignedShortcuts &&
+    narrowCommands.fits && narrowCommands.visibleRows >= 5, `Keep five full commands and wrap long descriptions at 125%: ${JSON.stringify(narrowCommands)}`);
   await captureZoomedWindow(page, '-commands-125');
+  console.log(`The narrow command menu shows ${narrowCommands.visibleRows} complete entries at 125%.`);
   await composer.press('ArrowUp');
   assert.ok(await activeCommandVisible());
   await composer.fill('/压缩');
@@ -940,6 +947,14 @@ try {
   assert.equal(await composer.inputValue(), '/compact ');
   await composer.press('Escape');
   await grip.dblclick();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
+  await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
+  await composer.fill('/');
+  await composer.press('ArrowDown');
+  assert.ok(await activeCommandVisible());
+  assert.ok((await commandLayout()).fits);
+  await captureZoomedWindow(page, '-commands-200');
+  await composer.press('Escape');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), goalWindowSize);
   await page.waitForFunction(([width, height]) => Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2, goalWindowSize);
