@@ -2265,14 +2265,44 @@ button.transcript-jump:is(:hover, :focus-visible) {
 #usage-account-panel > header .panel-meta { margin-inline: 3px 0; }
 #usage-account-panel > header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #usage-account-panel > header:not(:has(.usage-refresh-icon)) .icon-button { margin-inline-start: auto; }
-#usage-account-panel { width: min(224px, 100vw - 24px); }
+#usage-account-panel { width: min(224px, 100cqi); }
 #usage-account-panel .agent-panel-content { padding: 9px 13px 11px; }
 #usage-account-panel .account-quota { gap: 8px; }
+#usage-account-panel .quota-heading:has(time) {
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr) max-content;
+  align-items: baseline;
+}
+#usage-account-panel .usage-value { grid-column: -2; }
 #usage-account-panel .quota-heading time {
-  margin-inline-start: 4px;
+  grid-area: 1 / 2;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+@container sidebar-footer (max-width: 195px) {
+  #usage-account-panel > header { padding-inline: 8px 4px; }
+  #usage-account-panel .agent-panel-content { padding: 7px 8px 9px; }
+  #usage-account-panel .quota-heading:has(time) {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    row-gap: 0;
+  }
+  #usage-account-panel .quota-heading time { grid-area: 2 / 1 / auto / -1; }
+}
+@container sidebar-footer (max-width: 135px) {
+  #usage-account-panel > header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 2px;
+    row-gap: 0;
+  }
+  #usage-account-panel > header strong { grid-column: 1 / -1; }
+  #usage-account-panel > header .panel-meta { grid-area: 2 / 1; margin: 0; }
+  #usage-account-panel > header .usage-refresh-icon { grid-area: 2 / 2; }
+  #usage-account-panel > header .icon-button:last-child { grid-area: 2 / 3; }
+  #usage-account-panel .agent-panel-content { padding: 6px 6px 8px; }
+  #usage-account-panel .account-quota { gap: 6px; }
+  #usage-account-panel .quota-heading { line-height: 18px; }
+  #usage-account-panel .quota-heading time { line-height: 15px; }
 }
 #usage-account-panel .quota progress { height: 4px; }
 @media (forced-colors: none) {
