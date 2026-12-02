@@ -38,6 +38,30 @@ function percentile(samples, key) {
   return sorted.length ? Number(sorted[Math.ceil(sorted.length * .95) - 1].toFixed(2)) : null;
 }
 
+function summarizeResources({ samples }) {
+  assert.ok(samples.length >= 20, `Too few process-tree samples: ${samples.length}`);
+  const sizes = samples.map(sample => sample.workingSetKiB).sort((a, b) => a - b);
+  const first = samples[0], last = samples.at(-1);
+  const elapsedMs = last.elapsedMs - first.elapsedMs;
+  const cpuTreeMs = last.cpuMs - first.cpuMs;
+  const nativeMainCpuMs = last.mainCpuMs - first.mainCpuMs;
+  const nativeRendererCpuMs = last.rendererCpuMs - first.rendererCpuMs;
+  assert.ok(sizes[0] > 0 && samples.every(sample => sample.processes > 1));
+  assert.ok(elapsedMs > 0 && nativeMainCpuMs >= 0 && nativeRendererCpuMs >= 0);
+  assert.ok(cpuTreeMs >= nativeMainCpuMs + nativeRendererCpuMs,
+    'The tree CPU time must include the main process and the active renderer.');
+  return {
+    elapsedMs, cpuTreeMs, nativeMainCpuMs, nativeRendererCpuMs,
+    cpuPercentOfOneCore: Number((100 * cpuTreeMs / elapsedMs).toFixed(2)),
+    workingSetKiB: {
+      p50: (sizes[Math.floor((sizes.length - 1) / 2)] + sizes[Math.floor(sizes.length / 2)]) / 2,
+      p95: sizes[Math.ceil(.95 * sizes.length) - 1],
+    },
+    sampleCount: sizes.length,
+    samples,
+  };
+}
+
 async function trial(disableAnimation) {
   const profile = await mkdtemp(join(tmpdir(), 'span-wheel-win-'));
   let app, driver;
@@ -63,7 +87,9 @@ async function trial(disableAnimation) {
     await page.keyboard.type(`"${process.execPath}" "${terminalFixture}"`);
     await page.keyboard.press('Enter');
     await page.locator('.xterm-rows').getByText('span_echo_ready', { exact: true }).waitFor();
-    await page.keyboard.press('g');
+    const rendererPid = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].webContents.getOSProcessId());
+    assert.ok(rendererPid > 0);
     const terminalLine = () => page.locator('.xterm-rows').evaluate(rows =>
       Math.max(0, ...Array.from(rows.textContent.matchAll(/span_interaction_(\d+)/g), match => Number(match[1]))));
 
@@ -78,6 +104,10 @@ async function trial(disableAnimation) {
     assert.equal(await driver.request(), 'ready');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].focus());
     await driver.request('position');
+    assert.equal(await driver.request(`resources-start ${rendererPid}`), 'sampling');
+    await delay(3000);
+    const quietTerminal = summarizeResources(await driver.request('resources-stop'));
+    await page.keyboard.press('g');
     const scrollTop = () => timeline.evaluate(element => element.scrollTop);
     await timeline.evaluate(element => {
       element.spanWheelTrace = [];
@@ -132,6 +162,7 @@ async function trial(disableAnimation) {
     await timeline.evaluate(element => { element.spanWheelTrace.length = 0; });
     const terminalStart = await terminalLine();
     const before = await measure();
+    assert.equal(await driver.request(`resources-start ${rendererPid}`), 'sampling');
 
     for (let index = 0; index < directions.length * 2; index++) {
       const step = index % directions.length;
@@ -143,6 +174,7 @@ async function trial(disableAnimation) {
       samples.push(sample);
     }
     const after = await measure();
+    const scrollWithTerminalOutput = summarizeResources(await driver.request('resources-stop'));
     const isolatedTrace = await readTrace();
     const terminalLines = await terminalLine() - terminalStart;
     assert.ok(terminalStart > 0 && terminalLines > 0, 'PTY output must continue throughout the scrolling comparison.');
@@ -185,13 +217,12 @@ async function trial(disableAnimation) {
       bursts.push(burst);
       if (!burst.exact && index < 3) await resetBurst(target);
     }
-    const renderer = await app.evaluate(({ BrowserWindow, app }) => {
-      const pid = BrowserWindow.getAllWindows()[0].webContents.getOSProcessId();
+    const renderer = await app.evaluate(({ app }, pid) => {
       return app.getAppMetrics().find(process => process.pid === pid)?.memory;
-    });
+    }, rendererPid);
     assert.ok(renderer?.workingSetSize > 0 && renderer.privateBytes > 0);
     return {
-      mode: disableAnimation ? 'animation-disabled' : 'default', area, top, offsets, terminalLines,
+      mode: disableAnimation ? 'animation-disabled' : 'default', area, top, offsets, terminalLines, rendererPid,
       rendererCpuMs: (after.metrics.ProcessTime - before.metrics.ProcessTime) * 1000,
       elapsedMs: (after.metrics.Timestamp - before.metrics.Timestamp) * 1000,
       mainCpuMs: after.mainCpu - before.mainCpu,
@@ -199,6 +230,7 @@ async function trial(disableAnimation) {
       compositorCpuMs: after.desktop.compositor == null || before.desktop.compositor == null
         ? null : after.desktop.compositor - before.desktop.compositor,
       rendererWorkingSetKiB: renderer.workingSetSize, rendererPrivateKiB: renderer.privateBytes,
+      resourceUsage: { quietTerminal, scrollWithTerminalOutput },
       firstPixelP95Ms: percentile(samples, 'first'), exactPixelP95Ms: percentile(samples, 'expected'),
       matched: samples.filter(item => item.expected != null).length,
       samples, bursts, inputRetries, trace: isolatedTrace,
@@ -211,14 +243,22 @@ async function trial(disableAnimation) {
 }
 
 const report = { comparison: 'Same Windows Electron package, default or --disable-smooth-scrolling',
+  candidateCommit: process.env.GITHUB_SHA ?? null,
+  processTreeSampling: {
+    intervalMs: 100,
+    workingSet: 'Sum of per-process Windows working sets, including shared pages in each process',
+    cpu: 'Windows GetProcessTimes across observed processes divided by wall time; short-lived processes can be undercounted',
+  },
   viewport: [920, 680], dispatchIntervalMs, burstIntervalMs, trials: [] };
 // Alternate order so the comparison does not track time on the Windows runner.
 for (const disabled of [false, true, true, false]) {
   const run = await trial(disabled);
   report.trials.push(run);
   await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
-  const { samples, bursts, trace, ...summary } = run;
-  console.log(JSON.stringify({ ...summary, bursts }));
+  const { samples, bursts, trace, resourceUsage, ...summary } = run;
+  const resourceSummary = Object.fromEntries(Object.entries(resourceUsage).map(([phase, { samples, ...metrics }]) =>
+    [phase, metrics]));
+  console.log(JSON.stringify({ ...summary, resourceUsage: resourceSummary, bursts }));
   assert.deepEqual(trace.map(item => item.direction), [...directions, ...directions], 'Check all isolated wheel events.');
   for (const burst of bursts) assert.ok(burst.received && burst.exact,
     `The wheel burst delta ${burst.delta}/${burst.expectedDelta} reached ${burst.offset}/${burst.expectedOffset}. ` +
