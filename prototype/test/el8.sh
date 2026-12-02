@@ -34,6 +34,13 @@ runuser -u span-preview-ci -- env -u SPAN_TEST_SSH_ALIAS SPAN_TEST_SANDBOX=1 \
     dbus-run-session -- /artifacts/node prototype/test/smoke.mjs /usr/bin/span-web-preview
 cp /tmp/span-preview-rpmbuild/RPMS/x86_64/span-web-preview-*.rpm /artifacts/
 
+# Collect the packaged desktop comparison before the external Agent acceptance checks.
+widget_socket="$fixture/widgets.sock"
+/usr/libexec/platform-python packaging/test-widget.py --serve "$widget_socket" &
+for _ in {1..50}; do [[ -S "$widget_socket" ]] && break; sleep 0.1; done
+benchmark_result=0
+python3.9 prototype/test/benchmark.py "$widget_socket" /artifacts/benchmark.json || benchmark_result=$?
+
 chmod 0711 "$fixture"
 ssh-keygen -q -t ed25519 -N '' -f "$fixture/host-key"
 ssh-keygen -q -t ed25519 -N '' -f "$fixture/client-key"
@@ -156,10 +163,7 @@ if ((result == 0)); then
     tar -czf /artifacts/span-web-el8-x86_64.tar.gz -C /artifacts linux
     result=$resource_result
 fi
-widget_socket="$fixture/widgets.sock"
-/usr/libexec/platform-python packaging/test-widget.py --serve "$widget_socket" &
-for _ in {1..50}; do [[ -S "$widget_socket" ]] && break; sleep 0.1; done
-python3.9 prototype/test/benchmark.py "$widget_socket" /artifacts/benchmark.json || result=$?
+if ((benchmark_result != 0)); then result=$benchmark_result; fi
 SPAN_TEST_DISPLAY_PID="$display_pid" python3.9 prototype/test/benchmark.py --scroll-trace /artifacts/scroll-trace.json || result=$?
 python3.9 prototype/test/benchmark.py --catalog /artifacts/catalog-benchmark.json || result=$?
 bash prototype/test/backend.sh "$fixture" || result=$?

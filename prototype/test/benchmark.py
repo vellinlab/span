@@ -1,4 +1,5 @@
 """X11 comparison on the same pinned CPU, terminal stream and conversation fixture."""
+from contextlib import ExitStack
 import json
 import math
 import os
@@ -8,6 +9,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 from Xlib import X, display, protocol
@@ -17,6 +19,8 @@ screen = display.Display()
 root = screen.screen().root
 CPU = str(min(os.sched_getaffinity(0)))
 CLOCK_TICKS = os.sysconf("SC_CLK_TCK")
+PAGE_KIB = os.sysconf("SC_PAGE_SIZE") // 1024
+RESOURCE_INTERVAL_SECONDS = .1
 PREVIEW = "/artifacts/linux/span-preview"
 CORE = "/artifacts/linux/resources/app/bin/span-workbench-core"
 WIDGET_SOCKET, OUTPUT = sys.argv[1:]
@@ -56,9 +60,9 @@ def process_role(process, root_pid, chromium_roles):
     return "other"
 
 
-def stats(pid, chromium_roles=None):
+def process_tree(pid):
     children = {}
-    ticks = {}
+    processes = {}
     for file in Path("/proc").glob("[0-9]*/stat"):
         try:
             fields = file.read_text().rsplit(")", 1)[1].split()
@@ -66,10 +70,16 @@ def stats(pid, chromium_roles=None):
             continue
         process = int(file.parent.name)
         children.setdefault(int(fields[1]), []).append(process)
-        ticks[process] = int(fields[11]) + int(fields[12])
+        processes[process] = fields
     app = [pid]
     for process in app:
         app.extend(children.get(process, []))
+    return {process: processes[process] for process in app if process in processes}
+
+
+def stats(pid, chromium_roles=None):
+    app = process_tree(pid)
+    ticks = {process: int(fields[11]) + int(fields[12]) for process, fields in app.items()}
     memory = dict.fromkeys(("Pss", "Rss", "Private_Dirty"), 0)
     roles = {}
     chromium_roles = chromium_roles or {}
@@ -92,6 +102,79 @@ def stats(pid, chromium_roles=None):
                   main_cpu_ms=1000 * ticks.get(pid, 0) / CLOCK_TICKS,
                   processes=len(app), by_role=roles)
     return memory
+
+
+class ResourceSampler:
+    """Sample kernel RSS counters outside the app's pinned CPU."""
+
+    def __init__(self, pid):
+        self.pid = pid
+        self.samples = []
+        self.ready = threading.Event()
+        self.stopping = threading.Event()
+        self.error = None
+        self.thread = threading.Thread(target=self.collect)
+
+    def collect(self):
+        try:
+            os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
+            started = time.monotonic()
+            next_sample = started
+            while True:
+                stopping = self.stopping.is_set()
+                timestamp = time.monotonic()
+                processes = process_tree(self.pid)
+                if self.pid not in processes:
+                    raise RuntimeError("Span exited during process-tree sampling")
+                rss = sum(int(fields[21]) for fields in processes.values()) * PAGE_KIB
+                # Include CPU time of already-reaped children, such as terminal commands.
+                ticks = sum(sum(map(int, fields[11:15])) for fields in processes.values())
+                self.samples.append({
+                    "elapsed_ms": round((timestamp - started) * 1000, 2),
+                    "rss_kib": rss,
+                    "cpu_ms": 1000 * ticks / CLOCK_TICKS,
+                    "processes": len(processes),
+                })
+                self.ready.set()
+                if stopping:
+                    return
+                next_sample = max(next_sample + RESOURCE_INTERVAL_SECONDS, timestamp)
+                self.stopping.wait(max(0, next_sample - time.monotonic()))
+        except Exception as error:
+            self.error = error
+            self.ready.set()
+
+    def __enter__(self):
+        self.thread.start()
+        self.ready.wait()
+        return self
+
+    def __exit__(self, *exc):
+        self.stop()
+
+    def stop(self):
+        self.stopping.set()
+        self.thread.join()
+
+    def report(self):
+        if self.error is not None:
+            raise self.error
+        if len(self.samples) < 20:
+            raise RuntimeError(f"Too few process-tree samples: {len(self.samples)}")
+        rss = sorted(entry["rss_kib"] for entry in self.samples)
+        first, last = self.samples[0], self.samples[-1]
+        elapsed = last["elapsed_ms"] - first["elapsed_ms"]
+        cpu = last["cpu_ms"] - first["cpu_ms"]
+        if elapsed <= 0 or cpu < 0:
+            raise RuntimeError("Invalid process-tree time counters")
+        return {
+            "elapsed_ms": elapsed,
+            "cpu_tree_ms": round(cpu, 2),
+            "cpu_percent_of_one_core": round(100 * cpu / elapsed, 2),
+            "rss_kib": {"p50": statistics.median(rss), "p95": rss[math.ceil(.95 * len(rss)) - 1]},
+            "sample_count": len(rss),
+            "samples": self.samples,
+        }
 
 
 def terminal_memory(pid, browser, phase):
@@ -312,7 +395,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False):
                    'printf \'span-bench-%04d\\n\' "$n"; n=$((n+1)); sleep .055; done')
         with open(workspace / "app.log", "w+") as log, subprocess.Popen(
             ["taskset", "-c", CPU, binary, *args], env=env, stdout=log, stderr=log,
-        ) as app:
+        ) as app, ExitStack() as observers:
             try:
                 chromium_roles = None
                 title = "^Span" if electron else "^Span$"
@@ -330,8 +413,6 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False):
                     port = port_file.read_text().splitlines()[0]
                     browser = ["/artifacts/node", "prototype/test/prepare-benchmark.mjs", port]
                     chromium_roles, before_terminal = terminal_memory(app.pid, browser, "--wait-for-history")
-                    chromium_roles, quiet_terminal = terminal_memory(app.pid, browser, "--open-terminal")
-                    subprocess.run([*browser, command], check=True, timeout=28)
                 else:
                     xdo("key", "ctrl+shift+h")
                     widget("mouse", "工作台架构评审")
@@ -347,6 +428,13 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False):
                         except subprocess.CalledProcessError:
                             if attempt == 1:
                                 raise
+                if not scroll_trace:
+                    with ResourceSampler(app.pid) as idle:
+                        time.sleep(3)
+                if electron:
+                    chromium_roles, quiet_terminal = terminal_memory(app.pid, browser, "--open-terminal")
+                    subprocess.run([*browser, command], check=True, timeout=28)
+                else:
                     widget("click", "会话页终端面板")
                 time.sleep(.9)
 
@@ -370,6 +458,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False):
                     return {"app": name, **trace_scroll(app, browser, chromium_roles, (pos.x + 365, pos.y + 105, 450, 220))}
                 start_stats = stats(app.pid, chromium_roles)
                 xdo("mousemove", "--window", wid, 650, 240)
+                interaction = observers.enter_context(ResourceSampler(app.pid))
                 scroll = []
                 timeouts = 0
                 for index in range(36):
@@ -428,6 +517,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False):
                     mouse(1, False)
                     screen.sync()
 
+                interaction.stop()
                 end = stats(app.pid, chromium_roles)
                 record = {"app": name, "memory_kib": {key: end[key] for key in
                           ("Pss", "Rss", "Private_Dirty")}, "processes": end["processes"],
@@ -436,7 +526,8 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False):
                           "cpu_main_ms": end["main_cpu_ms"] - start_stats["main_cpu_ms"],
                           "scroll": sample(scroll), "scroll_no_pixel_change": timeouts,
                           "resize_geometry": sample(geometry), "resize_visible": sample(drag),
-                          "resize_error": resize_error}
+                          "resize_error": resize_error,
+                          "resource_usage": {"idle": idle.report(), "scroll_resize_with_terminal": interaction.report()}}
                 if electron:
                     _, active_terminal = terminal_memory(app.pid, browser, "--snapshot")
                     _, after_close = terminal_memory(app.pid, browser, "--close-terminal")
@@ -451,7 +542,10 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False):
                         "settled_2s": after_settle,
                         "after_diagnostic_gc": after_diagnostic_gc,
                     }
-                print(json.dumps(record), flush=True)
+                print(json.dumps({**record, "resource_usage": {
+                    name: {key: value for key, value in phase.items() if key != "samples"}
+                    for name, phase in record["resource_usage"].items()
+                }}), flush=True)
                 return record
             except Exception:
                 log.seek(0)
@@ -560,6 +654,12 @@ elif WIDGET_SOCKET == "--catalog":
             raise SystemExit("Catalog comparison did not reach the expected endpoints or paint.")
 else:
     report["baseline"] = "Span 0.1.0 EL8 x86_64"
+    report["candidate_commit"] = os.environ.get("SPAN_BENCHMARK_COMMIT")
+    report["process_tree_sampling"] = {
+        "interval_ms": RESOURCE_INTERVAL_SECONDS * 1000,
+        "rss": "Sum of Linux /proc/<pid>/stat resident pages with shared pages counted for each process",
+        "cpu": "Process-tree CPU time including reaped children divided by wall-clock phase duration",
+    }
     for target in (BASE, NEXT, NEXT, BASE):
         report["runs"].append(benchmark(*target))
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
