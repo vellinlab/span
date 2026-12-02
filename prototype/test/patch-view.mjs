@@ -49,7 +49,18 @@ async function checkCollapsedFiles(app, page, summary, screenshot) {
     await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom);
     await page.waitForFunction(expected => Math.abs(innerWidth - expected) <= 1, width / zoom);
     await summary.scrollIntoViewIfNeeded();
-    const layout = await summary.evaluate(element => {
+    const layout = await summary.evaluate(async element => {
+      const timeline = element.closest('.timeline');
+      const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      // Wait for the resized transcript to finish following the reply before framing the card.
+      await settle();
+      const view = timeline.getBoundingClientRect();
+      const card = element.getBoundingClientRect();
+      if (card.top < view.top + 8 || card.bottom > view.bottom - 8) {
+        timeline.scrollTop += card.top - view.top - 12;
+        await settle();
+      }
+      const framed = element.getBoundingClientRect();
       const preview = element.querySelector('.patch-file-preview');
       const names = [...preview.querySelectorAll('.file-reference-name')].filter(name => name.getClientRects().length);
       const title = element.querySelector('.card-title').getBoundingClientRect();
@@ -62,10 +73,11 @@ async function checkCollapsedFiles(app, page, summary, screenshot) {
             name.scrollWidth <= name.clientWidth + 1;
         }),
         aligned: Math.abs(row.left - title.left) <= 1 && row.top >= title.bottom - 1,
+        inView: framed.top >= view.top + 8 && framed.bottom <= view.bottom - 4,
         diffMounted: Boolean(element.closest('details').querySelector('.diff-scroll')),
       };
     });
-    assert.deepEqual(layout, { names: filenames.slice(0, count), fits: true, aligned: true, diffMounted: false });
+    assert.deepEqual(layout, { names: filenames.slice(0, count), fits: true, aligned: true, inView: true, diffMounted: false });
     if (screenshot) {
       const png = await app.evaluate(async ({ BrowserWindow }) =>
         (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
