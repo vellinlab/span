@@ -1938,10 +1938,41 @@ try {
   await context.getByText('剩余 73%', { exact: true }).waitFor();
   assert.equal(await contextRing.getAttribute('aria-description'), '剩余 73%');
   assert.equal(await context.getByRole('region', { name: '账号额度', exact: true }).count(), 0);
-  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-context-remaining.png') });
+  assert.equal(await context.getByRole('heading', { name: '会话用量' }).count(), 0);
+  const contextMeter = context.getByRole('progressbar', { name: '上下文', exact: true });
+  assert.deepEqual(await contextMeter.evaluate(meter => [meter.value, meter.max]), [140, 512]);
+  const contextLayout = () => context.evaluate(panel => {
+    const rect = element => element.getBoundingClientRect();
+    const frame = rect(panel);
+    const form = rect(panel.closest('.composer-wrap').querySelector('.composer'));
+    const body = panel.querySelector('.agent-panel-content');
+    const remaining = rect(panel.querySelector('.quota-label'));
+    const amount = rect(panel.querySelector('.usage-value'));
+    const close = panel.querySelector('header > button');
+    const button = rect(close);
+    const stats = [...panel.querySelector('.usage-group dl').children];
+    return {
+      fits: Math.abs(frame.width - Math.min(form.width, 264)) <= 1 && frame.left >= form.left - 1
+        && frame.right <= form.right + 1 && frame.bottom <= form.top && body.scrollWidth === body.clientWidth,
+      inline: Math.abs(remaining.top - amount.top) <= 1 && remaining.right < amount.left,
+      reachable: close.contains(document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)),
+      columns: new Set(stats.map(item => Math.round(rect(item).left))).size,
+    };
+  });
+  assert.deepEqual(await contextLayout(), { fits: true, inline: true, reachable: true, columns: 3 });
+  await captureZoomedWindow(page, '-context-remaining');
+  for (const zoom of [1.25, 2]) {
+    await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom);
+    await page.waitForFunction(({ width, zoom }) => Math.abs(innerWidth * zoom - width) <= 2, { width: originalWidth, zoom });
+    const { fits, inline, reachable } = await contextLayout();
+    assert.ok(fits && inline && reachable, `Context totals and dismissal fit at ${zoom * 100}% zoom.`);
+    await captureZoomedWindow(page, `-context-remaining-${zoom * 100}`);
+  }
   await context.getByRole('button', { name: '关闭面板' }).press('Escape');
   await context.waitFor({ state: 'detached' });
   assert.ok(await contextRing.evaluate(element => document.activeElement === element));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(width => innerWidth === width, originalWidth);
   assert.equal(await composer.inputValue(), settingsDraft);
 
   await composer.fill('/model');
@@ -2041,6 +2072,11 @@ try {
   await page.keyboard.press('Escape');
   await usage.waitFor({ state: 'detached' });
   assert.ok(await composer.evaluate(element => document.activeElement === element));
+  await contextRing.press('Enter');
+  await context.getByText('上限 512', { exact: true }).waitFor();
+  assert.equal(await contextMeter.count(), 0);
+  await context.getByRole('button', { name: '关闭面板' }).press('Escape');
+  await context.waitFor({ state: 'detached' });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
   await composer.fill('/mcp');
