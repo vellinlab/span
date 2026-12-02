@@ -937,6 +937,26 @@ try {
     narrowCommands.fits && narrowCommands.visibleRows >= 5, `Keep five full commands and wrap long descriptions at 125%: ${JSON.stringify(narrowCommands)}`);
   await captureZoomedWindow(page, '-commands-125');
   console.log(`The narrow command menu shows ${narrowCommands.visibleRows} complete entries at 125%.`);
+  await reviewCommand.hover();
+  await composer.press('ArrowDown');
+  const commandSelection = await commandList.evaluate(list => {
+    const active = list.querySelector('button[aria-selected="true"]');
+    const hovered = list.querySelector('button:hover');
+    const marker = getComputedStyle(active, '::before');
+    return {
+      active: active.querySelector('code').textContent,
+      hovered: hovered?.querySelector('code').textContent,
+      fill: getComputedStyle(active).backgroundColor !== 'rgba(0, 0, 0, 0)',
+      marker: marker.content === '""' && marker.inlineSize === '2px' && marker.backgroundColor === 'rgb(194, 219, 201)',
+      hoverOutline: hovered && getComputedStyle(hovered).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        getComputedStyle(hovered).outlineStyle === 'solid',
+    };
+  });
+  assert.deepEqual(commandSelection, { active: '/reasoning', hovered: '/review', fill: true, marker: true, hoverOutline: true });
+  assert.equal(await composer.getAttribute('aria-activedescendant'),
+    await commandList.locator('button[aria-selected="true"]').getAttribute('id'));
+  await captureZoomedWindow(page, '-commands-navigation-125');
+  await composer.press('ArrowUp');
   await composer.press('ArrowUp');
   assert.ok(await activeCommandVisible());
   await composer.fill('/压缩');
