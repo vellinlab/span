@@ -2753,10 +2753,8 @@ summary.extension-heading { cursor: pointer; }
 .excel-toolbar { flex-wrap: nowrap; gap: 8px; }
 .excel-toolbar > select {
   min-inline-size: 64px;
-  max-inline-size: min(46%, 210px);
   text-overflow: ellipsis;
 }
-.excel-toolbar > select:only-child { max-inline-size: min(100%, 210px); }
 .excel-pagination { display: flex; flex: none; align-items: center; gap: 5px; }
 .excel-pagination .document-pagination + .document-pagination {
   border-inline-start: 1px solid var(--line);
@@ -2767,7 +2765,6 @@ summary.extension-heading { cursor: pointer; }
   .excel-toolbar:has(.document-pagination + .document-pagination) {
     flex-wrap: wrap;
     row-gap: 3px;
-    & > select { max-inline-size: 100%; }
     & > .excel-pagination { flex-basis: 100%; }
   }
   .excel-pagination { max-inline-size: 100%; flex-wrap: wrap; }
