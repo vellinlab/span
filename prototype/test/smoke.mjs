@@ -1818,21 +1818,37 @@ try {
   await checkQuotaFill(weeklyQuota, 87);
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-subscription-remaining.png') });
   const originalWidth = await page.evaluate(() => innerWidth);
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
-  await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, originalWidth);
-  assert.ok(await subscription.evaluate(panel => {
+  const compactSubscription = () => subscription.evaluate(panel => {
     const bounds = panel.getBoundingClientRect();
+    const footer = panel.closest('.sidebar-footer').getBoundingClientRect();
     const body = panel.querySelector('.agent-panel-content');
-    return bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0
-      && body.scrollWidth === body.clientWidth && body.scrollHeight === body.clientHeight
-      && [...panel.querySelectorAll('.quota-heading')].every(row => {
-        const [label, percentage] = row.children;
-        const time = label.querySelector('time');
-        return label.getBoundingClientRect().right < percentage.getBoundingClientRect().left
-          && label.offsetHeight === percentage.offsetHeight && time.scrollWidth === time.clientWidth;
-      });
-  }), 'Both plan windows and their reset times fit on one line each at 125% zoom');
-  await captureZoomedWindow(page, '-subscription-125');
+    const labels = [...panel.querySelectorAll('header strong, header .panel-meta')];
+    return {
+      insideSidebar: bounds.left >= footer.left - 1 && bounds.right <= footer.right + 1 && bounds.top >= 0,
+      noScroll: body.scrollWidth === body.clientWidth && body.scrollHeight === body.clientHeight,
+      identityFits: labels.every(label => label.scrollWidth === label.clientWidth),
+      controlsReachable: [...panel.querySelectorAll('header button')].every(button => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return width >= 24 && height >= 24 && button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }),
+      quotaRows: [...panel.querySelectorAll('.quota-heading')].map(row => {
+        const [label, percentage, time] = row.children;
+        const labelBox = label.getBoundingClientRect();
+        const percentBox = percentage.getBoundingClientRect();
+        const timeBox = time.getBoundingClientRect();
+        return Math.abs(labelBox.top - percentBox.top) <= 1 && labelBox.right < percentBox.left
+          && timeBox.top >= percentBox.bottom - 1 && time.scrollWidth === time.clientWidth;
+      }),
+    };
+  });
+  for (const zoom of [1.25, 2]) {
+    await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom);
+    await page.waitForFunction(({ width, zoom }) => Math.abs(innerWidth * zoom - width) <= 2, { width: originalWidth, zoom });
+    assert.deepEqual(await compactSubscription(), {
+      insideSidebar: true, noScroll: true, identityFits: true, controlsReachable: true, quotaRows: [true, true],
+    }, `Subscription and reset times fit inside the sidebar at ${zoom * 100}% zoom.`);
+    await captureZoomedWindow(page, `-subscription-${zoom * 100}`);
+  }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, originalWidth);
   const refreshSubscription = subscription.getByRole('button', { name: '刷新用量', exact: true });

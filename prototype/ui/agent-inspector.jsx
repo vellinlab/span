@@ -20,9 +20,9 @@ function UsageMeter({ label, period, resetTime, amount, valueText = amount, valu
     <div className="quota-heading">
       <span className="quota-label" title={fullLabel}>
         <span className="quota-name">{label}</span>{period && <span className="quota-period">· {period}</span>}
-        {resetTime}
       </span>
       <span className="usage-value">{amount}</span>
+      {resetTime}
     </div>
     {showMeter && <progress aria-label={fullLabel} aria-valuetext={valueText} value={value} max={max} />}
     {children}
