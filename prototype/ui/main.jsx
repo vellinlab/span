@@ -1450,8 +1450,10 @@ function App() {
                     aria-selected={index === activeCommand} onMouseDown={event => event.preventDefault()}
                     onClick={() => submit(name)}>
                     {Icon ? <Icon size={15} aria-hidden="true" /> : <span className="command-icon" aria-hidden="true" />}
-                    <span className="command-description"><strong>{title ?? name}</strong><small>{detail ?? description}</small></span>
-                    {title && <code>{name}</code>}
+                    <span className="command-content">
+                      {title && <code>{name}</code>}
+                      <span className="command-description"><strong>{title ?? name}</strong><small>{detail ?? description}</small></span>
+                    </span>
                   </button>)}
                 </div>}
               </div>
