@@ -3858,7 +3858,7 @@ try {
     await page.locator('.breadcrumb-workspace').filter({ hasText: /^review-workspace$/ }).waitFor();
     assert.ok(await answer.evaluate((reply, filename) => {
       const rows = reply.closest('.rail');
-      const file = [...rows.querySelectorAll('.artifact-result-file .file-reference-name')]
+      const file = [...rows.querySelectorAll('.artifact-result-name')]
         .find(name => name.textContent === filename);
       return file && Boolean(reply.compareDocumentPosition(file) & Node.DOCUMENT_POSITION_FOLLOWING);
     }, artifactName));
@@ -3878,7 +3878,41 @@ try {
     await artifactProcess.press('Enter');
     await transcript.getByText('已查看图片', { exact: true }).waitFor();
     assert.equal(await delivered.count(), 1);
-    console.log('Verified delivered artifacts remain actionable outside folded tool history, with native image preview and keyboard focus.');
+    await artifactProcess.press('Enter');
+
+    await app.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      window.setContentSize(740, 520);
+      window.webContents.setZoomFactor(2);
+    });
+    await page.waitForFunction(() => Math.abs(innerWidth - 370) <= 1 && Math.abs(innerHeight - 260) <= 1);
+    await delivered.scrollIntoViewIfNeeded();
+    const artifactLayout = await delivered.evaluate(card => {
+      const name = card.querySelector('.artifact-result-name');
+      const range = document.createRange();
+      range.selectNodeContents(name);
+      const lines = [...range.getClientRects()];
+      const bounds = name.getBoundingClientRect();
+      const icon = card.querySelector('.artifact-result-icon').getBoundingClientRect();
+      const hit = document.elementFromPoint(icon.left + icon.width / 2, icon.top + icon.height / 2);
+      return {
+        visibleNameLines: lines.filter(line => line.bottom <= bounds.bottom + 1 && line.right <= bounds.right + 1).length,
+        totalNameLines: lines.length,
+        previewLabelHidden: getComputedStyle(card.querySelector('.artifact-result-action > span')).display === 'none',
+        fileType: card.querySelector('.file-type-icon').dataset.fileType,
+        iconClickable: card.contains(hit),
+      };
+    });
+    assert.deepEqual(artifactLayout, {
+      visibleNameLines: 2, totalNameLines: 2, previewLabelHidden: true, fileType: 'image', iconClickable: true,
+    }, 'At 200% the full filename wraps ahead of a compact preview action.');
+    await captureZoomedWindow(page, '-delivered-artifact-200');
+    await delivered.locator('.artifact-result-icon').click();
+    await previewedImage.waitFor();
+    await page.keyboard.press('Escape');
+    await previewedImage.waitFor({ state: 'detached' });
+    assert.ok(await delivered.evaluate(button => button === document.activeElement));
+    console.log('Verified delivered artifacts outside folded tool history, complete compact filenames, and card-wide image preview with restored focus.');
   }
 } finally {
   await app.close();

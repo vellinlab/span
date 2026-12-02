@@ -1076,12 +1076,18 @@ button.transcript-jump:is(:hover, :focus-visible) {
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
+  inline-size: 100%;
   min-height: 56px;
   padding: 7px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
+  color: var(--foreground);
+  text-align: start;
+  text-decoration: none;
 }
+:is(button, a).artifact-result:hover { background: var(--selected); }
+:is(button, a).artifact-result:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .artifact-result-icon {
   display: grid;
   place-items: center;
@@ -1092,29 +1098,33 @@ button.transcript-jump:is(:hover, :focus-visible) {
   color: var(--accent);
 }
 .artifact-result-file { display: grid; min-width: 0; font-size: var(--text-ui); line-height: 18px; }
-.artifact-result-file .file-reference-name { width: fit-content; max-width: 100%; font-weight: 600; white-space: nowrap; }
+.artifact-result-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
 .artifact-result-file small { color: var(--muted); font-size: var(--text-meta); }
-.artifact-result-action {
+.artifact-result-action, .artifact-result-copy {
   display: inline-flex;
   justify-content: center;
   align-items: center;
   gap: 5px;
-  padding: 3px 7px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
   color: var(--accent);
   font-size: var(--text-meta);
   line-height: 20px;
-  text-decoration: none;
   white-space: nowrap;
 }
-.artifact-result-action:hover { background: var(--hover); }
-.artifact-result-action:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.artifact-result-action { margin-inline-end: 2px; }
+.artifact-result-copy { padding: 3px 6px; }
+.artifact-result-copy:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 @container (max-width: 440px) {
   .artifact-result { gap: 7px; min-height: 44px; padding: 5px 7px; }
   .artifact-result-icon { width: 27px; height: 27px; }
   .artifact-result-icon svg { width: 15px; height: 15px; }
-  .artifact-result-file small, .artifact-result-action svg { display: none; }
+  .artifact-result-file small, .artifact-result-action > span { display: none; }
 }
 .user-message .artifact-list { margin-top: 6px; }
 .user-message[data-attachment-only] .artifact-list { margin-top: 0; }
