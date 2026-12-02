@@ -2149,9 +2149,16 @@ button.transcript-jump:is(:hover, :focus-visible) {
   /* Keep the transcript and jump row visible when the short dock leaves little height. */
   .conversation:not(.conversation-empty) .composer-wrap > .composer:has(> .composer-files) {
     display: grid;
-    grid-template-columns: min(36%, 96px) minmax(0, 1fr);
+    grid-template-columns: min(42%, 96px) minmax(0, 1fr);
     column-gap: 6px;
     & > .composer-files { align-self: start; max-height: 28px; margin-block-end: 0; }
+    & > .composer-files .file-reference { gap: 4px; padding-inline: 4px; }
+    & > .composer-files .file-reference > svg { display: none; }
+    /* In this width the trailing fragment can consume the entire label. */
+    & > .composer-files .file-reference-name:has(> span) {
+      display: block;
+      & > span { display: inline; }
+    }
     & > .composer-bar { grid-column: 1 / -1; }
   }
   .composer-wrap:has(#reasoning-panel) > .goal-strip { display: none; }

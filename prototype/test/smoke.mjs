@@ -1470,6 +1470,20 @@ try {
       return document.activeElement === button && tray.scrollTop > 0 &&
         bounds.top >= tray.getBoundingClientRect().top && bounds.bottom <= tray.getBoundingClientRect().bottom;
     }), 'The final attachment can be reached by keyboard inside the compact tray.');
+    const compactFilename = await last.evaluate(button => {
+      const name = button.parentElement.querySelector('.file-reference-name');
+      const prefix = document.createRange();
+      prefix.setStart(name.firstElementChild.firstChild, 0);
+      prefix.setEnd(name.firstElementChild.firstChild, '验收 4'.length);
+      const style = getComputedStyle(name);
+      return {
+        prefix: prefix.toString(),
+        fits: prefix.getBoundingClientRect().right + parseFloat(style.fontSize) <= name.getBoundingClientRect().right,
+        ellipsis: style.display === 'block' && style.textOverflow === 'ellipsis' && name.scrollWidth > name.clientWidth,
+      };
+    });
+    assert.deepEqual(compactFilename, { prefix: '验收 4', fits: true, ellipsis: true },
+      'The opening words and distinguishing number fit before the ellipsis at 200%.');
     await checkCompactComposer(page, 2);
     if (screenshot) {
       const oldAttachmentHeight = await page.addStyleTag({ content: `
