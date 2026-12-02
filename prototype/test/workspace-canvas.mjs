@@ -1047,8 +1047,18 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(await statusFits());
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  const editCommit = await preview.evaluateHandle(panel => ({ ready: new Promise(resolve => {
+    const observer = new MutationObserver(() => {
+      const input = panel.querySelector('.canvas-editor textarea');
+      if (!input) return;
+      observer.disconnect();
+      resolve(input === panel.ownerDocument.activeElement);
+    });
+    observer.observe(panel, { childList: true, subtree: true });
+  }) }));
   await editMode.press('Enter');
-  await editor.waitFor();
+  assert.ok(await editCommit.evaluate(committed => committed.ready), 'The editor receives focus as soon as edit mode mounts.');
+  await editCommit.dispose();
   await canvasTabs.getByRole('button', { name: longDraftName, exact: true }).press('Enter');
   assert.equal(await canvasFilename.inputValue(), longDraftName);
   assert.match(await editor.inputValue(), /并排编辑时保留会话/);
