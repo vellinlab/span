@@ -16,6 +16,7 @@ env:
   FOLLOWING_REPLY_BASELINE: 28b8963cefc13f084686e0d29127ee4232f4f824
   REASONING_BASELINE: c265e68c8f3435cc8e7ef2c1e8f2ea8723fbe8f9
   STREAMING_OUTPUT_BASELINE: 13b84174e13c50c9f17abb3ac50bd353e8115305
+  PROCESS_HISTORY_BASELINE: d5553929c6164e464315b8bbe31fff9b99c4ed8b
   STARTUP_LOADING_BASELINE: 1e852ca2cd02b03ca57003a0a49bf5b9dfbf3a8c
   MARKDOWN_SCROLL_BASELINE: 26f7e71c81c871da8ba9c2210d3af5a81242b3a1
   TERMINAL_REFLOW_BASELINE: 465237544508957d7b634bce14338777ab3b2ccc
@@ -123,6 +124,7 @@ jobs:
             reasoning-following:fec399648c3366d3b5d0c54ff8bb988b94edab96 \
             reasoning-index:21265c804bf11dc827c957c83e0717568e432a89 \
             grouped-history:61fd4ff8aa9a25663864f9191c40c60090533e96 \
+            process-history:"$PROCESS_HISTORY_BASELINE" \
             terminal:"$TERMINAL_RENDERER_BASELINE" \
             terminal-cover:"$TERMINAL_COVER_BASELINE" \
             terminal-window:"$TERMINAL_WINDOW_BASELINE" \
@@ -154,6 +156,7 @@ jobs:
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             -v "$PWD:/work:ro" -v /tmp/span-workbench-artifacts:/artifacts -w /work \
             -v "$RUNNER_TEMP/span-workbench-dnf:/var/cache/dnf" \
+            -e GITHUB_SHA -e PROCESS_HISTORY_BASELINE \
             almalinux:8 bash prototype/test/el8.sh
       - name: Upload the install-tested EL8 preview RPM
         if: always()
@@ -259,6 +262,7 @@ jobs:
             terminal-window:"$TERMINAL_WINDOW_BASELINE" terminal-collapse:"$TERMINAL_COLLAPSE_BASELINE" \
             following-reply:"$FOLLOWING_REPLY_BASELINE" \
             streaming-output:"$STREAMING_OUTPUT_BASELINE" reasoning:"$REASONING_BASELINE" \
+            process-history:"$PROCESS_HISTORY_BASELINE" \
             startup-loading:"$STARTUP_LOADING_BASELINE" markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
             terminal-reflow:"$TERMINAL_REFLOW_BASELINE"; do
             target="${spec%%:*}-baseline"
@@ -324,7 +328,7 @@ jobs:
             | tee windows-workbench-reasoning-following.json || transcript_result=$?
           node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-reasoning-index" --reasoning-index \
             | tee windows-workbench-reasoning-index.json || transcript_result=$?
-          node prototype/test/long-reply.mjs "$binary" "$PWD/streaming-output-baseline/span-preview.exe" \
+          node prototype/test/long-reply.mjs "$binary" "$PWD/process-history-baseline/span-preview.exe" \
             "$PWD/windows-workbench-process-history" --process-history \
             | tee windows-workbench-process-history.json || transcript_result=$?
           node prototype/test/patch-view.mjs "$binary" "$PWD/windows-workbench-patch.png"

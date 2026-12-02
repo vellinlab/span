@@ -254,22 +254,26 @@ function visibleGroups(activity, processes, liveTurnId, ungroupedTurns, openGrou
 }
 
 function groupPrefix(groups, openGroups) {
-  const entries = [];
-  const depthByIndex = new Map();
+  const ranges = [];
+  let count = 0;
   let nextRow = 0;
 
-  function append(entry, depth) {
-    if (depth) depthByIndex.set(entries.length, depth);
-    entries.push(entry);
+  function appendGroup(group, depth) {
+    ranges.push({ start: count, end: count + 1, group, depth });
+    count++;
   }
 
   function appendRows(end, depth = 0) {
-    for (; nextRow < end; nextRow++) append(nextRow, depth);
+    if (end <= nextRow) return;
+    const size = end - nextRow;
+    ranges.push({ start: count, end: count + size, offset: nextRow - count, depth });
+    count += size;
+    nextRow = end;
   }
 
   function appendActivity(group, depth) {
     appendRows(group.start, depth);
-    append(group, depth);
+    appendGroup(group, depth);
     if (openGroups.has(group.key)) appendRows(group.end, depth + 1);
     else nextRow = group.end;
   }
@@ -281,7 +285,7 @@ function groupPrefix(groups, openGroups) {
       continue;
     }
     appendRows(group.start);
-    append(group, 0);
+    appendGroup(group, 0);
     const open = openGroups.has(group.key);
     for (const range of group.ranges) {
       // A failure or result remains in the outer timeline between process ranges.
@@ -295,7 +299,33 @@ function groupPrefix(groups, openGroups) {
       else nextRow = range.end;
     }
   }
-  return { groups, entries, depthByIndex, offset: entries.length - nextRow };
+
+  let current = 0;
+  function rangeAt(index) {
+    if (index < 0 || index >= count) return;
+    // The virtualizer usually reads each range in order. Seek only on a jump.
+    if (index >= ranges[current].start && index < ranges[current].end) return ranges[current];
+    if (index === ranges[current].end) return ranges[++current];
+    let left = 0;
+    let right = ranges.length - 1;
+    while (left < right) {
+      const middle = Math.floor((left + right) / 2);
+      if (ranges[middle].end <= index) left = middle + 1;
+      else right = middle;
+    }
+    current = left;
+    return ranges[current];
+  }
+  const offset = count - nextRow;
+  return {
+    groups, offset,
+    depthAt: index => rangeAt(index)?.depth ?? 0,
+    entryAt(index) {
+      if (index >= count) return index - offset;
+      const range = rangeAt(index);
+      return range && (range.group ?? index + range.offset);
+    },
+  };
 }
 
 export function groupedTimelineLayout(layout, liveTurnId, ungroupedTurns, openGroups) {
@@ -316,12 +346,11 @@ export function groupedTimelineLayout(layout, liveTurnId, ungroupedTurns, openGr
   if (prefix.source?.getItemKey === layout.getItemKey && prefix.source.estimateSize === layout.estimateSize) return prefix.view;
   // The ungrouped tail maps directly to source rows. Appending to a live
   // turn keeps the existing history map and does not allocate tail entries.
-  const { entries, offset, depthByIndex } = prefix;
-  const entryAt = index => index < entries.length ? entries[index] : index - offset;
+  const { offset, depthAt, entryAt } = prefix;
   prefix.source = layout;
   prefix.view = {
-    count: layout.count + offset, depthByIndex,
-    sourceIndex: index => entryAt(index),
+    count: layout.count + offset, depthAt,
+    sourceIndex: entryAt,
     getItemKey(index) {
       const entry = entryAt(index);
       return typeof entry === 'number' ? layout.getItemKey(entry) : entry?.key;

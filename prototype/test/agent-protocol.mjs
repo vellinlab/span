@@ -390,7 +390,8 @@ test('completed activity groups preserve chronology and exclude failure, prose a
   const expanded = groupedTimelineLayout(layout, undefined, empty, new Set([group.key]));
   assert.equal(expanded.count, rows.length + 1);
   assert.deepEqual(Array.from({ length: rows.length }, (_, index) => expanded.rowAt(rows, index + 1)), rows);
-  assert.deepEqual([...expanded.depthByIndex.keys()], [1, 2, 3, 4]);
+  assert.deepEqual(Array.from({ length: expanded.count }, (_, index) => expanded.depthAt(index)),
+    [0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
 
   const update = item => applyTimeline(rows, [{ kind: 'item', item, final: true }]);
   assert.equal(timelineLayout(update({ ...prose, text: 'Changed prose' })), layout);
@@ -413,7 +414,7 @@ test('live commands reuse earlier group mappings until a history change affects 
   const view = groupedTimelineLayout(next, 'live', plain, open);
   assert.equal(next.groups.length, 2);
   assert.equal(next.groups[0], initial.groups[0]);
-  assert.equal(view.depthByIndex, opened.depthByIndex);
+  assert.equal(view.depthAt, opened.depthAt);
   assert.deepEqual(Array.from({ length: live.length }, (_, i) => view.rowAt(live, i + 1)), live);
   assert.deepEqual(Array.from({ length: live.length }, (_, i) => view.getItemKey(i + 1)), live.map(row => row.key));
 
@@ -458,7 +459,8 @@ test('a completed answer folds the turn process while keeping results and errors
   assert.deepEqual(group.ranges, [{ start: 1, end: 3 }, { start: 4, end: 5 }, { start: 6, end: 7 }]);
   const open = groupedTimelineLayout(layout, undefined, empty, new Set([group.key]));
   assert.deepEqual(ids(open, rows), ['question', 'turn-process', ...items.slice(1).map(row => row.id)]);
-  assert.deepEqual([...open.depthByIndex.keys()], [2, 3, 5, 7]);
+  assert.deepEqual(Array.from({ length: open.count }, (_, index) => open.depthAt(index)),
+    [0, 0, 1, 1, 0, 1, 0, 1, 0, 0]);
   const restored = historyRows([{ id: turnId, run, rows: items }]);
   assert.deepEqual(ids(groupedTimelineLayout(timelineLayout(restored), undefined, empty, empty), restored), ids(collapsed, rows));
 
@@ -513,7 +515,15 @@ test('an expanded process summarizes consecutive activity without hiding its fai
   const expanded = visible([process.key, mixed.key]);
   assert.deepEqual(ids(expanded),
     ['question', 'turn-process', 'activity-group', 'a', 'b', 'c', 'read', 'failure', 'activity-group', 'done', 'next-answer']);
-  assert.deepEqual([...expanded.depthByIndex], [[2, 1], [3, 2], [4, 2], [5, 2], [6, 2], [8, 1]]);
+  const depths = [0, 0, 1, 2, 2, 2, 2, 0, 1, 0, 0];
+  const expandedRows = Array.from({ length: expanded.count }, (_, index) => expanded.rowAt(rows, index));
+  for (const index of [8, 2, 6, 10, 0, 7, 3, 1, 9, 4, 5]) {
+    assert.equal(expanded.depthAt(index), depths[index]);
+    assert.equal(expanded.getItemKey(index), expandedRows[index].key);
+    const entry = expanded.sourceIndex(index);
+    assert.equal(expanded.estimateSize(index),
+      typeof entry === 'number' ? layout.estimateSize(entry) : entry.kind === 'turn-process' ? 32 : 34);
+  }
   assert.deepEqual([mixed.commands, tools.commands], [3, 0]);
   assert.deepEqual(ids(visible([process.key], [turnId])), ['question', 'turn-process', ...items.slice(1).map(item => item.id), 'next-answer']);
   assert.equal(visible([], [], turnId), layout);

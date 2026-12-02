@@ -870,6 +870,11 @@ async function check(binary, label, trial) {
       const viewport = await readViewport();
       return { viewport, ...await checkReasoning(app, page, composer, transcript, profile, rendererPid, label, trial) };
     }
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Performance.enable');
+    const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics
+      .map(({ name, value }) => [name, value]));
+    let processDisclosure;
     if (processHistory) {
       const group = transcript.getByRole('button', { name: /任务过程.*用时 3 分 18 秒/ }).last();
       const progress = transcript.getByText('复核第 160 项的步骤 000。', { exact: true });
@@ -889,8 +894,20 @@ async function check(binary, label, trial) {
       }
       if (screenshot && trial === 0) await page.screenshot({ path: `${screenshot}-${label}-closed.png` });
       await group.scrollIntoViewIfNeeded();
+      await settleFrame(page);
+      const beforeDisclosure = await metrics();
+      const requestedAt = performance.now();
       await group.press('Enter');
       await progress.waitFor();
+      const firstVisibleMs = performance.now() - requestedAt;
+      await settleFrame(page);
+      const afterDisclosure = await metrics();
+      processDisclosure = {
+        firstVisibleMs,
+        scriptMs: (afterDisclosure.ScriptDuration - beforeDisclosure.ScriptDuration) * 1000,
+        rendererCpuMs: (afterDisclosure.ProcessTime - beforeDisclosure.ProcessTime) * 1000,
+        mountedRows: await transcript.locator('.message[data-empty="false"]').count(),
+      };
       assert.equal(await group.getAttribute('aria-expanded'), 'true');
       assert.ok(await group.evaluate(element => element === document.activeElement));
       if (label === 'candidate') {
@@ -1013,10 +1030,6 @@ async function check(binary, label, trial) {
       observer.observe(parent, { childList: true, subtree: true, characterData: true });
       return () => { observer.disconnect(); return { mutationBatches, maxBatchGapMs }; };
     });
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Performance.enable');
-    const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics
-      .map(({ name, value }) => [name, value]));
     const startMemory = await rendererMemory(app, rendererPid);
     const start = await metrics();
     const fragment = transcript.getByText(lastFragment, { exact: true });
@@ -1131,7 +1144,7 @@ async function check(binary, label, trial) {
       await settleFrame(page);
       afterGcMemory = { ...await rendererMemory(app, rendererPid), usedHeapBytes: (await metrics()).JSHeapUsedSize };
     }
-    return { label, following, grouped, mutationBatches, maxBatchGapMs, typing, windowResize,
+    return { label, following, grouped, processDisclosure, mutationBatches, maxBatchGapMs, typing, windowResize,
       startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
       startMemory: { ...startMemory, usedHeapBytes: start.JSHeapUsedSize },
       endMemory: { ...endMemory, usedHeapBytes: end.JSHeapUsedSize },
@@ -1157,4 +1170,6 @@ for (let trial = 0; trial < (baseline ? 2 : 1); trial++) {
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   reasoningIndex ? 'reasoning-index' : reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
   processHistory ? 'process-history' : undefined;
-console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, trials }, null, 2));
+console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor,
+  ...(processHistory && { baselineRenderer: process.env.PROCESS_HISTORY_BASELINE, candidateCommit: process.env.GITHUB_SHA }),
+  trials }, null, 2));
