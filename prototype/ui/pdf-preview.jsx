@@ -41,6 +41,7 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
   }, [scroll]);
 
   useEffect(() => {
+    const surface = paper.current;
     let active = true;
     let port;
     let worker;
@@ -63,6 +64,9 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
     }
     return () => {
       active = false;
+      const canvas = surface.firstElementChild;
+      if (canvas) canvas.width = 0;
+      paintedRaster.current = null;
       const release = () => { worker?.destroy(); port?.terminate(); };
       if (!task) {
         release();
@@ -107,7 +111,7 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
         annotationMode: AnnotationMode.DISABLE });
       return renderTask.promise;
     }).then(() => {
-      if (!active || !target) return;
+      if (!active || !target || !paper.current) return;
       const previous = paper.current.firstElementChild;
       paper.current.replaceChildren(target);
       if (previous) previous.width = 0;
