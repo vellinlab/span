@@ -256,6 +256,17 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const wideToolbar = await toolbarLayout();
   assert.ok(wideToolbar.singleRow && wideToolbar.pagingAligned && wideToolbar.fits, JSON.stringify(wideToolbar));
   await captureZoomed('-excel-preview-scrolled-125');
+  if (screenshot) {
+    const previousToolbar = await page.addStyleTag({ content: `
+      .excel-toolbar { flex-wrap: wrap; gap: 4px; }
+      .excel-toolbar > select { min-inline-size: 0; max-inline-size: 100%; text-overflow: clip; }
+      .excel-pagination { display: contents; }
+      .excel-pagination .document-pagination + .document-pagination { border: 0; padding-inline-start: 0; }
+      .excel-pagination .document-pagination > span { font-variant-numeric: normal; white-space: normal; }
+    ` });
+    try { await captureZoomed('-excel-preview-scrolled-before-125'); }
+    finally { await previousToolbar.evaluate(element => element.remove()); }
+  }
   const sheetPaneWidth = await preview.evaluate(element => element.offsetWidth);
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
