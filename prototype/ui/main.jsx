@@ -1531,7 +1531,7 @@ function App() {
           {!previewOverlay && !preview.parked && <PreviewGrip />}
           <header className={workspaceCanvases.length ? 'preview-tab-header' : undefined}>
             {workspaceCanvases.length ? <CanvasTabs tabs={workspaceCanvases} active={previewTabId}
-              previewName={previewName} previewPath={previewPath} select={selectCanvasTab} /> : <>
+              previewName={previewName} previewPath={previewPath} previewRoot={preview.root} select={selectCanvasTab} /> : <>
               <WorkspaceFileIcon path={previewPath ?? ''} kind={preview.kind} size={16} />
               <div className="preview-location">
                 <strong><FileReferenceName name={previewName || '未命名画布'} path={previewPath ?? ''} preserveExtension="short" /></strong>

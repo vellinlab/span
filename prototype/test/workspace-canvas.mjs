@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 import { samplePng } from './clipboard-image.mjs';
@@ -111,6 +111,13 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     'xl/worksheets/sheet1.xml': sheetData('表格验收'),
     'xl/worksheets/sheet2.xml': sheetData('第二张工作表', resultRows),
   });
+  const sharedName = '交付清单.md';
+  const deliveryFolder = '发布验收';
+  await Promise.all(['Windows', 'EL8'].map(async platform => {
+    const folder = join(workspace, deliveryFolder, platform);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, sharedName), `# ${platform} 发布清单\n\n核对当前平台的安装包。\n`);
+  }));
   await Promise.all([
     writeFile(join(workspace, 'runner.js'), script.replaceAll('\n', '\r\n')),
     writeFile(join(workspace, 'release-check.js'), longCode.replaceAll('\n', '\r\n')),
@@ -703,7 +710,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     text.selectNodeContents(label);
     const lines = [...text.getClientRects()];
     const bounds = label.getBoundingClientRect();
-    const row = label.parentElement.getBoundingClientRect();
+    const row = label.closest('button').getBoundingClientRect();
     return lines.length > 1 && lines.every(line => line.left >= bounds.left - 1 && line.right <= bounds.right + 1 &&
       line.top >= row.top && line.bottom <= row.bottom);
   }), 'The picker wraps the complete filename inside its row beside the status and check mark.');
@@ -874,5 +881,79 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-file-reading.png') });
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
   await preview.waitFor({ state: 'detached' });
+
+  await open(deliveryFolder);
+  await open('Windows');
+  await open(sharedName);
+  const platformHeading = platform => preview.getByRole('heading', { name: `${platform} 发布清单`, exact: true });
+  await platformHeading('Windows').waitFor();
+  await pin.press('Enter');
+  assert.equal(await canvasTabs.getByRole('button', { name: sharedName, exact: true }).count(), 1);
+  const parentFolder = sidebar.getByRole('button', { name: '上一级', exact: true });
+  await parentFolder.press('Enter');
+  await open('EL8');
+  await open(sharedName);
+  await platformHeading('EL8').waitFor();
+  assert.equal(await canvasTabs.locator('[aria-current="true"] .canvas-tab-directory').textContent(), 'EL8');
+  await pin.press('Enter');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
+  const matchingTab = (container, platform) => container.getByRole('button', {
+    name: `${sharedName} · ${deliveryFolder}/${platform}`, exact: true,
+  });
+  const pinnedTab = matchingTab(canvasTabs, 'EL8');
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  assert.equal(await pinnedTab.getAttribute('aria-pressed'), 'true');
+  await page.waitForFunction(tab => {
+    const bounds = tab.getBoundingClientRect();
+    const strip = tab.parentElement.getBoundingClientRect();
+    return bounds.left >= strip.left - 1 && bounds.right <= strip.right + 1;
+  }, await pinnedTab.elementHandle());
+  const tabDirectory = pinnedTab.locator('.canvas-tab-directory');
+  assert.equal(await tabDirectory.textContent(), 'EL8');
+  assert.ok(await tabDirectory.evaluate(directory => {
+    const tab = directory.closest('button');
+    const name = tab.querySelector('.file-reference-name');
+    return directory.scrollWidth === directory.clientWidth && tab.getBoundingClientRect().height <= 26 &&
+      directory.getBoundingClientRect().right <= name.getBoundingClientRect().left;
+  }), 'The distinguishing directory fits before the filename without adding a header row.');
+  await tabSwitch.press('Enter');
+  await tabPicker.waitFor();
+  const windowsTab = matchingTab(tabPicker, 'Windows');
+  const el8Tab = matchingTab(tabPicker, 'EL8');
+  for (const [button, platform] of [[windowsTab, 'Windows'], [el8Tab, 'EL8']]) {
+    assert.equal(await button.locator('.canvas-tab-name').textContent(), sharedName);
+    assert.equal(await button.locator('.canvas-tab-directory').textContent(), `${deliveryFolder}/${platform}`);
+    assert.ok(await button.evaluate(row => {
+      const name = row.querySelector('.canvas-tab-name').getBoundingClientRect();
+      const directory = row.querySelector('.canvas-tab-directory').getBoundingClientRect();
+      return directory.top >= name.bottom && Math.abs(directory.left - name.left) <= 1 &&
+        directory.bottom <= row.getBoundingClientRect().bottom;
+    }), 'The tab picker keeps the location below its filename.');
+  }
+  if (screenshot) {
+    const hideLocations = await page.addStyleTag({ content: '.canvas-tab-directory { display: none; }' });
+    try { await captureZoomed('-matching-preview-tabs-before-125'); }
+    finally { await hideLocations.evaluate(element => element.remove()); }
+  }
+  await captureZoomed('-matching-preview-tabs-125');
+  await page.waitForFunction(() => document.activeElement.matches('.canvas-tab-picker [aria-pressed="true"]'));
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(await windowsTab.evaluate(tab => tab === document.activeElement));
+  await page.keyboard.press('Enter');
+  await tabPicker.waitFor({ state: 'hidden' });
+  await platformHeading('Windows').waitFor();
+  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await platformHeading('EL8').waitFor();
+  assert.equal(await canvasTabs.getByRole('button', { name: sharedName, exact: true }).count(), 1);
+  await grip.dblclick();
+  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await preview.waitFor({ state: 'detached' });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(width => innerWidth === width, windowWidth);
+  await parentFolder.press('Enter');
+  await parentFolder.press('Enter');
+  await sidebar.getByRole('button', { name: deliveryFolder, exact: true }).waitFor();
   console.log('Verified native workspace previews for PDF, DOCX, XLSX and highlighted code, plus editable Canvas tabs, save, and external file conflicts.');
 }
