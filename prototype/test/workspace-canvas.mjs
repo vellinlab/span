@@ -528,6 +528,13 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const previewMode = mode.getByRole('button', { name: '预览', exact: true });
   await editor.waitFor();
   assert.equal(await editor.inputValue(), script);
+  const editorType = () => editor.evaluate(element => {
+    const { fontFamily, fontSize, lineHeight } = getComputedStyle(element);
+    const text = document.createElement('canvas').getContext('2d');
+    text.font = `${fontSize} ${fontFamily}`;
+    return { fontFamily, fontSize, lineHeight, widthRatio: text.measureText('WWWW').width / text.measureText('iiii').width };
+  });
+  assert.ok(Math.abs((await editorType()).widthRatio - 1) < 0.01, 'Code editing uses fixed-width glyphs.');
   const edited = script.replace('7', '19');
   await editor.fill(edited);
   await editor.press('Control+s');
@@ -535,7 +542,13 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await readFile(join(workspace, 'runner.js'), 'utf8'), edited.replaceAll('\n', '\r\n'));
   await preview.getByRole('button', { name: '新建画布', exact: true }).click();
   await preview.getByRole('textbox', { name: '文件名', exact: true }).fill('验收文稿.md');
-  await editor.fill('# 工作区画布\n\n并排编辑时保留会话。\n');
+  await editor.fill([
+    '# 工作区画布', '',
+    '并排编辑时保留会话。发布前对照 Windows 和 EL8 两份验收记录，确认 Canvas 和文件预览可以同时使用。', '',
+    '## 交付前复查', '',
+    '- 打开 Markdown 文稿，核对中文与 English 的换行。',
+    '- 用 Control+S 保存，再从工作区打开同一份文件。', '',
+  ].join('\n'));
   await canvasTabs.getByRole('button', { name: 'runner.js', exact: true }).click();
   assert.equal(await editor.inputValue(), edited);
   await canvasTabs.getByRole('button', { name: '验收文稿.md', exact: true }).click();
@@ -689,6 +702,14 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(await tabRowAligned(), 'The overflow tab row stays aligned at 125% zoom.');
   assert.ok(await narrowNamingToolbar(132), 'A new Canvas keeps its name, view controls, and save action on one row at 125%.');
   await captureZoomed('-workspace-canvas-long-tab-125');
+  await editor.press('Control+Home');
+  assert.ok((await editorType()).widthRatio > 1.5, 'Markdown editing uses proportional glyphs at 125% zoom.');
+  await captureZoomed('-workspace-canvas-editor-125');
+  if (screenshot) {
+    const originalType = await page.addStyleTag({ content: '.canvas-editor[data-format="markdown"] textarea { font: 12px / 20px var(--mono); }' });
+    try { await captureZoomed('-workspace-canvas-editor-before-125'); }
+    finally { await originalType.evaluate(element => element.remove()); }
+  }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
   await waitForVisibleDraftTab();
@@ -771,9 +792,14 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     const right = bounds.right - parseFloat(style.paddingRight);
     return { left, right };
   });
+  const sourceType = await editorType();
   await previewMode.click();
   const renderedCanvas = preview.getByRole('region', { name: '画布预览', exact: true }).locator('.canvas-rendered');
   await renderedCanvas.getByRole('heading', { name: '工作区画布', exact: true }).waitFor();
+  assert.ok(await renderedCanvas.locator('.prose').evaluate((prose, source) => {
+    const { fontFamily, fontSize, lineHeight } = getComputedStyle(prose);
+    return fontFamily === source.fontFamily && fontSize === source.fontSize && lineHeight === source.lineHeight;
+  }, sourceType), 'The Markdown editor and preview share body typography.');
   assert.ok(await renderedCanvas.locator('.prose').evaluate((prose, source) => {
     const { left, right, width } = prose.getBoundingClientRect();
     return width === 736 && Math.abs(left - source.left) <= 1 && Math.abs(right - source.right) <= 1;
