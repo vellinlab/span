@@ -2733,6 +2733,8 @@ summary.extension-heading { cursor: pointer; }
 .document-pagination .icon-button { width: 24px; height: 24px; }
 .word-preview img { display: block; max-width: 100%; height: auto; }
 .word-preview .table-scroll > table { overflow-wrap: anywhere; }
+.word-preview :is(th, td) > p { margin-block: 0; }
+.word-preview :is(th, td) > p + p { margin-block-start: 4px; }
 .word-preview .table-scroll:has(> table > :is(thead, tbody) > tr > :nth-child(4)) {
   inline-size: 100%;
   & > table > :is(thead, tbody) > tr > :is(th, td):not([colspan]) { min-inline-size: 7em; }

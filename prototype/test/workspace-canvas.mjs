@@ -81,8 +81,14 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     ...Array.from({ length: 70 }, (_, index) => `const result${index + 1} = verify(workspace);`),
     '',
   ].join('\n');
-  const wordRow = values => '<w:tr>' + values.map(text =>
-    `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`).join('') + '</w:tr>';
+  const wordParagraph = text => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  const wordRow = (cells, header = false) => `<w:tr>
+    ${header ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}
+    ${cells.map(value => {
+      const paragraphs = Array.isArray(value) ? value : [value];
+      return `<w:tc>${paragraphs.map(wordParagraph).join('')}</w:tc>`;
+    }).join('')}
+  </w:tr>`;
   const wordFile = officeFile('word/document.xml', {
     'word/document.xml': `<w:document xmlns:w="${word}" xmlns:r="${documentRels}"><w:body>
       <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>画布文档验收</w:t></w:r></w:p>
@@ -90,8 +96,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       <w:tbl>${wordRow(['Word 表格', '发布验收'])}</w:tbl>
       <w:p><w:r><w:t>安装验收记录</w:t></w:r></w:p>
       <w:tbl>
-        ${wordRow(['目标平台', '检查场景', '安装结果', '耗时', '记录位置'])}
-        ${wordRow(['Windows', '解压启动', '通过', '24 秒', 'Windows 安装日志'])}
+        ${wordRow(['目标平台', '检查场景', '安装结果', '耗时', '记录位置'], true)}
+        ${wordRow(['Windows', ['解压启动', '检查首屏'], '通过', '24 秒', 'Windows 安装日志'])}
         ${wordRow(['EL8', 'RPM 安装', '通过', '28 秒', 'EL8 安装日志'])}
       </w:tbl>
       <w:p><w:r><w:t>结论：两个安装包均可启动。</w:t></w:r></w:p>
@@ -238,6 +244,26 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       scroll.clientWidth === prose.clientWidth && scroll.scrollWidth > scroll.clientWidth &&
       [...row.cells].every(cell => cell.getBoundingClientRect().width >= 83);
   }), 'Wide Word tables preserve cell measure and scroll independently in a 252px pane.');
+  await wordTable.getByRole('columnheader', { name: '目标平台', exact: true }).waitFor();
+  const wordTableLayout = () => wordTable.evaluate(scroll => {
+    const table = scroll.querySelector('table');
+    const head = table.tHead.rows[0].cells[0];
+    const cell = table.tBodies[0].rows[0].cells[1];
+    const [first, second] = cell.querySelectorAll('p');
+    const outside = scroll.previousElementSibling;
+    return {
+      height: table.getBoundingClientRect().height,
+      gap: second.getBoundingClientRect().top - first.getBoundingClientRect().bottom,
+      headerWeight: Number(getComputedStyle(head).fontWeight),
+      bodyWeight: Number(getComputedStyle(cell).fontWeight),
+      outsideMargin: getComputedStyle(outside).marginBlockEnd,
+    };
+  });
+  const compactWordRows = await wordTableLayout();
+  assert.ok(compactWordRows.headerWeight > compactWordRows.bodyWeight,
+    'The heading row rendered from the Word table is visually distinct.');
+  assert.ok(Math.abs(compactWordRows.gap - 4) <= 0.5, 'Separate paragraphs in a table cell keep a readable gap.');
+  assert.equal(compactWordRows.outsideMargin, '12px', 'Document paragraphs retain their normal spacing.');
   await wordReader.press('Tab');
   assert.ok(await wordTable.evaluate(scroll => document.activeElement === scroll && scroll.matches(':focus-visible')));
   for (let index = 0; index < 10; index++) await page.keyboard.press('ArrowRight');
@@ -247,6 +273,16 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await wordTable.evaluate(scroll => { scroll.scrollLeft = 0; scroll.blur(); });
   await captureZoomed('-word-table-125');
   if (screenshot) {
+    const originalSpacing = await page.addStyleTag({ content: `
+      .word-preview :is(th, td) > p { margin-block: 0 12px !important; }
+    ` });
+    try {
+      const originalWordRows = await wordTableLayout();
+      assert.ok(originalWordRows.height - compactWordRows.height >= 30);
+      await captureZoomed('-word-row-spacing-before-125');
+    } finally {
+      await originalSpacing.evaluate(element => element.remove());
+    }
     const originalTable = await page.addStyleTag({ content: `
       .word-preview .table-scroll { display: contents; }
       .word-preview .table-scroll > table { inline-size: auto; }
