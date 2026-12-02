@@ -1808,6 +1808,56 @@ try {
   await page.keyboard.press('Escape');
   await permissionPanel.waitFor({ state: 'detached' });
   assert.ok(await quickPermissions.evaluate(button => button === document.activeElement));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
+  await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
+  await quickPermissions.press('Enter');
+  await selectedPermission.getByText('只读', { exact: true }).waitFor();
+  const compactPermissionLayout = () => fullAccess.evaluate(option => {
+    const list = option.parentElement;
+    const panel = list.closest('.permission-picker');
+    const conversation = panel.closest('.conversation');
+    const bounds = element => element.getBoundingClientRect();
+    const row = bounds(option);
+    const viewport = bounds(list);
+    const description = option.querySelector('small');
+    const caption = bounds(description);
+    return {
+      focused: option === document.activeElement,
+      rowFits: row.top >= viewport.top - 1 && row.bottom <= viewport.bottom + 1,
+      descriptionFits: description.scrollWidth === description.clientWidth &&
+        description.scrollHeight === description.clientHeight &&
+        description.contains(document.elementFromPoint(caption.left + 2, caption.bottom - 2)),
+      withinConversation: bounds(panel).top >= bounds(conversation).top && bounds(panel).bottom <= bounds(conversation).bottom,
+      listHeight: viewport.height,
+    };
+  });
+  if (screenshot) {
+    const oldListHeight = await page.addStyleTag({ content: `
+      .runtime-picker.permission-picker { inset-block-end: 5px; max-height: min(100% - 10px, 315px); }
+    ` });
+    try {
+      await page.keyboard.press('End');
+      const before = await compactPermissionLayout();
+      assert.ok(!before.rowFits, `The old list clips the complete permission at 200%: ${JSON.stringify(before)}`);
+      await captureZoomedWindow(page, '-composer-permissions-before-200');
+    } finally {
+      await oldListHeight.evaluate(element => element.remove());
+    }
+  }
+  await page.keyboard.press('Home');
+  await page.keyboard.press('End');
+  const compactPermission = await compactPermissionLayout();
+  assert.ok(compactPermission.focused && compactPermission.rowFits && compactPermission.descriptionFits &&
+    compactPermission.withinConversation,
+    `At 200% the full access option and its consequences fit inside the conversation: ${JSON.stringify(compactPermission)}`);
+  console.log(`The 200% permission menu leaves ${compactPermission.listHeight}px for its choices and shows the full access description.`);
+  await captureZoomedWindow(page, '-composer-permissions-200');
+  await page.keyboard.press('Escape');
+  await permissionPanel.waitFor({ state: 'detached' });
+  assert.ok(await quickPermissions.evaluate(button => button === document.activeElement));
+  assert.equal(await quickPermissions.getAttribute('aria-description'), '只读');
+  assert.equal(await composer.inputValue(), settingsDraft);
+  assert.deepEqual(await composer.evaluate(element => [element.selectionStart, element.selectionEnd]), [2, 6]);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
   await runtime.press('Enter');

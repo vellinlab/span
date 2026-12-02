@@ -1868,13 +1868,13 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .runtime-choices button[aria-selected="true"] { background: var(--selected); }
 .runtime-choices button[aria-selected="true"] svg { color: var(--accent); }
 .runtime-choices button:focus-visible { outline-width: 1px; outline-offset: -1px; }
-.runtime-picker[data-view="models"] {
-  --runtime-picker-width: 288px;
-  --model-picker-min-height: min(136px, 100cqb - 16px);
+.runtime-picker:is([data-view="models"], .permission-picker) {
+  --list-min-height: min(136px, 100cqb - 16px);
   /* Let the open list overlap the draft when the terminal leaves too little room above it. */
-  inset-block-end: min(5px, 100% - 8px - var(--model-picker-min-height));
-  max-height: min(315px, max(100% - 10px, var(--model-picker-min-height)));
+  inset-block-end: min(5px, 100% - 8px - var(--list-min-height));
+  max-height: min(315px, max(100% - 10px, var(--list-min-height)));
 }
+.runtime-picker[data-view="models"] { --runtime-picker-width: 288px; }
 .runtime-picker[data-view="models"] .runtime-choices { scroll-padding-block: 5px; }
 .runtime-picker[data-view="models"] .runtime-choices button {
   display: grid;
