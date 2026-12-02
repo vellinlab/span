@@ -35,6 +35,7 @@ const TerminalPanel = lazy(() => import('./terminal.jsx').then(module => ({ defa
 const PdfPreview = lazy(() => import('./pdf-preview.jsx'));
 const OfficePreview = lazy(() => import('./office-preview.jsx'));
 const documentKinds = new Set(['pdf', 'docx', 'xlsx']);
+const initialDocumentView = {};
 const imageScales = [25, 50, 75, 100, 125, 150, 200];
 const connectionLabels = { ready: '已连接', connecting: '正在连接', offline: '连接断开' };
 const routeLabels = { shared: '共享后台', stdio: '独立进程', fixture: '演示数据', remote: '远程服务' };
@@ -413,9 +414,10 @@ function App() {
 
   const documentScope = preview?.scope;
   const documentTab = preview?.pinnedId;
-  const documentScroll = preview?.kind === 'xlsx' || preview?.kind === 'pdf';
-  const wrapCode = preview?.kind === 'text' && Boolean(preview.view?.wrapCode);
-  const imageScale = preview?.kind === 'image' ? preview.view?.imageScale : undefined;
+  const previewKind = preview?.kind;
+  const documentScroll = previewKind === 'xlsx' || previewKind === 'pdf';
+  const wrapCode = previewKind === 'text' && Boolean(preview.view?.wrapCode);
+  const imageScale = previewKind === 'image' ? preview.view?.imageScale : undefined;
   const updateDocumentView = useCallback(patch => {
     if (documentScroll) {
       const saved = tabPosition(documentTab);
@@ -426,12 +428,12 @@ function App() {
       ? { ...current, view: { ...current.view, ...patch }, position: documentScroll ? undefined : current.position }
       : current);
   }, [documentScope, documentTab, documentScroll, tabPosition]);
-  const rememberPreviewScroll = documentTab ? event => {
+  const rememberPreviewScroll = useMemo(() => documentTab ? event => {
     const saved = tabPosition(documentTab);
     const reader = event.currentTarget;
-    if (saved) saved.reading = preview?.kind === 'text' ? previewPosition(reader)
+    if (saved) saved.reading = previewKind === 'text' ? previewPosition(reader)
       : { top: reader.scrollTop, left: reader.scrollLeft };
-  } : undefined;
+  } : undefined, [documentTab, previewKind, tabPosition]);
   function toggleCodeWrap() {
     const reader = previewReader.current;
     if (!reader) return;
@@ -1586,9 +1588,9 @@ function App() {
               : preview.kind === 'markdown' ? <FileMarkdown text={preview.data} parked={Boolean(preview.parked)}
                 preserveSelection={preview.preserveSelection} onBodyReady={restoreTextPosition} />
               : documentKinds.has(preview.kind) ? !preview.parked && <Suspense fallback={<p role="status">正在打开文档…</p>}>
-                {preview.kind === 'pdf' ? <PdfPreview data={preview.data} view={preview.view ?? {}} update={updateDocumentView}
+                {preview.kind === 'pdf' ? <PdfPreview data={preview.data} view={preview.view ?? initialDocumentView} update={updateDocumentView}
                   scroll={previewReader} onScroll={rememberPreviewScroll} onReady={restoreDocumentPosition} />
-                  : <OfficePreview kind={preview.kind} data={preview.data} view={preview.view ?? {}}
+                  : <OfficePreview kind={preview.kind} data={preview.data} view={preview.view ?? initialDocumentView}
                     update={updateDocumentView} onReady={restoreDocumentPosition}
                     scroll={documentScroll ? previewReader : undefined} onScroll={rememberPreviewScroll} />}
               </Suspense> : <TextFile path={preview.path} text={preview.data} wrap={wrapCode} onReady={restoreTextPosition} />}
