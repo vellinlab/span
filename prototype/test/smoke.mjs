@@ -25,14 +25,28 @@ const app = await electron.launch({
   env: { ...process.env, SPAN_PREVIEW_PROFILE: profile, SPAN_PREVIEW_STREAM_GATE: profile },
 });
 
-async function captureZoomedWindow(page, suffix) {
+async function captureZoomedWindow(page, suffix, verifyFrame) {
   if (!screenshot) return;
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const png = await app.evaluate(async ({ BrowserWindow }) => {
-    const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
-    return image.toPNG().toString('base64');
-  });
+  const deadline = performance.now() + 1500;
+  let png;
+  let failure;
+  do {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    png = await app.evaluate(async ({ BrowserWindow }) => {
+      const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
+      return image.toPNG().toString('base64');
+    });
+    try {
+      await verifyFrame?.(png);
+      failure = undefined;
+    } catch (error) {
+      if (!(error instanceof assert.AssertionError)) throw error;
+      failure = error;
+    }
+    // A capture immediately after changing zoom can still contain the old compositor frame.
+  } while (failure && performance.now() < deadline);
   await writeFile(screenshot.replace(/\.png$/, suffix + '.png'), Buffer.from(png, 'base64'));
+  if (failure) throw failure;
   return png;
 }
 
@@ -2110,6 +2124,9 @@ try {
     const rect = element => element.getBoundingClientRect();
     const frame = rect(panel);
     const form = rect(panel.closest('.composer-wrap').querySelector('.composer'));
+    const conversation = rect(panel.closest('.conversation'));
+    const short = conversation.height <= 175;
+    const bottomLimit = short ? rect(panel.closest('.composer-wrap').querySelector('.composer-bar')).top : form.top;
     const body = panel.querySelector('.agent-panel-content');
     const viewport = rect(body);
     const remaining = rect(panel.querySelector('.quota-label'));
@@ -2120,23 +2137,36 @@ try {
     const stats = [...panel.querySelector('.usage-group dl').children];
     return {
       fits: Math.abs(frame.width - Math.min(form.width, 264)) <= 1 && frame.left >= form.left - 1
-        && frame.right <= form.right + 1 && frame.bottom <= form.top && body.scrollWidth === body.clientWidth,
+        && frame.right <= form.right + 1 && frame.top >= conversation.top && frame.bottom <= bottomLimit
+        && body.scrollWidth === body.clientWidth,
       inline: Math.abs(remaining.top - amount.top) <= 1 && remaining.right < amount.left,
       summaryVisible: Math.min(remaining.top, amount.top) >= viewport.top && meter.bottom <= viewport.bottom + 0.5,
+      statsVisible: stats.every(item => rect(item).top >= viewport.top && rect(item).bottom <= viewport.bottom + 0.5),
       reachable: close.contains(document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)),
       columns: new Set(stats.map(item => Math.round(rect(item).left))).size,
     };
   });
-  assert.deepEqual(await contextLayout(), { fits: true, inline: true, summaryVisible: true, reachable: true, columns: 3 });
+  const readableContext = { fits: true, inline: true, summaryVisible: true, statsVisible: true, reachable: true, columns: 3 };
+  assert.deepEqual(await contextLayout(), readableContext);
   await captureZoomedWindow(page, '-context-remaining');
   for (const zoom of [1.25, 2]) {
     await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom);
     await page.waitForFunction(({ width, zoom }) => Math.abs(innerWidth * zoom - width) <= 2, { width: originalWidth, zoom });
-    const layout = await contextLayout();
-    assert.ok(layout.fits && layout.inline && layout.summaryVisible && layout.reachable,
-      `Context totals, progress, and dismissal fit at ${zoom * 100}% zoom: ${JSON.stringify(layout)}.`);
-    const frame = await captureZoomedWindow(page, `-context-remaining-${zoom * 100}`);
-    if (frame) await checkQuotaFill(contextMeter, 73, frame);
+    assert.deepEqual(await contextLayout(), readableContext,
+      `Context summary, token totals and dismissal fit at ${zoom * 100}% zoom.`);
+    await captureZoomedWindow(page, `-context-remaining-${zoom * 100}`, frame => checkQuotaFill(contextMeter, 73, frame));
+    if (screenshot && zoom === 2) {
+      const previousContextLayout = await page.addStyleTag({ content: `
+        .composer-wrap #usage-context-panel { inset-block-end: 5px !important; max-height: min(100% - 10px, 55vh) !important; }
+        #usage-context-panel dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 70px), 1fr)); }
+      ` });
+      try {
+        assert.equal((await contextLayout()).statsVisible, false);
+        await captureZoomedWindow(page, '-context-remaining-before-200');
+      } finally {
+        await previousContextLayout.evaluate(element => element.remove());
+      }
+    }
   }
   await context.getByRole('button', { name: '关闭面板' }).press('Escape');
   await context.waitFor({ state: 'detached' });
@@ -2914,16 +2944,35 @@ try {
     };
   };
   const progressType = await progressHeading.evaluate(messageType);
-  assert.ok(await progressHeading.evaluate(heading => {
+  const progressGuide = heading => {
     const row = heading.closest('.message');
     const next = row.nextElementSibling;
-    if (!next) return false;
+    if (!next) return null;
     const guide = getComputedStyle(row, '::before');
     const nextGuide = getComputedStyle(next, '::before');
-    return row.hasAttribute('data-grouped') && next.hasAttribute('data-grouped') &&
-      guide.borderInlineStartWidth === '1px' && guide.insetInlineStart === nextGuide.insetInlineStart &&
-      Math.abs(row.getBoundingClientRect().bottom - next.getBoundingClientRect().top) <= 1;
-  }), 'Consecutive progress rows share the same guide without adding vertical space.');
+    return {
+      index: Number(row.dataset.index),
+      nextIndex: Number(next.dataset.index),
+      grouped: row.hasAttribute('data-grouped') && next.hasAttribute('data-grouped'),
+      borders: [guide.borderInlineStartWidth, nextGuide.borderInlineStartWidth],
+      insets: [guide.insetInlineStart, nextGuide.insetInlineStart],
+      gap: next.getBoundingClientRect().top - row.getBoundingClientRect().bottom,
+    };
+  };
+  const hasContinuousGuide = ({ index, nextIndex, grouped, borders, insets, gap }) =>
+    grouped && nextIndex === index + 1 && borders.every(border => border === '1px') &&
+    insets[0] === insets[1] && Math.abs(gap) <= 1;
+  let guide;
+  const guideDeadline = performance.now() + 1000;
+  do {
+    guide = await progressHeading.evaluate(progressGuide, undefined, { timeout: 1000 });
+    if (guide && hasContinuousGuide(guide)) break;
+    // Newly unfolded rows receive their measured offsets on the next layout pass.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  } while (performance.now() < guideDeadline);
+  if (!guide || !hasContinuousGuide(guide)) await captureZoomedWindow(page, '-progress-guide-failed');
+  assert.ok(guide && hasContinuousGuide(guide),
+    `Consecutive progress rows share the same guide without adding vertical space: ${JSON.stringify(guide)}`);
   assert.ok(await progressHeading.evaluate(heading => {
     const prose = heading.closest('.prose');
     const outer = prose.querySelector(':scope > ul');
