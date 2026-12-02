@@ -12,7 +12,7 @@ import { Markdown, MarkdownCache, StreamingMarkdown } from './markdown.jsx';
 import { PatchView } from './patch-view.jsx';
 import { ReasoningText } from './reasoning.jsx';
 import { CopyTextButton, readTextPosition, rememberReaderPosition, TextReader } from './text-reader.jsx';
-import { activityFailurePreview, activityStatus, delegatedMembers, groupedTimelineLayout, isDeliveredArtifact,
+import { activityFailurePreview, activityStatus, delegatedMembers, groupedTimelineLayout, hasPatchFilePreview, isDeliveredArtifact,
   itemKey, sameTranscriptRows, timelineLayout, visibleRow } from './timeline.js';
 import { transcriptIsAtEnd } from './transcript-navigation.jsx';
 
@@ -148,7 +148,7 @@ function CommandText({ command, titleRef, force }) {
 }
 
 function Card({ icon: Icon, type, title, status, recordedStatus, statusText, statusNote, awaiting, hint, path, failurePreview,
-  revealDiagnostic, expanded, toggle, scroll, reasoningItem, children }) {
+  collapsedPreview, revealDiagnostic, expanded, toggle, scroll, reasoningItem, children }) {
   const titleRef = useRef(null);
   const reveal = useRef(null);
   const trackReasoningFocus = useCallback(element => {
@@ -226,6 +226,7 @@ function Card({ icon: Icon, type, title, status, recordedStatus, statusText, sta
     }}>
       <summary><ChevronRight size={13} className="card-chevron" />{head}
         {!expanded && failurePreview && <bdi className="card-failure-preview" title={failurePreview}>{failurePreview}</bdi>}
+        {!expanded && collapsedPreview}
       </summary>
       {expanded && <div className="card-body">{children(titleRef)}</div>}
     </details> : <div className="card-heading"><span className="card-placeholder" />{head}</div>}
@@ -284,7 +285,7 @@ const TranscriptRow = memo(function TranscriptRow({
   if (isDeliveredArtifact(row)) return <ArtifactResults artifacts={row.artifacts}
     canPreviewArtifact={canPreviewArtifact} openArtifact={openArtifact} />;
 
-  let title, hint, path, detail, recordedStatus, statusText, statusNote;
+  let title, hint, path, detail, recordedStatus, statusText, statusNote, collapsedPreview;
   let status = activityStatus(row);
   switch (row.kind) {
     case 'reasoning':
@@ -335,6 +336,11 @@ const TranscriptRow = memo(function TranscriptRow({
       title = row.files?.length ? '文件变更' : '本轮差异';
       if (!expanded && row.files?.length === 1) path = row.files[0].path;
       else if (row.files?.length > 1) hint = `${row.files.length} 个文件`;
+      if (!expanded && hasPatchFilePreview(row)) {
+        const files = row.files.slice(0, 3).filter(file => file.path);
+        if (files.length) collapsedPreview = <span className="patch-file-preview">{files.map(({ path }, index) =>
+          <span key={index}><FileReferenceName name={attachmentName(path) || path} path={path} /></span>)}</span>;
+      }
       detail = () => <PatchView files={row.files ?? []} text={row.text} viewKey={row.key} viewPositions={outputPositions} />;
       break;
     case 'tool': {
@@ -402,7 +408,7 @@ const TranscriptRow = memo(function TranscriptRow({
   const icon = row.kind === 'reasoning' && row.final ? Check : row.kind === 'tool' && row.query ? Search : cardIcons[row.kind] ?? CodeXml;
   return <Card type={row.kind} icon={icon} status={status} recordedStatus={recordedStatus}
     statusText={statusText} statusNote={statusNote} awaiting={status === 'failed' ? undefined : awaiting}
-    failurePreview={activityFailurePreview(row, status)}
+    failurePreview={activityFailurePreview(row, status)} collapsedPreview={collapsedPreview}
     revealDiagnostic={row.kind === 'tool' && status === 'failed' && Boolean(row.errorMessage)}
     title={title} hint={hint} path={path} expanded={expanded} scroll={scroll}
     reasoningItem={row.kind === 'reasoning' ? row.key : undefined} toggle={open => toggle(row.key, open)}>{detail}</Card>;
