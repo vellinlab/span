@@ -541,7 +541,31 @@ try {
   const latestReport = terminalLine('Report after collapse');
   const visibleRows = mountedTerminal.locator('.xterm-rows > div');
   const unzoomedRows = await visibleRows.count();
-  for (let sample = 0; sample < 3; sample++) {
+  const wheelProbe = await mountedTerminal.evaluateHandle(terminal => {
+    const events = [];
+    const capture = event => events.push(event);
+    document.addEventListener('wheel', capture, { capture: true, passive: true });
+    return {
+      read() {
+        const slider = terminal.querySelector('.xterm-scrollable-element > .scrollbar.vertical > .slider');
+        return {
+          devicePixelRatio,
+          thumb: slider ? { top: slider.offsetTop, height: slider.offsetHeight,
+            trackHeight: slider.parentElement.clientHeight } : null,
+          rows: [...terminal.querySelectorAll('.xterm-rows > div')].map(row => row.textContent.trim()),
+          events: events.splice(0).map(event => ({
+            delta: event.deltaY, wheelDelta: event.wheelDeltaY, mode: event.deltaMode, time: event.timeStamp,
+            x: event.clientX, y: event.clientY, target: event.target?.className,
+            terminal: terminal.contains(event.target), prevented: event.defaultPrevented,
+          })),
+        };
+      },
+      close: () => document.removeEventListener('wheel', capture, true),
+    };
+  });
+  const wheelResults = [];
+  const wheelSamples = linux ? 3 : 12;
+  for (let sample = 0; sample < wheelSamples; sample++) {
     await terminalToggle.press('Enter');
     await mountedTerminal.waitFor({ state: 'hidden' });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
@@ -562,17 +586,41 @@ try {
     // to the latest output, in the zoomed viewport.
     await mountedTerminal.locator('.xterm-screen').hover();
     for (const [delta, state] of [[-640, 'hidden'], [640, 'visible']]) {
-      // A single wheel event can move only a few rows on Windows.
-      for (let tick = 0; tick < 3; tick++) {
+      const before = await wheelProbe.evaluate(probe => probe.read());
+      // At 125% a wheel event can move just one row. Cross a full viewport
+      // so the marker leaves the grid even when it started near the bottom.
+      for (let tick = 0; tick <= before.rows.length; tick++) {
         await page.mouse.wheel(0, delta);
         await page.evaluate(() => new Promise(requestAnimationFrame));
       }
-      await latestReport.waitFor({ state, timeout: 4000 });
+      let after;
+      try {
+        await latestReport.waitFor({ state, timeout: 4000 });
+        after = await wheelProbe.evaluate(probe => probe.read());
+        if (delta > 0) {
+          const { thumb } = after;
+          assert.ok(thumb && Math.abs(thumb.top + thumb.height - thumb.trackHeight) <= 1,
+            'Downward wheel input reaches the bottom of the terminal scrollback.');
+        }
+      } catch (error) {
+        after ??= await wheelProbe.evaluate(probe => probe.read());
+        console.error('Terminal wheel after revealing a zoomed dock:', JSON.stringify({
+          sample, delta, before, after, previous: wheelResults.slice(-2),
+        }));
+        await captureZoomedWindow(page, '-terminal-dock-wheel-failed');
+        throw error;
+      }
+      wheelResults.push({ sample, delta, before, after });
     }
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
     await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
     await latestReport.waitFor();
   }
+  await wheelProbe.evaluate(probe => probe.close());
+  await wheelProbe.dispose();
+  console.log('Terminal wheel samples after revealing at 125%:', JSON.stringify(wheelResults.map(({ sample, delta, before, after }) => ({
+    sample, delta, from: before.thumb, to: after.thumb, wheelEvents: after.events.length,
+  }))));
   await dockGrip.dblclick();
   assert.equal(await dockHeight(), defaultDockHeight);
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), dockWindowSize);

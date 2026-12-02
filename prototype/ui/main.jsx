@@ -1519,6 +1519,7 @@ function App() {
           {terminal !== 'closed' && config && <Suspense fallback={<div id="workbench-terminal" className="terminal-panel"
             hidden={terminal === 'collapsed'}>正在打开终端…</div>}>
             <TerminalPanel workspace={config.cwd} ssh={config.ssh} renderer={config.terminalRenderer}
+              windowsPty={config.windowsPty}
               collapsed={terminal === 'collapsed'} covered={readingOverlay} focusRequest={terminalFocusRequest}
               reserveConversation={Boolean(interaction)} onInsertSelection={onTerminalSelection} onClose={closeTerminal} />
           </Suspense>}

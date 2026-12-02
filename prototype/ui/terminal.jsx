@@ -96,7 +96,7 @@ function TerminalGrip({ reserveConversation }) {
 }
 
 export const TerminalPanel = memo(function TerminalPanel({
-  workspace, ssh, renderer, collapsed, covered, reserveConversation, focusRequest, onInsertSelection, onClose,
+  workspace, ssh, renderer, windowsPty, collapsed, covered, reserveConversation, focusRequest, onInsertSelection, onClose,
 }) {
   const element = useRef(null);
   const instance = useRef(null);
@@ -118,6 +118,8 @@ export const TerminalPanel = memo(function TerminalPanel({
     const source = ++generation;
     const terminal = new Terminal({
       scrollback: 2000,
+      // ConPTY repaints the visible rows on resize. Keep older rows in scrollback.
+      windowsPty: windowsPty ?? {},
       fontFamily: 'Cascadia Mono, Consolas, Liberation Mono, monospace',
       fontSize: 12,
       minimumContrastRatio: 4.5,
@@ -344,7 +346,7 @@ export const TerminalPanel = memo(function TerminalPanel({
       terminal.dispose();
       update('close', {});
     };
-  }, [workspace, ssh, renderer]);
+  }, [workspace, ssh, renderer, windowsPty]);
   useEffect(() => {
     if (panelHidden || !focusRequest?.current) return;
     const origin = focusRequest.current.deref();
