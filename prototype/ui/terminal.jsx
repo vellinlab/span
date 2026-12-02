@@ -39,9 +39,26 @@ function TerminalGrip({ reserveConversation }) {
     observer.observe(dock.parentElement);
     return () => observer.disconnect();
   }, [reserveConversation]);
+  useLayoutEffect(() => {
+    const dock = grip.current.parentElement;
+    return () => finishDrag(dock);
+  }, []);
 
-  function resize(height, { minimum, maximum }) {
-    grip.current.parentElement.style.setProperty('--terminal-height', `${Math.max(minimum, Math.min(maximum, height))}px`);
+  function resize(dock, height, { minimum, maximum }) {
+    dock.style.setProperty('--terminal-height', `${Math.max(minimum, Math.min(maximum, height))}px`);
+  }
+
+  function applyDragHeight(dock, active, clientY) {
+    if (clientY === active.start || clientY === undefined) dock.style.setProperty('--terminal-height', active.previous);
+    else resize(dock, active.height + active.start - clientY, active);
+  }
+
+  function finishDrag(dock, clientY) {
+    const active = drag.current;
+    if (!active) return;
+    drag.current = null;
+    if (active.frame !== undefined) cancelAnimationFrame(active.frame);
+    applyDragHeight(dock, active, clientY);
   }
 
   function reset() {
@@ -54,7 +71,7 @@ function TerminalGrip({ reserveConversation }) {
     aria-valuetext={geometry && `${geometry.height} 像素`} data-dragging={dragging}
     title="拖动调整高度，双击恢复默认"
     onPointerDown={event => {
-      if (!event.isPrimary || event.button !== 0) return;
+      if (!event.isPrimary || event.button !== 0 || drag.current) return;
       const dock = grip.current.parentElement;
       drag.current = { ...dockGeometry(dock), start: event.clientY,
         previous: dock.style.getPropertyValue('--terminal-height') };
@@ -64,19 +81,21 @@ function TerminalGrip({ reserveConversation }) {
     onPointerMove={event => {
       const active = drag.current;
       if (!active || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-      if (active.start !== event.clientY) resize(active.height + active.start - event.clientY, active);
-      else grip.current.parentElement.style.setProperty('--terminal-height', active.previous);
+      active.clientY = event.clientY;
+      if (active.frame !== undefined) return;
+      const dock = event.currentTarget.parentElement;
+      active.frame = requestAnimationFrame(() => {
+        active.frame = undefined;
+        applyDragHeight(dock, active, active.clientY);
+      });
     }}
     onPointerUp={event => {
-      const active = drag.current;
-      if (!active || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-      if (active.start !== event.clientY) resize(active.height + active.start - event.clientY, active);
-      drag.current = null;
+      if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      finishDrag(event.currentTarget.parentElement, event.clientY);
       event.currentTarget.releasePointerCapture(event.pointerId);
     }}
-    onLostPointerCapture={() => {
-      if (drag.current) grip.current.parentElement.style.setProperty('--terminal-height', drag.current.previous);
-      drag.current = null;
+    onLostPointerCapture={event => {
+      finishDrag(event.currentTarget.parentElement);
       setDragging(false);
     }}
     onDoubleClick={reset}
@@ -87,11 +106,12 @@ function TerminalGrip({ reserveConversation }) {
         return;
       }
       if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
-      const current = dockGeometry(grip.current.parentElement);
+      const dock = event.currentTarget.parentElement;
+      const current = dockGeometry(dock);
       const sizes = { ArrowUp: current.height + 24, ArrowDown: current.height - 24,
         Home: current.minimum, End: current.maximum };
       event.preventDefault();
-      resize(sizes[event.key], current);
+      resize(dock, sizes[event.key], current);
     }} />;
 }
 

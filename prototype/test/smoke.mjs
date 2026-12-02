@@ -432,16 +432,45 @@ try {
   const defaultDockHeight = await dockHeight();
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-terminal-dock-default.png') });
   await dockGrip.press('ArrowUp');
-  assert.equal(await dockHeight(), defaultDockHeight + 24);
+  const keyboardDockHeight = await dockHeight();
+  assert.equal(keyboardDockHeight, defaultDockHeight + 24);
   const dockHandle = await dockGrip.boundingBox();
   const handleX = dockHandle.x + 12;
   const handleY = dockHandle.y + dockHandle.height / 2;
+  const dockDragBurst = await dockGrip.evaluateHandle(element => {
+    let start;
+    element.addEventListener('pointerdown', event => { start = event; }, { once: true });
+    return async () => {
+      if (!start || !element.hasPointerCapture(start.pointerId)) throw new Error('Terminal grip did not capture the pointer.');
+      const { pointerId, clientX, clientY } = start;
+      const dock = element.parentElement;
+      let writes = 0;
+      const observer = new MutationObserver(records => { writes += records.length; });
+      observer.observe(dock, { attributeFilter: ['style'] });
+      for (const offset of [4, 8, 12, 16, 20, 24, 28, 32]) {
+        element.dispatchEvent(new PointerEvent('pointermove', {
+          bubbles: true, isPrimary: true, pointerType: 'mouse', pointerId, clientX, clientY: clientY - offset,
+        }));
+      }
+      await new Promise(requestAnimationFrame);
+      writes += observer.takeRecords().length;
+      observer.disconnect();
+      return { writes, height: dock.offsetHeight };
+    };
+  });
+  await page.mouse.move(handleX, handleY);
+  await page.mouse.down();
+  assert.deepEqual(await dockDragBurst.evaluate(run => run()), { writes: 1, height: keyboardDockHeight + 32 },
+    'Pointer updates in one frame write only the final dock height.');
+  await dockDragBurst.dispose();
+  await page.mouse.up();
+  assert.equal(await dockHeight(), keyboardDockHeight, 'Releasing at the pointer origin restores the dock height.');
   await page.mouse.move(handleX, handleY);
   await page.mouse.down();
   await page.mouse.move(handleX, handleY - 80, { steps: 8 });
   await page.mouse.up();
   const expandedDockHeight = await dockHeight();
-  assert.equal(expandedDockHeight, defaultDockHeight + 104);
+  assert.equal(expandedDockHeight, keyboardDockHeight + 80);
   await terminalLine('Checks complete').waitFor();
   await showDockReport('Report ready');
   await terminalLine(dockLines[0]).waitFor();
