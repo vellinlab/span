@@ -503,8 +503,9 @@ function App() {
       const result = await read();
       if (result && scope === previewScope.current) {
         const { kind, data, mime } = result;
-        const content = kind === 'image' ? { blob: new Blob([Uint8Array.fromBase64(data)], { type: mime }) }
-          : { data: documentKinds.has(kind) ? Uint8Array.fromBase64(data) : data };
+        const binary = kind === 'image' || documentKinds.has(kind);
+        const decoded = binary && typeof data === 'string' ? Uint8Array.fromBase64(data) : data;
+        const content = kind === 'image' ? { blob: new Blob([decoded], { type: mime }) } : { data: decoded };
         previewTrigger.current = trigger;
         if (attachment || (focus && (document.activeElement === trigger || document.activeElement === document.body))) {
           previewFocus.current = 'content';
@@ -530,7 +531,7 @@ function App() {
   const readPreview = useCallback((cwd, path, focus = false) => {
     const tab = lookupCanvas(cwd, path);
     if (tab && !tab.readOnly) showCanvas(tab);
-    else loadPreview(() => window.span.request('files.preview', { cwd, path }), path, { root: cwd, focus, pinned: tab?.id });
+    else loadPreview(() => window.span.request('files.preview', { cwd, path, bytes: true }), path, { root: cwd, focus, pinned: tab?.id });
   }, [lookupCanvas, showCanvas, loadPreview]);
   const selectCanvasTab = useCallback(tab => {
     if (tab.id === previewTabId && !preview?.parked) return;
@@ -555,7 +556,7 @@ function App() {
   const openImage = useCallback(file => {
     const path = previewCwd && workspaceRelativePath(previewCwd, file.path);
     const read = path
-      ? () => window.span.request('files.preview', { cwd: previewCwd, path, imageOnly: true })
+      ? () => window.span.request('files.preview', { cwd: previewCwd, path, imageOnly: true, bytes: true })
       : () => window.span.previewImage(file.path);
     return loadPreview(read, file.name, { attachment: true });
   }, [previewCwd, loadPreview]);

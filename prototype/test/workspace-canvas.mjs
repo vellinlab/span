@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 import { samplePng } from './clipboard-image.mjs';
@@ -54,7 +55,43 @@ function testPdf() {
   return file + `xref\n0 ${count}\n0000000000 65535 f \n${offsets.join('\n')}\ntrailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
 }
 
+async function verifyBinaryPreviewTransfer(page, workspace) {
+  const name = 'preview-transfer.pdf';
+  const file = join(workspace, name);
+  const source = Buffer.alloc(8 * 1024 * 1024, 0xa5);
+  source.write(testPdf());
+  const expected = createHash('sha256').update(source).digest('hex');
+  const request = { cwd: workspace, path: name };
+  await writeFile(file, source);
+  try {
+    // Both formats use this installed app and the same file. Reverse the order for the second pair.
+    const samples = [];
+    for (const bytes of [false, true, true, false]) {
+      const result = await page.evaluate(async ({ request, bytes }) => {
+        const start = performance.now();
+        const { kind, data } = await window.span.request('files.preview', { ...request, bytes });
+        const wireType = typeof data === 'string' ? 'base64' : data.constructor.name;
+        const buffer = typeof data === 'string' ? Uint8Array.fromBase64(data) : data;
+        const elapsedMs = performance.now() - start;
+        const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer));
+        return { kind, wireType, length: buffer.byteLength, digest: hash.toHex(), elapsedMs };
+      }, { request, bytes });
+      assert.equal(result.kind, 'pdf');
+      assert.equal(result.wireType, bytes ? 'Uint8Array' : 'base64');
+      assert.equal(result.length, source.length);
+      assert.equal(result.digest, expected);
+      samples.push({ format: result.wireType, elapsedMs: result.elapsedMs });
+    }
+    console.log(`Workspace preview transfer of 8 MiB: ${JSON.stringify(samples)}`);
+    await truncate(file, 12 * 1024 * 1024 + 1);
+    await assert.rejects(page.evaluate(request => window.span.request('files.preview', { ...request, bytes: true }), request), /12 MiB/);
+  } finally {
+    await rm(file);
+  }
+}
+
 export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspace, screenshot) {
+  await verifyBinaryPreviewTransfer(page, workspace);
   const captureZoomed = async suffix => {
     if (!screenshot) return;
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
