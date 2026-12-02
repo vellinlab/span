@@ -918,6 +918,36 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.keyboard.press('Enter');
   await tabPicker.waitFor({ state: 'hidden' });
   assert.equal(await editor.inputValue(), edited);
+  const canvasModeLabels = () => mode.locator('button > span').evaluateAll(labels =>
+    labels.filter(label => label.getClientRects().length).map(label => label.textContent));
+  const statusFits = () => preview.locator('.canvas-toolbar [role="status"]').evaluate(status =>
+    status.textContent === '已保存' && status.clientWidth > 0 && status.scrollWidth <= status.clientWidth);
+  assert.deepEqual(await canvasModeLabels(), ['编辑'], 'The narrow saved Canvas identifies its current mode.');
+  assert.ok(await statusFits(), 'The saved status stays readable beside the mode and save action.');
+  await previewMode.press('Enter');
+  assert.deepEqual(await canvasModeLabels(), ['预览']);
+  assert.ok(await statusFits());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(width => Math.abs(innerWidth - width / 1.25) <= 2, standardWidth);
+  assert.deepEqual(await canvasModeLabels(), ['预览']);
+  assert.ok(await statusFits());
+  await captureZoomed('-workspace-canvas-saved-toolbar-125');
+  if (screenshot) {
+    const iconOnly = await page.addStyleTag({ content: '.canvas-mode-switch button > span { display: none; }' });
+    try { await captureZoomed('-workspace-canvas-saved-toolbar-before-125'); }
+    finally { await iconOnly.evaluate(element => element.remove()); }
+  }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
+  await grip.press('ArrowLeft');
+  await grip.press('ArrowLeft');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth >= 299);
+  assert.deepEqual(await canvasModeLabels(), ['编辑', '预览']);
+  assert.ok(await statusFits());
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  await editMode.press('Enter');
+  await editor.waitFor();
   await canvasTabs.getByRole('button', { name: longDraftName, exact: true }).press('Enter');
   assert.equal(await canvasFilename.inputValue(), longDraftName);
   assert.match(await editor.inputValue(), /并排编辑时保留会话/);

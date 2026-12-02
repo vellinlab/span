@@ -2763,9 +2763,15 @@ summary.extension-heading { cursor: pointer; }
   }
   .canvas-toolbar[data-naming="copy"] > input { inline-size: 100%; }
   .canvas-toolbar[data-naming] :is(input, .canvas-save) { min-height: 28px; }
-  .canvas-toolbar:not([data-naming="copy"]) .canvas-mode-switch button > span,
+  .canvas-toolbar[data-naming="new"] .canvas-mode-switch button > span,
   .canvas-toolbar[data-naming="new"] .canvas-save > span { display: none; }
   .canvas-toolbar[data-naming="new"] .canvas-save { width: 28px; justify-content: center; padding-inline: 0; }
+}
+@container file-preview (width < 294px) {
+  .canvas-toolbar:not([data-naming]) .canvas-mode-switch button[aria-pressed="false"] > span { display: none; }
+}
+@container file-preview (width < 248px) {
+  .canvas-toolbar:not([data-naming]) .canvas-mode-switch button > span { display: none; }
 }
 @media (forced-colors: active) {
   .canvas-mode-switch button[aria-pressed="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
