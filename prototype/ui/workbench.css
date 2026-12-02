@@ -2900,10 +2900,13 @@ summary.extension-heading { cursor: pointer; }
   .excel-pagination .document-pagination { gap: 2px; font-size: var(--text-meta); }
   .excel-pagination .icon-button { width: 22px; }
 }
+@container file-preview (max-width: 300px) {
+  .excel-scroll { --sheet-column-min: 60px; }
+}
 .excel-scroll table { border-collapse: separate; border-spacing: 0; font-size: var(--text-ui); }
 .excel-scroll thead { position: sticky; inset-block-start: 0; z-index: 2; }
 .excel-scroll :is(th, td) {
-  min-width: 76px;
+  min-width: var(--sheet-column-min, 76px);
   max-width: 240px;
   padding: 4px 7px;
   border: solid var(--line);
