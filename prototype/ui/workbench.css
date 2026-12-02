@@ -2445,16 +2445,6 @@ summary.extension-heading { cursor: pointer; }
 .preview-actions .icon-button { width: 26px; height: 26px; }
 .preview-actions .code-wrap[aria-pressed="true"] { background: var(--selected); }
 .preview-actions .code-wrap[aria-pressed="true"] svg { color: var(--accent); }
-@container file-preview (max-width: 300px) {
-  .preview > header:has(> .preview-location) {
-    gap: 4px;
-    padding-inline: 6px;
-    & > .file-type-icon { width: 14px; height: 14px; }
-    & .preview-actions { gap: 0; }
-    & .preview-actions .icon-button { width: 24px; }
-    & .preview-actions .icon-button:focus-visible { outline-offset: -1px; }
-  }
-}
 .terminal-panel {
   --terminal-default: clamp(106px, calc(100vh - 414px), min(29vh, 300px));
   --terminal-conversation-min: 220px;
@@ -2613,6 +2603,16 @@ summary.extension-heading { cursor: pointer; }
   gap: 5px;
   min-height: 36px;
   padding-inline: 8px;
+}
+@container file-preview (max-width: 300px) {
+  .preview > header, .preview > .preview-tab-header {
+    gap: 4px;
+    padding-inline: 6px;
+    & > .file-type-icon { width: 14px; height: 14px; }
+    & .preview-actions { gap: 0; }
+    & .preview-actions .icon-button { width: 24px; }
+    & .preview-actions .icon-button:focus-visible { outline-offset: -1px; }
+  }
 }
 .canvas-tabs { display: flex; align-items: center; flex: 1; min-width: 0; gap: 2px; }
 .preview-tab-header:has(.canvas-tab-switch) {

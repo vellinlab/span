@@ -1068,6 +1068,44 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     return directory.scrollWidth === directory.clientWidth && tab.getBoundingClientRect().height <= 26 &&
       directory.getBoundingClientRect().right <= name.getBoundingClientRect().left;
   }), 'The distinguishing directory fits before the filename without adding a header row.');
+  const matchingHeader = () => pinnedTab.evaluate(tab => {
+    const name = tab.querySelector('.file-reference-name');
+    const label = document.createRange();
+    label.selectNodeContents(name);
+    const bounds = name.getBoundingClientRect();
+    const header = tab.closest('.preview-tab-header');
+    const frame = header.getBoundingClientRect();
+    const controls = [...header.querySelectorAll('.canvas-tab-switch, .preview-actions button')];
+    return {
+      complete: label.getBoundingClientRect().right <= bounds.right + 1 &&
+        [...name.children].every(part => part.scrollWidth <= part.clientWidth + 1),
+      available: bounds.width,
+      actions: controls.length,
+      reachable: controls.every(button => {
+        const { left, right, top, width, height } = button.getBoundingClientRect();
+        return width >= 24 && height >= 24 && left >= frame.left && right <= frame.right &&
+          button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      }),
+    };
+  });
+  const compactMatchingHeader = await matchingHeader();
+  assert.ok(compactMatchingHeader.complete && compactMatchingHeader.actions === 5 && compactMatchingHeader.reachable,
+    `The active file name fits beside its directory and all five controls: ${JSON.stringify(compactMatchingHeader)}`);
+  await captureZoomed('-matching-preview-header-125');
+  if (screenshot) {
+    const previousHeader = await page.addStyleTag({ content: `
+      .preview > .preview-tab-header { gap: 5px; padding-inline: 8px; }
+      .preview-tab-header .preview-actions { gap: 2px; }
+      .preview-tab-header .preview-actions .icon-button { width: 26px; }
+    ` });
+    try {
+      const original = await matchingHeader();
+      assert.ok(compactMatchingHeader.available > original.available && !original.complete);
+      await captureZoomed('-matching-preview-header-before-125');
+    } finally {
+      await previousHeader.evaluate(element => element.remove());
+    }
+  }
   await tabSwitch.press('Enter');
   await tabPicker.waitFor();
   const windowsTab = matchingTab(tabPicker, 'Windows');
