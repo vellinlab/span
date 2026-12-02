@@ -470,8 +470,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     })));
     console.log(`Code preview scripts parsed for TOML: ${JSON.stringify(bytes)}`);
     await open('嵌入代码.html');
-    await preview.locator('.code-file .language-css .hljs-selector-tag').filter({ hasText: /^body$/ }).waitFor();
-    await preview.locator('.code-file .language-javascript .hljs-keyword').filter({ hasText: /^const$/ }).waitFor();
+    await preview.locator('.code-file .css .hljs-selector-tag').filter({ hasText: /^body$/ }).waitFor();
+    await preview.locator('.code-file .javascript .hljs-keyword').filter({ hasText: /^const$/ }).waitFor();
   } finally {
     await debuggerSession.detach();
   }
