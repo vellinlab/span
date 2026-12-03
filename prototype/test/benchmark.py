@@ -1,5 +1,6 @@
 """X11 comparison on the same pinned CPU, terminal stream and conversation fixture."""
 from contextlib import ExitStack
+from hashlib import sha256
 import json
 import math
 import os
@@ -27,6 +28,8 @@ WIDGET_SOCKET, OUTPUT = sys.argv[1:]
 BASE = ("baseline", "/usr/bin/span")
 NEXT = ("prototype", PREVIEW)
 WHEEL_BURST_INTERVAL_MS = 36
+WINDOW_WIDTH = 1180
+RESIZE_DISTANCE = 82
 
 
 def xdo(*args):
@@ -377,8 +380,34 @@ def trace_scroll(app, browser, chromium_roles, area):
             "captures": sum(entry["captures"] for entry in samples), "samples": samples, "bursts": bursts}
 
 
-def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None):
-    electron = scroll_trace or name == "prototype" or terminal_renderer is not None
+def wide_reading_references(wid, browser, pixels, variant):
+    endpoint_widths = (WINDOW_WIDTH, WINDOW_WIDTH - RESIZE_DISTANCE)
+    frames = {}
+    layouts = {}
+    for width in (*endpoint_widths, WINDOW_WIDTH):
+        xdo("windowsize", wid, width, 800)
+        command = "--continuous-reading-gutter" if variant == "continuous" and not frames else "--reading-geometry"
+        layout = json.loads(subprocess.check_output([*browser, command, str(width)], text=True, timeout=28))
+        time.sleep(.16)
+        frame = pixels()
+        if width in frames and frames[width] != frame:
+            raise RuntimeError("Recentring did not restore the same wide desktop pixels.")
+        frames[width] = frame
+        layouts[width] = layout
+    large, small = (layouts[width] for width in endpoint_widths)
+    assert min(large["paneWidth"], small["paneWidth"]) >= 800
+    assert large["readingWidth"] == small["readingWidth"] == large["composerWidth"] == small["composerWidth"] == 736
+    assert large["readingLeft"] - small["readingLeft"] > 20
+    if variant == "continuous":
+        assert large["gutter"] > small["gutter"] > 28
+    else:
+        assert large["gutter"] == small["gutter"] == 28
+    assert frames[endpoint_widths[0]] != frames[endpoint_widths[1]]
+    return frames, layouts
+
+
+def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, reading_gutter=None):
+    electron = scroll_trace or name == "prototype" or terminal_renderer is not None or reading_gutter is not None
     with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
         workspace = Path(tmp)
         wrapper = workspace / "codex"
@@ -413,7 +442,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                      "--pid", str(app.pid), "--name", title], text=True).splitlines()[0])
                 win = screen.create_resource_object("window", wid)
                 xdo("windowactivate", "--sync", wid, "windowmove", wid, 60, 50,
-                    "windowsize", wid, 1180, 800)
+                    "windowsize", wid, WINDOW_WIDTH, 800)
                 time.sleep(.6)
                 if electron:
                     port_file = workspace / "profile" / "DevToolsActivePort"
@@ -451,8 +480,16 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 def origin():
                     return root.translate_coords(win, 0, 0)
 
+                captures = 0
+
                 def pixels():
+                    nonlocal captures
                     pos = origin()
+                    if reading_gutter:
+                        # Include the conversation and exclude the active terminal's cursor and output.
+                        captures += 1
+                        height = math.floor(quiet_terminal["terminal"]["y"]) - 90
+                        return root.get_image(pos.x + 244, pos.y + 52, 840, height, X.ZPixmap, 0xffffffff).data
                     return root.get_image(pos.x + 365, pos.y + 105, 450, 220,
                                           X.ZPixmap, 0xffffffff).data
 
@@ -476,12 +513,18 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                     pos = origin()
                     pointer(pos.x + 650, pos.y + 240)
                     return {"app": name, **trace_scroll(app, browser, chromium_roles, (pos.x + 365, pos.y + 105, 450, 220))}
+                if reading_gutter:
+                    xdo("mousemove", "--window", wid, WINDOW_WIDTH - 20, 395)
+                    references, reading_layout = wide_reading_references(wid, browser, pixels, reading_gutter)
+                    captures = 0
+                    display_pid = int(os.environ["SPAN_TEST_DISPLAY_PID"])
+                    start_display_cpu = process_cpu_ms(display_pid)
                 start_stats = stats(app.pid, chromium_roles)
                 xdo("mousemove", "--window", wid, 650, 240)
                 interaction = observers.enter_context(ResourceSampler(app.pid))
                 scroll = []
                 timeouts = 0
-                for index in range(36):
+                for index in range(0 if reading_gutter else 36):
                     before = pixels()
                     start = time.monotonic()
                     button = 4 if index % 12 < 6 else 5
@@ -520,25 +563,34 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                         direction = -1 if index % 2 == 0 else 1
                         start = time.monotonic()
                         xtest.fake_input(screen, X.MotionNotify,
-                                         x=x + (-82 if direction < 0 else 0), y=y)
+                                         x=x + (-RESIZE_DISTANCE if direction < 0 else 0), y=y)
                         screen.flush()
-                        resized = try_until(lambda: (win.get_geometry().width - old_width) * direction > 50, 1)
+                        if reading_gutter:
+                            target_width = WINDOW_WIDTH - RESIZE_DISTANCE if direction < 0 else WINDOW_WIDTH
+                            resized = try_until(lambda: win.get_geometry().width == target_width, 1)
+                        else:
+                            resized = try_until(lambda: (win.get_geometry().width - old_width) * direction > 50, 1)
                         if not resized:
                             resize_error = f"Interactive resize did not reach the target width ({old_width} → {win.get_geometry().width})."
                             break
                         now = time.monotonic()
-                        painted = try_until(lambda: pixels() != before, .65)
+                        painted = (try_until(lambda: pixels() == references[target_width], .65) if reading_gutter
+                                   else try_until(lambda: pixels() != before, .65))
                         if index >= 4:
                             geometry.append((now - start) * 1000)
                             if painted:
                                 drag.append((time.monotonic() - start) * 1000)
-                        time.sleep(.045)
+                        if reading_gutter:
+                            time.sleep(max(0, .09 - (time.monotonic() - start)))
+                        else:
+                            time.sleep(.045)
                 finally:
                     mouse(1, False)
                     screen.sync()
 
                 interaction.stop()
                 end = stats(app.pid, chromium_roles)
+                phase = "wide_resize_with_terminal" if reading_gutter else "scroll_resize_with_terminal"
                 record = {"app": name, "memory_kib": {key: end[key] for key in
                           ("Pss", "Rss", "Private_Dirty")}, "processes": end["processes"],
                           "by_role": end["by_role"],
@@ -547,7 +599,13 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                           "scroll": sample(scroll), "scroll_no_pixel_change": timeouts,
                           "resize_geometry": sample(geometry), "resize_visible": sample(drag),
                           "resize_error": resize_error,
-                          "resource_usage": {"idle": idle.report(), "scroll_resize_with_terminal": interaction.report()}}
+                          "resource_usage": {"idle": idle.report(), phase: interaction.report()}}
+                if reading_gutter:
+                    record["reading_layout"] = reading_layout
+                    record["resize_frame_hashes"] = {width: sha256(frame).hexdigest() for width, frame in references.items()}
+                    record["resize_exact_pixel_p95_ms"] = (sample(drag) or {}).get("p95_ms")
+                    record["resize_frame_captures"] = captures
+                    record["xvfb_cpu_ms"] = process_cpu_ms(display_pid) - start_display_cpu
                 if electron:
                     _, active_terminal = terminal_memory(app.pid, browser, "--snapshot")
                     if terminal_renderer:
@@ -677,6 +735,16 @@ elif WIDGET_SOCKET == "--catalog":
         expected = counts == (1201, 1201) if run["app"] == "baseline" else all(0 < n < 40 for n in counts)
         if not expected or not run["wheel_to_pixel_change"]:
             raise SystemExit("Catalog comparison did not reach the expected endpoints or paint.")
+elif WIDGET_SOCKET == "--reading-gutters":
+    report["comparison"] = "Same installed Electron build, continuous or capped wide conversation gutter"
+    report["candidate_commit"] = os.environ.get("SPAN_BENCHMARK_COMMIT")
+    for gutter in ("continuous", "capped", "capped", "continuous"):
+        report["runs"].append(benchmark(gutter, PREVIEW, reading_gutter=gutter))
+        Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
+    reference = report["runs"][0]["resize_frame_hashes"]
+    if any(run["resize_error"] or (run["resize_visible"] or {}).get("samples") != 24 or
+           run["resize_frame_hashes"] != reference for run in report["runs"]):
+        raise SystemExit("Wide window resizing missed an expected width or equivalent desktop frame.")
 else:
     terminal_comparison = WIDGET_SOCKET == "--terminal-renderers"
     if terminal_comparison:

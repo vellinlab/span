@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 
-const [port, command] = process.argv.slice(2);
+const [port, command, desiredWidth] = process.argv.slice(2);
 const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, {
   noDefaults: true,
   timeout: 12000,
@@ -9,7 +9,26 @@ try {
   const page = browser.contexts()[0].pages()[0];
   const terminalLine = () => page.locator('.xterm-rows').evaluate(element =>
     Number([...element.textContent.matchAll(/span-bench-(\d+)/g)].at(-1)?.[1]));
-  if (command === '--trace-scroll-start') {
+  const readingGeometry = command === '--reading-geometry' || command === '--continuous-reading-gutter';
+  if (readingGeometry) {
+    if (command === '--continuous-reading-gutter') {
+      await page.addStyleTag({ content: '.transcript-area, .composer-wrap { --reading-gutter: clamp(12px, calc(4cqi - 4px), 40px); }' });
+    }
+    await page.waitForFunction(width => innerWidth === width, Number(desiredWidth));
+    const geometry = await page.locator('main .conversation').evaluate(async pane => {
+      await document.fonts.ready;
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const area = pane.querySelector('.transcript-area');
+      const column = area.querySelector('.reading-column').getBoundingClientRect();
+      return {
+        paneWidth: pane.clientWidth, readingWidth: column.width, readingLeft: column.left,
+        composerWidth: pane.querySelector('.composer-wrap').getBoundingClientRect().width,
+        gutter: parseFloat(getComputedStyle(area).getPropertyValue('--reading-gutter')),
+      };
+    });
+    console.log(JSON.stringify(geometry));
+  } else if (command === '--trace-scroll-start') {
     const top = await page.getByTestId('transcript').evaluate(async timeline => {
       timeline.scrollTop = timeline.scrollHeight;
       await new Promise(requestAnimationFrame);
@@ -68,7 +87,7 @@ try {
     await page.keyboard.type(command);
     await page.keyboard.press('Enter');
   }
-  if (command.startsWith('--') && !command.startsWith('--trace-scroll-')) {
+  if (command.startsWith('--') && !command.startsWith('--trace-scroll-') && !readingGeometry) {
     const system = await browser.newBrowserCDPSession();
     const renderer = await page.context().newCDPSession(page);
     if (command === '--collect-heap') await renderer.send('HeapProfiler.collectGarbage');
