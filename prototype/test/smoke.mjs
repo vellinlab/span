@@ -272,6 +272,27 @@ try {
     const grip = document.querySelector('.sidebar-grip');
     return grip.parentElement.offsetWidth === expected && Number(grip.getAttribute('aria-valuenow')) === expected;
   }, original + 72);
+  const dragPointer = await grip.evaluateHandle(element => {
+    const active = {};
+    element.addEventListener('pointerdown', event => { active.id = event.pointerId; }, { once: true });
+    return active;
+  });
+  const resizedHandle = await grip.boundingBox();
+  const resizedX = resizedHandle.x + resizedHandle.width / 2;
+  await page.mouse.move(resizedX, y);
+  await page.mouse.down();
+  await page.mouse.move(resizedX - 36, y, { steps: 3 });
+  await page.waitForFunction(expected => document.querySelector('#workbench-sidebar').offsetWidth === expected,
+    original + 36);
+  await grip.evaluate((element, pointer) => element.releasePointerCapture(pointer.id), dragPointer);
+  await page.mouse.up();
+  await dragPointer.dispose();
+  await page.waitForFunction(expected => {
+    const grip = document.querySelector('.sidebar-grip');
+    return grip.dataset.dragging !== 'true' && grip.parentElement.offsetWidth === expected &&
+      Number(grip.getAttribute('aria-valuenow')) === expected &&
+      Number(localStorage.getItem('span.sidebar.width')) === expected;
+  }, original + 72);
   await checkAlignment(page);
   if (verifySandbox) {
     await page.reload();
@@ -280,7 +301,7 @@ try {
   }
   await grip.dblclick();
   assert.equal(Math.round((await sidebar.boundingBox()).width), original);
-  console.log('Verified sidebar drag and double-click reset.');
+  console.log('Verified sidebar drag, rollback on lost capture, and double-click reset.');
   if (verifySandbox) {
     const rendererPid = await app.evaluate(({ app, BrowserWindow }) => {
       if (app.commandLine.hasSwitch('no-sandbox')) throw new Error('The sandbox was disabled.');
@@ -531,6 +552,11 @@ try {
   await page.mouse.down();
   assert.deepEqual(await dockDragBurst.evaluate(run => run()), { writes: 1, height: keyboardDockHeight + 32 },
     'Pointer updates in one frame write only the final dock height.');
+  await page.waitForFunction(height => {
+    const grip = document.querySelector('.terminal-grip');
+    return grip.dataset.dragging === 'true' && grip.getAttribute('aria-valuenow') === String(height) &&
+      grip.getAttribute('aria-valuetext') === `${height} 像素`;
+  }, keyboardDockHeight + 32);
   await dockDragBurst.dispose();
   await page.mouse.up();
   assert.equal(await dockHeight(), keyboardDockHeight, 'Releasing at the pointer origin restores the dock height.');
@@ -553,6 +579,14 @@ try {
   await reportReady.waitFor();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
+  await page.waitForFunction(() => {
+    const grip = document.querySelector('.terminal-grip');
+    const dock = grip.parentElement;
+    const { minHeight, maxHeight } = getComputedStyle(dock);
+    return grip.getAttribute('aria-valuenow') === String(dock.offsetHeight) &&
+      grip.getAttribute('aria-valuemin') === String(parseFloat(minHeight)) &&
+      grip.getAttribute('aria-valuemax') === String(Math.round(parseFloat(maxHeight)));
+  });
   assert.ok(await mountedTerminal.evaluate(element => {
     const dock = element.getBoundingClientRect();
     const main = element.parentElement.getBoundingClientRect();
