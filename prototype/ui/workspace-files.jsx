@@ -8,6 +8,15 @@ function currentFileIndex(list) {
   return button ? Number(button.dataset.fileIndex) : undefined;
 }
 
+const WorkspaceFileRow = memo(function WorkspaceFileRow({ row, index, current, tabIndex, top }) {
+  const { name, folder } = row;
+  return <button type="button" data-file-index={index} aria-label={name} aria-current={current || undefined}
+    title={name} tabIndex={tabIndex} style={{ top }}>
+    {folder ? <><Folder size={15} aria-hidden="true" /><span>{name}</span></>
+      : <><WorkspaceFileIcon path={name} /><FileReferenceName name={name} path={name} preserveExtension="short" /></>}
+  </button>;
+});
+
 export const WorkspaceFiles = memo(function WorkspaceFiles({
   entries, cwd, directory, directoryTitle, directoryPath, parent, parentTitle, labelRef, preview,
   chooseWorkspace, openDirectory, openFile,
@@ -72,6 +81,23 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
     ensureVisible(next);
   }
 
+  function onFileFocus(event) {
+    const row = rows[Number(event.target.dataset.fileIndex)];
+    if (row) setFocusedKey(row.key);
+  }
+
+  function onFileClick(event) {
+    const button = event.target.closest('button[data-file-index]');
+    if (!button) return;
+    const index = Number(button.dataset.fileIndex);
+    const { folder, path } = rows[index];
+    if (folder) openDirectory(path);
+    else {
+      ensureVisible(index);
+      openFile(cwd, path);
+    }
+  }
+
   return <>
     <div className="file-location">
       <button type="button" className="icon-button file-choose" aria-label="选择本地工作区" title="选择本地工作区"
@@ -85,25 +111,15 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
         <ArrowUp size={15} aria-hidden="true" />
       </button>}
     </div>
-    <div className="side-list file-list" ref={scroll} data-items={rows.length} onKeyDown={onKeyDown}>
+    <div className="side-list file-list" ref={scroll} data-items={rows.length}
+      onKeyDown={onKeyDown} onClick={onFileClick} onFocus={onFileFocus}>
       <div className="file-list-rows" style={{ height: offsets.at(-1), '--file-row-height': `${catalogRowHeight}px` }}>
         {visible.map(index => {
-          const { key, name, path, folder } = rows[index];
-          const current = !folder && !preview?.parked && preview?.root === cwd && preview?.path === path;
-          return <button type="button" key={key} data-file-index={index}
-            aria-label={name} aria-current={current || undefined} title={name}
+          const row = rows[index];
+          const current = !row.folder && !preview?.parked && preview?.root === cwd && preview?.path === row.path;
+          return <WorkspaceFileRow key={row.key} row={row} index={index} top={offsets[index]} current={current}
             tabIndex={index >= band.start && index < end ? undefined : -1}
-            style={{ top: offsets[index] }} onFocus={() => setFocusedKey(key)}
-            onClick={() => {
-              if (folder) openDirectory(path);
-              else {
-                ensureVisible(index);
-                openFile(cwd, path);
-              }
-            }}>
-            {folder ? <><Folder size={15} aria-hidden="true" /><span>{name}</span></>
-              : <><WorkspaceFileIcon path={name} /><FileReferenceName name={name} path={name} preserveExtension="short" /></>}
-          </button>;
+          />;
         })}
       </div>
     </div>

@@ -166,6 +166,7 @@ if ((result == 0)); then
 fi
 if ((benchmark_result != 0)); then result=$benchmark_result; fi
 SPAN_TEST_DISPLAY_PID="$display_pid" python3.9 prototype/test/benchmark.py --scroll-trace /artifacts/scroll-trace.json || result=$?
+SPAN_TEST_DISPLAY_PID="$display_pid" python3.9 prototype/test/benchmark.py --file-list-rows /artifacts/file-list-rows.json || result=$?
 python3.9 prototype/test/benchmark.py --terminal-renderers /artifacts/terminal-renderers.json || result=$?
 python3.9 prototype/test/benchmark.py --catalog /artifacts/catalog-benchmark.json || result=$?
 bash prototype/test/backend.sh "$fixture" || result=$?

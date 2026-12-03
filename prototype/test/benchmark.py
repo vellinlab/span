@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 from select import select
 import statistics
 import subprocess
@@ -12,7 +13,7 @@ import tempfile
 import threading
 import time
 
-from Xlib import X, display, protocol
+from Xlib import X, Xatom, display, error, protocol
 from Xlib.ext import damage, xtest
 
 screen = display.Display()
@@ -188,6 +189,7 @@ def terminal_memory(pid, browser, phase):
     return roles, {key: measurement[key] for key in ("Pss", "Rss", "Private_Dirty", "by_role")} | {
         "js_heap_bytes": snapshot["heap"], "dom": snapshot["dom"],
         "terminal": snapshot.get("terminal"), "graphics": snapshot.get("graphics"),
+        "directory": snapshot.get("directory"),
     }
 
 
@@ -202,20 +204,31 @@ def try_until(check, timeout=3):
 
 
 def wait_for_window(app, title):
-    command = ["xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", title]
+    pattern = re.compile(title)
+    client_list = screen.intern_atom("_NET_CLIENT_LIST")
+    pid_property = screen.intern_atom("_NET_WM_PID")
+    title_property = screen.intern_atom("_NET_WM_NAME")
     deadline = time.monotonic() + 20
-    while (remaining := deadline - time.monotonic()) > 0:
+    while time.monotonic() < deadline:
         status = app.poll()
         if status is not None:
             raise RuntimeError(f"Process {app.pid} exited with status {status} before its window appeared")
-        result = subprocess.run(command, capture_output=True, text=True, timeout=remaining)
-        if result.returncode == 0:
-            return int(result.stdout.splitlines()[0])
-        # X can destroy a window while xdotool walks the tree left by the previous trial.
-        error = result.stderr.strip()
-        stale_window = "BadWindow" in error and "X_QueryTree" in error
-        if result.returncode != 1 or (error and not stale_window):
-            result.check_returncode()
+        clients = root.get_full_property(client_list, Xatom.WINDOW)
+        for wid in clients.value if clients else ():
+            window = screen.create_resource_object("window", wid)
+            try:
+                owner = window.get_full_property(pid_property, Xatom.CARDINAL)
+                if not owner or app.pid not in owner.value:
+                    continue
+                utf8_title = window.get_full_property(title_property, X.AnyPropertyType)
+                name = utf8_title.value if utf8_title else window.get_wm_name()
+                if isinstance(name, bytes):
+                    name = name.decode("utf-8", errors="replace")
+                if name and pattern.search(name) and window.get_attributes().map_state == X.IsViewable:
+                    return wid
+            except error.BadWindow:
+                # A client from the previous trial can disappear after Openbox lists it.
+                continue
         time.sleep(.05)
     raise TimeoutError(f"No visible window matching {title!r} for process {app.pid}")
 
@@ -242,7 +255,7 @@ def process_cpu_ms(pid):
     return 1000 * (int(fields[11]) + int(fields[12])) / CLOCK_TICKS
 
 
-def trace_scroll(app, browser, chromium_roles, area):
+def trace_scroll(app, browser, chromium_roles, area, files=False):
     x, y, width, height = area
     display_pid = int(os.environ["SPAN_TEST_DISPLAY_PID"])
 
@@ -250,7 +263,8 @@ def trace_scroll(app, browser, chromium_roles, area):
         return time.time_ns() / 1_000_000
 
     def browser_trace(phase):
-        output = subprocess.check_output([*browser, f"--trace-scroll-{phase}"], text=True, timeout=15)
+        command = f"--trace-file-scroll-{phase}" if files else f"--trace-scroll-{phase}"
+        output = subprocess.check_output([*browser, command], text=True, timeout=15)
         return json.loads(output)
 
     def pixels():
@@ -304,7 +318,8 @@ def trace_scroll(app, browser, chromium_roles, area):
                             "expected_pixel_ms": exact_pixel, "captures": captures, "pixel_changes": changes,
                             "dispatch_offsets_ms": [round((timestamp - sent[0][0]) * 1000, 2) for timestamp, _ in sent]}
 
-    directions = [-1] * 6 + [1] * 6
+    forward = 1 if files else -1
+    directions = [forward] * 6 + [-forward] * 6
     directions *= 3
     # Replay the same real wheel path after the virtualized rows have been measured.
     browser_trace("start")
@@ -327,9 +342,13 @@ def trace_scroll(app, browser, chromium_roles, area):
                zip([calibration_top, *offsets], offsets, directions)), "Scroll calibration must reach each next offset"
     assert all(left != right for left, right in zip([initial, *reference], reference)), "Scroll calibration must move visible text"
 
-    browser_trace("start")
-    time.sleep(.18)
-    assert pixels() == initial, "The scroll replay starts on different desktop pixels"
+    replay_top = browser_trace("start")["top"]
+    assert abs(replay_top - calibration_top) <= 1, (
+        f"The scroll replay started at {replay_top}, calibrated at {calibration_top}"
+    )
+    assert try_until(lambda: pixels() == initial, .75), (
+        f"The scroll replay started at the calibrated offset {replay_top} with different desktop pixels"
+    )
     screen.damage_query_version()
     watched = root.damage_create(damage.DamageReportRawRectangles)
     screen.sync()
@@ -338,7 +357,7 @@ def trace_scroll(app, browser, chromium_roles, area):
     # Keep identical wheel and terminal workloads when the animation changes.
     intervals = (254, 293, 331)
     try:
-        for direction, target in ((-1, reference[0]), (1, initial)):
+        for direction, target in ((forward, reference[0]), (-forward, initial)):
             _, warm = observe_wheel(direction, target)
             assert warm["expected_pixel_ms"] is not None and warm["captures"] > 0, "X11 must report correct wheel frames"
         initial_state = browser_trace("start")
@@ -356,9 +375,8 @@ def trace_scroll(app, browser, chromium_roles, area):
         final_state = browser_trace("finish")
         for _ in range(2):
             top = browser_trace("start")["top"]
-            time.sleep(.18)
-            assert pixels() == initial, "The wheel burst must start on the calibrated pixels."
-            for direction, target, target_top in ((-1, reference[2], offsets[2]), (1, initial, calibration_top)):
+            assert try_until(lambda: pixels() == initial, .75), "The wheel burst must start on the calibrated pixels."
+            for direction, target, target_top in ((forward, reference[2], offsets[2]), (-forward, initial, calibration_top)):
                 _, observed = observe_wheel(direction, target, count=3)
                 state = browser_trace("finish")
                 delivered = state["events"][-3:]
@@ -370,14 +388,15 @@ def trace_scroll(app, browser, chromium_roles, area):
                 top = state["top"]
     finally:
         screen.damage_destroy(watched)
-    terminal_lines = final_state["terminalLine"] - initial_state["terminalLine"]
-    assert terminal_lines > 0, "The terminal must continue writing during the scroll benchmark"
+    terminal_lines = None if files else final_state["terminalLine"] - initial_state["terminalLine"]
+    if not files:
+        assert terminal_lines > 0, "The terminal must continue writing during the scroll benchmark"
     recorded = final_state["events"]
-    assert [entry["direction"] for entry in recorded] == directions, "Every X11 wheel must reach the transcript"
+    assert [entry["direction"] for entry in recorded] == directions, "Every X11 wheel must reach the target list"
     previous = initial_state["top"]
     for result, event, calibrated in zip(samples, recorded, calibration):
         offset = event.get("top")
-        assert offset is not None and (offset - previous) * event["direction"] > 0, "A wheel did not move the transcript"
+        assert offset is not None and (offset - previous) * event["direction"] > 0, "A wheel did not move the target list"
         result["scroll_top"] = offset
         result["expected_scroll_top"] = calibrated.get("top")
         result["correct_offset"] = abs(offset - calibrated["top"]) <= 1
@@ -392,14 +411,20 @@ def trace_scroll(app, browser, chromium_roles, area):
             "renderer_cpu_ms": end["by_role"]["renderer"]["cpu_ms"] - start["by_role"]["renderer"]["cpu_ms"],
             "app_cpu_ms": end["tree_cpu_ms"] - start["tree_cpu_ms"], "xvfb_cpu_ms": end_display - start_display,
             "renderer_pss_kib": end["by_role"]["renderer"]["Pss"], "matched": len(verified),
+            "tree_memory_kib": {key: end[key] for key in ("Pss", "Rss", "Private_Dirty")},
             "terminal_lines": terminal_lines, "elapsed_ms": elapsed, "initial_scroll_top": initial_state["top"],
             "captures": sum(entry["captures"] for entry in samples), "samples": samples, "bursts": bursts}
 
 
-def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None):
+def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, files=False):
     electron = scroll_trace or name == "prototype" or terminal_renderer is not None
-    with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp, ExitStack() as fixtures:
         workspace = Path(tmp)
+        if files:
+            sample_dir = Path(binary).parent / "resources/app/sample"
+            folder = Path(fixtures.enter_context(tempfile.TemporaryDirectory(prefix="span-file-bench-", dir=sample_dir)))
+            for index in range(2000):
+                (folder / f"验收-{index:04d} · 工作区目录复核记录.txt").touch()
         wrapper = workspace / "codex"
         wrapper.write_text(f'#!/bin/bash\nexec "{CORE}" --fixture\n')
         wrapper.chmod(0o755)
@@ -438,6 +463,17 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                         raise RuntimeError("Could not open the benchmark automation port")
                     port = port_file.read_text().splitlines()[0]
                     browser = ["/artifacts/node", "prototype/test/prepare-benchmark.mjs", port]
+                    if files:
+                        roles, snapshot = terminal_memory(app.pid, browser, "--open-file-benchmark")
+                        bounds = snapshot["directory"]
+                        pos = root.translate_coords(win, 0, 0)
+                        area = (pos.x + math.ceil(bounds["x"]) + 12, pos.y + math.ceil(bounds["y"]) + 48,
+                                math.floor(bounds["width"]) - 32, 360)
+                        wheel_y = pos.y + math.floor(bounds["y"] + bounds["height"]) - 44
+                        assert wheel_y > area[1] + area[3], "Keep the hovered row outside the sampled rows"
+                        pointer(area[0] + area[2] // 2, wheel_y)
+                        time.sleep(.35)
+                        return {"app": name, **trace_scroll(app, browser, roles, area, files=True)}
                     chromium_roles, before_terminal = terminal_memory(app.pid, browser, "--wait-for-history")
                 else:
                     xdo("key", "ctrl+shift+h")
@@ -661,13 +697,23 @@ def catalog_benchmark(name, binary):
 
 report = {"runner": "AlmaLinux 8 / Xvfb 1440×960 / Openbox / one constrained CPU / software rendering",
           "runs": []}
-if WIDGET_SOCKET == "--scroll-trace":
-    report["comparison"] = "Same Electron binary, EL8 default or --enable-smooth-scrolling"
+if WIDGET_SOCKET in ("--scroll-trace", "--file-list-rows"):
+    files = WIDGET_SOCKET == "--file-list-rows"
+    if files:
+        report["comparison"] = "Same Electron runtime, workspace file rows rendered with or without React memoization"
+        report["baseline_renderer"] = Path("/artifacts/file-list-baseline-commit.txt").read_text().strip()
+        report["candidate_commit"] = os.environ.get("SPAN_BENCHMARK_COMMIT")
+        current = ("current", "/artifacts/file-list-baseline/span-preview", False)
+        memoized = ("memoized", PREVIEW, False)
+        targets = (current, memoized, memoized, current)
+    else:
+        report["comparison"] = "Same Electron binary, EL8 default or --enable-smooth-scrolling"
+        targets = [("animation-enabled" if animate else "default", PREVIEW, animate)
+                   for animate in (True, False, False, True)]
     report["wheel_burst_interval_ms"] = WHEEL_BURST_INTERVAL_MS
     os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
-    for animate in (True, False, False, True):
-        name = "animation-enabled" if animate else "default"
-        run = benchmark(name, PREVIEW, scroll_trace=True, animate_scroll=animate)
+    for name, binary, animate in targets:
+        run = benchmark(name, binary, scroll_trace=True, animate_scroll=animate, files=files)
         report["runs"].append(run)
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps({key: value for key, value in run.items() if key != "samples"}), flush=True)
@@ -680,6 +726,8 @@ if WIDGET_SOCKET == "--scroll-trace":
              for run in report["runs"]]
     if any(abs(offset - reference) > 1 for path in paths[1:] for offset, reference in zip(path, paths[0])):
         raise SystemExit("The two scrolling modes did not traverse equivalent positions.")
+    if files and any(run["frame_hashes"] != report["runs"][0]["frame_hashes"] for run in report["runs"]):
+        raise SystemExit("Workspace directory rows painted different pixels.")
 elif WIDGET_SOCKET == "--catalog":
     base = ("baseline", "/artifacts/catalog-baseline/span-preview")
     report["baseline_renderer"] = Path("/artifacts/catalog-baseline-commit.txt").read_text().strip()
