@@ -122,7 +122,7 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
     const width = await page.evaluate(() => innerWidth);
     const expected = Math.max(740, width + distance);
     const started = Date.now();
-    const [handle] = await Promise.all([
+    const [handle, finalMoveAt] = await Promise.all([
       page.waitForFunction(target => Math.abs(innerWidth - target) <= 4 &&
         { width: innerWidth, at: Date.now() }, expected, { timeout: 8000 }),
       dragWindowEdge(app, distance),
@@ -130,13 +130,48 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
     const geometry = await handle.jsonValue();
     await handle.dispose();
     await settleFrame(page);
-    return { width: await page.evaluate(() => innerWidth), geometryMs: geometry.at - started, started };
+    return { width: await page.evaluate(() => innerWidth), geometryAt: geometry.at,
+      geometryMs: geometry.at - started, started, finalMoveAt };
   };
   const capture = async (name, timing) => {
     if (screenshot) await captureWindowDesktop(app, `${screenshot}-window-${name}.png`);
     if (timing) return { width: timing.width, geometryMs: timing.geometryMs,
       desktopCaptureMs: screenshot ? Date.now() - timing.started : undefined };
   };
+
+  async function sampleWindowsResizePaint(startWidth, distance, finalWidth) {
+    const handle = await app.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      return String(window.getNativeWindowHandle().readBigUInt64LE());
+    });
+    const area = await passage.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      return { x: Math.ceil(bounds.left), y: Math.floor(bounds.top),
+        width: Math.min(480, Math.floor(bounds.width) - 1), height: Math.ceil(bounds.height) + 4 };
+    });
+    const driver = windowsDesktopDriver(handle, area);
+    try {
+      assert.equal(await driver.request(), 'ready');
+      await delay(60);
+      const expected = await driver.request('frame');
+      await setWidth(startWidth);
+      await placeInTimeline(passage, 8);
+      await settleFrame(page);
+      // The observer acknowledges the old desktop pixels before the native drag starts.
+      const initial = await driver.request(`wait-frame ${expected} 5000`);
+      assert.notEqual(initial, expected, 'The final desktop frame must differ from the initial frame.');
+      const [timing, paint] = await Promise.all([resize(distance), driver.request()]);
+      assert.equal(timing.width, finalWidth, 'The repeated drag must reach the calibrated width.');
+      assert.ok(Number.isFinite(paint.shownAt) && paint.frame === expected && paint.changes > 0,
+        `The repeated drag did not paint the calibrated transcript: ${JSON.stringify({ expected, initial, ...paint })}`);
+      assert.ok(paint.shownAt >= timing.finalMoveAt && timing.geometryAt >= timing.finalMoveAt,
+        'The calibrated frame and target viewport must follow the final mouse move.');
+      return { viewportMs: timing.geometryAt - timing.finalMoveAt, desktopMs: paint.shownAt - timing.finalMoveAt,
+        captures: paint.captures, changes: paint.changes };
+    } finally {
+      driver.close();
+    }
+  }
 
   await setWidth(880);
   await placeInTimeline(passage, 8);
@@ -148,6 +183,7 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
   assert.ok(narrow.height > before.height && narrow.width < before.width, 'The window resize must wrap the text.');
   assert.ok(Math.abs(narrow.top - before.top) <= 2, `The paragraph moved during window reflow: ${before.top} -> ${narrow.top}.`);
   const reflow = await capture('narrow', narrowTiming);
+  if (windows && deviceScaleFactor === 1) reflow.finalMove = await sampleWindowsResizePaint(880, -145, narrowTiming.width);
   await resize(140);
   assert.ok(Math.abs((await measure()).top - before.top) <= 2, 'Widening the window should keep the same paragraph visible.');
 
@@ -163,6 +199,7 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
   assert.notEqual(centerAfter.left, centerBefore.left);
   assert.ok(Math.abs(centerAfter.top - centerBefore.top) <= 2, 'Recentering the reading column should preserve its offset.');
   const centered = await capture('centered', centerTiming);
+  if (windows && deviceScaleFactor === 1) centered.finalMove = await sampleWindowsResizePaint(960, -80, centerTiming.width);
   await page.getByRole('button', { name: '展开侧栏', exact: true }).click();
 
   await latest.click();

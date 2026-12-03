@@ -54,9 +54,13 @@ $null = [SpanWindowEdge]::SetCursorPos($x, $y)
 try {
     Start-Sleep -Milliseconds 45
     for ($step = 1; $step -le 6; $step++) {
-        $null = [SpanWindowEdge]::SetCursorPos($x + [int]($Distance * $step / 6), $y)
+        if ($step -eq 6) { $finalMoveAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+        if (-not [SpanWindowEdge]::SetCursorPos($x + [int]($Distance * $step / 6), $y)) {
+            throw 'Cannot move the cursor during the test window resize.'
+        }
         Start-Sleep -Milliseconds 45
     }
 } finally {
     [SpanWindowEdge]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
+Write-Output $finalMoveAt
