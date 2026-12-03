@@ -9,9 +9,13 @@ try {
   const page = browser.contexts()[0].pages()[0];
   const terminalLine = () => page.locator('.xterm-rows').evaluate(element =>
     Number([...element.textContent.matchAll(/span-bench-(\d+)/g)].at(-1)?.[1]));
-  if (command === '--trace-scroll-start') {
-    const top = await page.getByTestId('transcript').evaluate(async timeline => {
-      timeline.scrollTop = timeline.scrollHeight;
+  const fileScroll = /^--(?:open-file-benchmark|trace-file-scroll-)/.test(command);
+  const scroller = fileScroll ? page.locator('.file-list') : page.getByTestId('transcript');
+  const traceStart = /^--trace-(?:file-)?scroll-start$/.test(command);
+  const traceFinish = /^--trace-(?:file-)?scroll-finish$/.test(command);
+  if (traceStart) {
+    const top = await scroller.evaluate(async (timeline, fromTop) => {
+      timeline.scrollTop = fromTop ? 0 : timeline.scrollHeight;
       await new Promise(requestAnimationFrame);
       await new Promise(requestAnimationFrame);
       const now = () => performance.timeOrigin + performance.now();
@@ -31,12 +35,26 @@ try {
       }
       timeline.spanScrollTrace = [];
       return timeline.scrollTop;
-    });
-    console.log(JSON.stringify({ top, terminalLine: await terminalLine() }));
-  } else if (command === '--trace-scroll-finish') {
-    const state = await page.getByTestId('transcript').evaluate(timeline =>
+    }, fileScroll);
+    console.log(JSON.stringify({ top, terminalLine: fileScroll ? undefined : await terminalLine() }));
+  } else if (traceFinish) {
+    const state = await scroller.evaluate(timeline =>
       ({ events: timeline.spanScrollTrace, top: timeline.scrollTop }));
-    console.log(JSON.stringify({ ...state, terminalLine: await terminalLine() }));
+    console.log(JSON.stringify({ ...state, terminalLine: fileScroll ? undefined : await terminalLine() }));
+  } else if (command === '--open-file-benchmark') {
+    await page.getByText('第 160 项', { exact: false }).waitFor();
+    await page.getByRole('button', { name: '文件', exact: true }).click();
+    await scroller.getByRole('button', { name: /^span-file-bench-/ }).click();
+    await scroller.getByRole('button', { name: /^验收-0000 / }).waitFor();
+    if (await scroller.getAttribute('data-items') !== '2000') throw new Error('Expected 2,000 test files');
+    await scroller.evaluate(async list => {
+      list.scrollTop = list.scrollHeight;
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    await scroller.getByRole('button', { name: /^验收-1999 / }).waitFor();
+    await scroller.evaluate(list => { list.scrollTop = 0; });
+    await scroller.getByRole('button', { name: /^验收-0000 / }).waitFor();
   } else if (command === '--close-terminal') {
     await page.getByRole('button', { name: '关闭终端' }).click();
     await page.getByRole('region', { name: '终端' }).waitFor({ state: 'detached' });
@@ -68,7 +86,7 @@ try {
     await page.keyboard.type(command);
     await page.keyboard.press('Enter');
   }
-  if (command.startsWith('--') && !command.startsWith('--trace-scroll-')) {
+  if (command.startsWith('--') && !traceStart && !traceFinish) {
     const system = await browser.newBrowserCDPSession();
     const renderer = await page.context().newCDPSession(page);
     if (command === '--collect-heap') await renderer.send('HeapProfiler.collectGarbage');
@@ -88,8 +106,9 @@ try {
       }) : undefined;
     const graphics = /^--open-terminal-(?:dom|webgl)$/.test(command)
       ? (await system.send('SystemInfo.getInfo')).gpu : undefined;
+    const directory = command === '--open-file-benchmark' ? await scroller.boundingBox() : undefined;
     console.log(JSON.stringify({ processes: processes.processInfo.map(({ id, type }) => ({ id, type })),
-      heap, dom, mounted, terminal, graphics }));
+      heap, dom, mounted, terminal, graphics, directory }));
   }
 } finally {
   await browser.close();
