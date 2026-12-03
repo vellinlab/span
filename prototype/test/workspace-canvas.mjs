@@ -926,8 +926,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await saveCode.isEnabled(), false, 'Reverting a CRLF file to its saved text clears the dirty state.');
   await editor.fill(edited);
   await editor.press('Control+s');
-  await preview.getByText('已保存', { exact: true }).waitFor();
-  assert.equal(await saveCode.isEnabled(), false);
+  await preview.getByRole('status').getByText('已保存', { exact: true }).waitFor();
+  assert.equal(await saveCode.count(), 0, 'Save confirmation occupies the same slot as the save control.');
   assert.equal(await readFile(join(workspace, 'runner.js'), 'utf8'), edited.replaceAll('\n', '\r\n'));
   await preview.getByRole('button', { name: '新建画布', exact: true }).click();
   await preview.getByRole('textbox', { name: '文件名', exact: true }).fill('验收文稿.md');
@@ -1145,10 +1145,16 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await editor.inputValue(), edited);
   const canvasModeLabels = () => mode.locator('button > span').evaluateAll(labels =>
     labels.filter(label => label.getClientRects().length).map(label => label.textContent));
-  const statusFits = () => preview.locator('.canvas-toolbar [role="status"]').evaluate(status =>
-    status.textContent === '已保存' && status.clientWidth > 0 && status.scrollWidth <= status.clientWidth);
+  const statusFits = () => preview.locator('.canvas-save-status').evaluate(status => {
+    const toolbar = status.closest('.canvas-toolbar');
+    const group = toolbar.querySelector('.canvas-mode-switch').getBoundingClientRect();
+    const bounds = status.getBoundingClientRect();
+    const row = toolbar.getBoundingClientRect();
+    return status.textContent === '已保存' && status.clientWidth > 0 && status.scrollWidth <= status.clientWidth &&
+      group.right <= bounds.left && bounds.right <= row.right && !toolbar.querySelector('.canvas-save');
+  });
   assert.deepEqual(await canvasModeLabels(), ['编辑'], 'The narrow saved Canvas identifies its current mode.');
-  assert.ok(await statusFits(), 'The saved status stays readable beside the mode and save action.');
+  assert.ok(await statusFits(), 'The saved status stays readable beside the mode without a second save control.');
   await previewMode.press('Enter');
   assert.deepEqual(await canvasModeLabels(), ['预览']);
   assert.ok(await statusFits());
