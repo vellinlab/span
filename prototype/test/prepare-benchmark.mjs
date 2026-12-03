@@ -59,10 +59,16 @@ try {
     if (await endpoint.count() !== 1) throw new Error(`Expected one visible catalog endpoint: ${name}`);
   } else if (/^--open-terminal(?:-dom|-webgl)?$/.test(command)) {
     await page.getByRole('button', { name: '切换终端' }).click();
-    await page.locator('.xterm-helper-textarea').waitFor();
-    if (command === '--open-terminal-webgl') {
-      await page.locator('.terminal-canvas[data-renderer="webgl"] canvas').first().waitFor({ timeout: 12000 });
-    } else await page.locator('.xterm-rows > div').first().waitFor();
+    await page.locator('.xterm-helper-textarea').waitFor({ timeout: 8000 });
+    const expected = command === '--open-terminal-webgl' ? 'webgl' : 'dom';
+    const host = page.locator('.terminal-canvas');
+    const painted = expected === 'webgl' ? '[data-renderer="webgl"] canvas' : '[data-renderer="dom"] .xterm-rows > div';
+    try {
+      await page.locator(`.terminal-canvas${painted}`).first().waitFor({ timeout: 8000 });
+    } catch (error) {
+      const actual = await host.getAttribute('data-renderer', { timeout: 1000 }).catch(() => null);
+      throw new Error(`Expected terminal draw with ${expected}, found ${actual ?? 'no renderer'}`, { cause: error });
+    }
   } else if (!command.startsWith('--')) {
     await page.locator('.xterm-helper-textarea').focus();
     await page.keyboard.type(command);

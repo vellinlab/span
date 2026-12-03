@@ -263,11 +263,13 @@ ipcMain.handle('span:workspace', (event, choose) => {
 
 ipcMain.handle('span:terminal-uses-webgl', async event => {
   if (!trusted(event)) throw new Error('无效的工作台请求。');
+  // On Linux Electron returns basic GPU data, which does not identify ANGLE's active renderer.
+  if (process.platform === 'linux') return false;
   try {
     const { auxAttributes } = await app.getGPUInfo('complete');
     // Chromium can report WebGL as enabled even when ANGLE is using SwiftShader.
     const renderer = auxAttributes?.glRenderer ?? '';
-    return !auxAttributes?.softwareRendering &&
+    return Boolean(renderer) && !auxAttributes?.softwareRendering &&
       !/swiftshader|llvmpipe|softpipe|software rasterizer|microsoft basic render driver/i.test(renderer);
   } catch {
     return false;
