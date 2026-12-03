@@ -515,6 +515,7 @@ export const Transcript = memo(function Transcript({
   const [restore, setRestore] = useState(remembered?.anchor);
   const [liveTurnId, setLiveTurnId] = useState(activeTurnId);
   const [inspectedCard, setInspectedCard] = useState(null);
+  const inspectedSize = useRef(null);
   const latest = useRef(null);
   const following = useRef(true);
   const positioningAtEnd = useRef(false);
@@ -550,10 +551,22 @@ export const Transcript = memo(function Transcript({
     if (target > indexes.at(-1)) return [...indexes, target];
     return indexes;
   }, [target]);
+  const syncInspectedPosition = useCallback(instance => {
+    if (!inspectedCard) {
+      inspectedSize.current = null;
+      return;
+    }
+    const height = instance.getTotalSize();
+    if (inspectedSize.current?.card === inspectedCard && inspectedSize.current.height === height) return;
+    inspectedSize.current = { card: inspectedCard, height };
+    onScrollPosition(instance.getDistanceFromEnd() >= 40);
+  }, [inspectedCard, onScrollPosition]);
   const virtual = useVirtualizer({
     count: layout.count, getScrollElement: () => scroll.current,
     getItemKey: layout.getItemKey, estimateSize: liveReasoningItem ? estimate : layout.estimateSize,
     rangeExtractor: target >= 0 ? rangeExtractor : defaultRangeExtractor,
+    // A row changing height can move its neighbors without changing the mounted range.
+    directDomUpdates: true, directDomUpdatesMode: 'position', onChange: syncInspectedPosition,
     // The persistent slot between the transcript and composer already provides bottom spacing.
     overscan: 6, paddingStart: 20, paddingEnd: hasJumpSlot ? 0 : 14,
     anchorTo: 'end', followOnAppend: !inspectedCard,
@@ -561,7 +574,6 @@ export const Transcript = memo(function Transcript({
     scrollEndThreshold: inspectedCard ? -1 : 40,
   });
   const virtualRows = virtual.getVirtualItems();
-  const height = virtual.getTotalSize();
 
   const releaseGroupAnchor = useCallback(() => {
     virtual.shouldAdjustScrollPositionOnItemSizeChange = undefined;
@@ -580,8 +592,8 @@ export const Transcript = memo(function Transcript({
   }, [inspect, virtual]);
 
   useLayoutEffect(() => {
-    if (inspectedCard) onScrollPosition(virtual.getDistanceFromEnd() >= 40);
-  }, [inspectedCard, height, onScrollPosition, virtual]);
+    syncInspectedPosition(virtual);
+  }, [syncInspectedPosition, virtual]);
 
   useLayoutEffect(() => {
     latest.current = { rows, layout, historyCursors, restore, openGroups };
@@ -810,7 +822,7 @@ export const Transcript = memo(function Transcript({
       if (!reader || reader.scrollHeight <= reader.clientHeight) onScroll(event);
     }}>
     {rows.length ? <MarkdownCache value={markdownCache}>
-      <div className="reading-column rail" style={{ height, visibility: restore ? 'hidden' : undefined }}>
+      <div className="reading-column rail" ref={virtual.containerRef} style={{ visibility: restore ? 'hidden' : undefined }}>
         {virtualRows.map(item => {
           const row = layout.rowAt(rows, item.index);
           const groupDepth = layout.depthByIndex?.get(item.index) ?? 0;
@@ -820,7 +832,7 @@ export const Transcript = memo(function Transcript({
           const streaming = row.kind === 'message' && !row.final && row.turnId === activeTurnId && Boolean(activeTurnId);
           return <div className="message" key={item.key} data-index={item.index} data-kind={row.kind} data-empty={!show}
             data-grouped={show && groupDepth > 0 || undefined}
-            ref={virtual.measureElement} style={{ transform: `translateY(${item.start}px)`, '--depth': depth }}>
+            ref={virtual.measureElement} style={{ '--depth': depth }}>
             {show && (row.kind === 'activity-group' || row.kind === 'turn-process' ? <ActivityGroup group={row} open={openGroups.has(row.key)}
               toggle={toggleGroup} releaseAnchor={releaseGroupAnchor} />
               : <TranscriptRow row={row} activePlan={activePlan} awaiting={row.final ? undefined : waiting?.get(row.key)}

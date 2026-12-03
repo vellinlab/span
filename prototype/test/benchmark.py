@@ -1,9 +1,11 @@
 """X11 comparison on the same pinned CPU, terminal stream and conversation fixture."""
 from contextlib import ExitStack
+from hashlib import sha256
 import json
 import math
 import os
 from pathlib import Path
+import re
 from select import select
 import statistics
 import subprocess
@@ -12,7 +14,7 @@ import tempfile
 import threading
 import time
 
-from Xlib import X, display, protocol
+from Xlib import X, Xatom, display, error, protocol
 from Xlib.ext import damage, xtest
 
 screen = display.Display()
@@ -201,6 +203,36 @@ def try_until(check, timeout=3):
     return None
 
 
+def wait_for_window(app, title):
+    pattern = re.compile(title)
+    client_list = screen.intern_atom("_NET_CLIENT_LIST")
+    pid_property = screen.intern_atom("_NET_WM_PID")
+    title_property = screen.intern_atom("_NET_WM_NAME")
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        status = app.poll()
+        if status is not None:
+            raise RuntimeError(f"Process {app.pid} exited with status {status} before its window appeared")
+        clients = root.get_full_property(client_list, Xatom.WINDOW)
+        for wid in clients.value if clients else ():
+            window = screen.create_resource_object("window", wid)
+            try:
+                owner = window.get_full_property(pid_property, Xatom.CARDINAL)
+                if not owner or app.pid not in owner.value:
+                    continue
+                utf8_title = window.get_full_property(title_property, X.AnyPropertyType)
+                name = utf8_title.value if utf8_title else window.get_wm_name()
+                if isinstance(name, bytes):
+                    name = name.decode("utf-8", errors="replace")
+                if name and pattern.search(name) and window.get_attributes().map_state == X.IsViewable:
+                    return wid
+            except error.BadWindow:
+                # A client from the previous trial can disappear after Openbox lists it.
+                continue
+        time.sleep(.05)
+    raise TimeoutError(f"No visible window matching {title!r} for process {app.pid}")
+
+
 def sample(values):
     if not values:
         return None
@@ -326,11 +358,12 @@ def trace_scroll(app, browser, chromium_roles, area):
         start = stats(app.pid, chromium_roles)
         start_display = process_cpu_ms(display_pid)
         started = time.monotonic()
-        for index, (direction, target) in enumerate(zip(directions, reference)):
-            gap = intervals[(index + index // 3) % len(intervals)]
-            sent_monotonic, observed = observe_wheel(direction, target)
-            samples.append({**observed, "wheel_interval_ms": gap})
-            time.sleep(max(0, sent_monotonic + gap / 1000 - time.monotonic()))
+        with ResourceSampler(app.pid) as resources:
+            for index, (direction, target) in enumerate(zip(directions, reference)):
+                gap = intervals[(index + index // 3) % len(intervals)]
+                sent_monotonic, observed = observe_wheel(direction, target)
+                samples.append({**observed, "wheel_interval_ms": gap})
+                time.sleep(max(0, sent_monotonic + gap / 1000 - time.monotonic()))
         elapsed = (time.monotonic() - started) * 1000
         end_display = process_cpu_ms(display_pid)
         end = stats(app.pid, chromium_roles)
@@ -370,6 +403,8 @@ def trace_scroll(app, browser, chromium_roles, area):
     verified = [entry for entry in samples if entry["correct_offset"] and entry["expected_pixel_ms"] is not None]
     return {"scroll_first_pixel": sample([entry["first_pixel_ms"] for entry in verified]),
             "scroll_expected_pixel": sample([entry["expected_pixel_ms"] for entry in verified]),
+            "frame_hashes": [sha256(frame).hexdigest() for frame in [initial, *reference]],
+            "resource_usage": resources.report(),
             "renderer_cpu_ms": end["by_role"]["renderer"]["cpu_ms"] - start["by_role"]["renderer"]["cpu_ms"],
             "app_cpu_ms": end["tree_cpu_ms"] - start["tree_cpu_ms"], "xvfb_cpu_ms": end_display - start_display,
             "renderer_pss_kib": end["by_role"]["renderer"]["Pss"], "matched": len(verified),
@@ -408,9 +443,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
             try:
                 chromium_roles = None
                 title = "^Span" if electron else "^Span$"
-                wid = int(subprocess.check_output(
-                    ["timeout", "20", "xdotool", "search", "--sync", "--onlyvisible",
-                     "--pid", str(app.pid), "--name", title], text=True).splitlines()[0])
+                wid = wait_for_window(app, title)
                 win = screen.create_resource_object("window", wid)
                 xdo("windowactivate", "--sync", wid, "windowmove", wid, 60, 50,
                     "windowsize", wid, 1180, 800)
@@ -593,9 +626,7 @@ def catalog_benchmark(name, binary):
                 f"--user-data-dir={profile}"]
         with subprocess.Popen(["taskset", "-c", CPU, binary, *args], env=env, stdout=sys.stderr) as app:
             try:
-                wid = int(subprocess.check_output(
-                    ["timeout", "20", "xdotool", "search", "--sync", "--onlyvisible",
-                     "--pid", str(app.pid), "--name", "^Span"], text=True).splitlines()[0])
+                wid = wait_for_window(app, "^Span")
                 xdo("windowactivate", "--sync", wid, "windowmove", wid, 60, 50,
                     "windowsize", wid, 1180, 800)
                 port_file = profile / "DevToolsActivePort"
@@ -646,13 +677,23 @@ def catalog_benchmark(name, binary):
 
 report = {"runner": "AlmaLinux 8 / Xvfb 1440×960 / Openbox / one constrained CPU / software rendering",
           "runs": []}
-if WIDGET_SOCKET == "--scroll-trace":
-    report["comparison"] = "Same Electron binary, EL8 default or --enable-smooth-scrolling"
+if WIDGET_SOCKET in ("--scroll-trace", "--transcript-positions"):
+    position_comparison = WIDGET_SOCKET == "--transcript-positions"
+    if position_comparison:
+        report["comparison"] = "Same Electron runtime, virtual row positions written through React or directly"
+        report["baseline_renderer"] = Path("/artifacts/transcript-position-baseline-commit.txt").read_text().strip()
+        report["candidate_commit"] = os.environ.get("SPAN_BENCHMARK_COMMIT")
+        baseline = ("react", "/artifacts/transcript-position-baseline/span-preview", False)
+        candidate = ("direct", PREVIEW, False)
+        targets = [baseline, candidate, candidate, baseline, candidate, baseline, baseline, candidate]
+    else:
+        report["comparison"] = "Same Electron binary, EL8 default or --enable-smooth-scrolling"
+        targets = [("animation-enabled" if animate else "default", PREVIEW, animate)
+                   for animate in (True, False, False, True)]
     report["wheel_burst_interval_ms"] = WHEEL_BURST_INTERVAL_MS
     os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
-    for animate in (True, False, False, True):
-        name = "animation-enabled" if animate else "default"
-        run = benchmark(name, PREVIEW, scroll_trace=True, animate_scroll=animate)
+    for name, binary, animate in targets:
+        run = benchmark(name, binary, scroll_trace=True, animate_scroll=animate)
         report["runs"].append(run)
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps({key: value for key, value in run.items() if key != "samples"}), flush=True)
@@ -665,6 +706,8 @@ if WIDGET_SOCKET == "--scroll-trace":
              for run in report["runs"]]
     if any(abs(offset - reference) > 1 for path in paths[1:] for offset, reference in zip(path, paths[0])):
         raise SystemExit("The two scrolling modes did not traverse equivalent positions.")
+    if position_comparison and any(run["frame_hashes"] != report["runs"][0]["frame_hashes"] for run in report["runs"]):
+        raise SystemExit("The two row positioning modes painted different transcript pixels.")
 elif WIDGET_SOCKET == "--catalog":
     base = ("baseline", "/artifacts/catalog-baseline/span-preview")
     report["baseline_renderer"] = Path("/artifacts/catalog-baseline-commit.txt").read_text().strip()
