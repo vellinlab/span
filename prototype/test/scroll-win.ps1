@@ -165,6 +165,10 @@ public sealed class SpanScroll : IDisposable {
     [DllImport("user32.dll")] private static extern void mouse_event(uint flags, uint x, uint y, int data, UIntPtr extra);
     [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint milliseconds);
     [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint milliseconds);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryProcessCycleTime(Microsoft.Win32.SafeHandles.SafeProcessHandle process, out ulong cycles);
 
     private readonly IntPtr window;
     private readonly Point origin;
@@ -233,7 +237,15 @@ public sealed class SpanScroll : IDisposable {
         }
     }
 
-    public static object Cpu() {
+    public static object Cpu(int rendererPid) {
+        const uint queryLimitedInformation = 0x1000;
+        ulong rendererCycles;
+        double rendererProcessTimeMs;
+        using (var handle = OpenProcess(queryLimitedInformation, false, rendererPid))
+        using (var renderer = Process.GetProcessById(rendererPid)) {
+            if (handle.IsInvalid || !QueryProcessCycleTime(handle, out rendererCycles)) throw new Win32Exception();
+            rendererProcessTimeMs = renderer.TotalProcessorTime.TotalMilliseconds;
+        }
         double? compositor = null;
         using (var current = Process.GetCurrentProcess()) {
             foreach (var process in Process.GetProcessesByName("dwm")) {
@@ -247,7 +259,7 @@ public sealed class SpanScroll : IDisposable {
                     }
                 }
             }
-            return new { driver = current.TotalProcessorTime.TotalMilliseconds, compositor };
+            return new { rendererCycles, rendererProcessTimeMs, driver = current.TotalProcessorTime.TotalMilliseconds, compositor };
         }
     }
 
@@ -324,7 +336,7 @@ try {
         $result = switch ($command) {
             'position' { $driver.Position(); 'positioned' }
             'frame' { $driver.Frame() }
-            'cpu' { [SpanScroll]::Cpu() }
+            'cpu' { [SpanScroll]::Cpu([int]$target) }
             'resources-start' { $driver.StartResources([int]$target); 'sampling' }
             'resources-stop' { [pscustomobject]@{ samples = $driver.StopResources() } }
             'wheel' { $driver.Wheel([int]$target); 'sent' }

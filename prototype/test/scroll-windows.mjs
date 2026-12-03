@@ -153,7 +153,7 @@ async function trial(disableAnimation) {
     async function measure() {
       const [perf, mainCpu, desktop] = await Promise.all([
         cdp.send('Performance.getMetrics'), app.evaluate(() => process.getCPUUsage().cumulativeCPUUsage * 1000),
-        driver.request('cpu'),
+        driver.request(`cpu ${rendererPid}`),
       ]);
       const metrics = Object.fromEntries(perf.metrics.map(({ name, value }) => [name, value]));
       return { metrics, mainCpu, desktop };
@@ -174,6 +174,12 @@ async function trial(disableAnimation) {
       samples.push(sample);
     }
     const after = await measure();
+    const rendererCpuCounters = {
+      processCycles: after.desktop.rendererCycles - before.desktop.rendererCycles,
+      getProcessTimesMs: after.desktop.rendererProcessTimeMs - before.desktop.rendererProcessTimeMs,
+    };
+    assert.ok(Number.isSafeInteger(rendererCpuCounters.processCycles) && rendererCpuCounters.processCycles > 0);
+    assert.ok(rendererCpuCounters.getProcessTimesMs >= 0);
     const scrollWithTerminalOutput = summarizeResources(await driver.request('resources-stop'));
     const isolatedTrace = await readTrace();
     const terminalLines = await terminalLine() - terminalStart;
@@ -224,6 +230,7 @@ async function trial(disableAnimation) {
     return {
       mode: disableAnimation ? 'animation-disabled' : 'default', area, top, offsets, terminalLines, rendererPid,
       rendererCpuMs: (after.metrics.ProcessTime - before.metrics.ProcessTime) * 1000,
+      rendererCpuCounters,
       elapsedMs: (after.metrics.Timestamp - before.metrics.Timestamp) * 1000,
       mainCpuMs: after.mainCpu - before.mainCpu,
       driverCpuMs: after.desktop.driver - before.desktop.driver,
@@ -244,6 +251,11 @@ async function trial(disableAnimation) {
 
 const report = { comparison: 'Same Windows Electron package, default or --disable-smooth-scrolling',
   candidateCommit: process.env.GITHUB_SHA ?? null,
+  rendererCpuSampling: {
+    rendererCpuMs: 'Chromium DevTools Performance.ProcessTime',
+    processCycles: 'Raw QueryProcessCycleTime delta for the same renderer PID and measurement window',
+    getProcessTimesMs: 'Windows GetProcessTimes delta for that renderer, collected alongside the cycle counter',
+  },
   processTreeSampling: {
     intervalMs: 100,
     workingSet: 'Sum of per-process Windows working sets, including shared pages in each process',
