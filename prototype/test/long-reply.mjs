@@ -181,10 +181,16 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
   const openPreview = () => page.getByRole('button', { name: 'README.md', exact: true }).click();
   const preview = page.getByRole('complementary', { name: '文件预览' });
   const closePreview = () => preview.getByRole('button', { name: '关闭预览' }).click();
+  await page.evaluate(() => { window.spanPreviewTrace = []; });
   await openPreview();
   await preview.getByText('Span 工作台预览', { exact: true }).waitFor();
   await settleFrame(page);
   const besidePreview = await measure();
+  await delay(250);
+  console.error('Split preview reading trace:', JSON.stringify({
+    beforePreview, besidePreview, settledPreview: await measure(), events: await page.evaluate(() => window.spanPreviewTrace),
+  }));
+  await page.evaluate(() => { delete window.spanPreviewTrace; });
   assert.ok(besidePreview.width < beforePreview.width && besidePreview.height > beforePreview.height,
     'The split preview must cause the conversation text to wrap.');
   assert.ok(Math.abs(besidePreview.top - beforePreview.top) <= 2,
