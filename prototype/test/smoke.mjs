@@ -353,6 +353,13 @@ try {
   assert.ok(wideSplit.reading > narrowSplit.reading &&
     wideSplit.reading - narrowSplit.reading <= wideSplit.pane - narrowSplit.pane + 1,
   `Widening the conversation grows the reading column without a gutter jump: ${JSON.stringify(splitSamples)}`);
+  assert.ok(await readingSplit.evaluate(grip => {
+    const pane = grip.parentElement;
+    const property = '--preview-width';
+    const read = element => getComputedStyle(element).getPropertyValue(property).trim();
+    return pane.style.getPropertyValue(property) && read(pane) !== '49%' &&
+      read(pane.querySelector('.preview-content')) === '49%' && read(grip.closest('.workspace-area')) === '49%';
+  }), 'The dragged width applies only to the preview pane.');
   await captureZoomedWindow(page, '-conversation-gutters-125');
   if (screenshot) {
     const previous = await page.addStyleTag({ content:
@@ -4136,6 +4143,7 @@ try {
       const pane = element.parentElement;
       let writes = 0;
       const observer = new MutationObserver(records => { writes += records.length; });
+      observer.observe(pane, { attributeFilter: ['style'] });
       observer.observe(pane.parentElement, { attributeFilter: ['style'] });
       for (const offset of [4, 8, 12, 16, 20, 24, 28, 32]) {
         element.dispatchEvent(new PointerEvent('pointermove', {
