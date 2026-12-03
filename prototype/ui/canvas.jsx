@@ -11,7 +11,7 @@ const markdownPath = /\.(?:md|markdown)$/i;
 const binaryPath = /\.(?:pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|webp|svg|zip|gz|exe)$/i;
 
 export function canvasDirty(tab) {
-  return !tab.readOnly && tab.draft !== tab.savedText;
+  return !tab.readOnly && tab.dirty;
 }
 
 export function useCanvas(refreshDirectory) {
@@ -38,7 +38,7 @@ export function useCanvas(refreshDirectory) {
     const tab = {
       id: open?.id ?? crypto.randomUUID(), workspace, root: file?.root ?? workspace,
       path: file?.path ?? '', name: file?.path ?? '未命名.md',
-      readOnly, original, savedText, draft: savedText, mode: 'edit',
+      readOnly, original, dirty: false, content: { text: savedText, savedText }, mode: 'edit',
     };
     positions.current.set(tab.id, readOnly ? { view: file.view } : {});
     setTabs(tabs => open ? tabs.map(value => value.id === open.id ? tab : value) : [...tabs, tab]);
@@ -61,12 +61,15 @@ export function useCanvas(refreshDirectory) {
     }
     const original = same ? tab.original : null;
     const crlf = tab.original?.includes('\r\n') && !/(?<!\r)\n/.test(tab.original);
-    const data = crlf ? tab.draft.replaceAll('\n', '\r\n') : tab.draft;
+    const draft = tab.content.text;
+    const data = crlf ? draft.replaceAll('\n', '\r\n') : draft;
     pending.current.add(tab.id);
     update(tab.id, { saving: true, saved: false, error: null });
     try {
       await window.span.request('files.save', { cwd: tab.root, path, original, text: data });
-      update(tab.id, { path, name: path, original: data, savedText: tab.draft, saved: true, copy: false });
+      tab.content.savedText = draft;
+      const dirty = tab.content.text !== draft;
+      update(tab.id, { path, name: path, original: data, dirty, saved: !dirty, copy: false });
       if (!same) refreshDirectory();
     } catch (error) {
       update(tab.id, { error: error.message });
@@ -215,6 +218,7 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
   const editor = useRef(null);
   const filename = useRef(null);
   const editFocusFrom = useRef(null);
+  const [draft, setDraft] = useState(() => tab.content.text);
   const edit = tab.mode === 'edit';
   const dirty = canvasDirty(tab);
   const chooseName = !tab.path || tab.copy;
@@ -281,14 +285,21 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
       <button type="button" onClick={cancelClose}>继续编辑</button>
       <button type="button" onClick={discard}>放弃修改</button>
     </div>}
-    {edit ? <textarea ref={editor} aria-label="画布内容" spellCheck={false} value={tab.draft}
+    {edit ? <textarea ref={editor} aria-label="画布内容" spellCheck={false} value={draft}
       onSelect={rememberSelection} onScroll={rememberSelection}
       onChange={event => {
         rememberSelection(event);
-        update(tab.id, { draft: event.target.value, saved: false });
+        // The tab keeps the draft across editor remounts. Only changes in its status reach the workbench.
+        const { content } = tab;
+        const wasDirty = content.text !== content.savedText;
+        const text = event.target.value;
+        content.text = text;
+        setDraft(text);
+        const changed = text !== content.savedText;
+        if (wasDirty !== changed || tab.saved) update(tab.id, { dirty: changed, saved: false });
       }} />
       : <div className="canvas-rendered" tabIndex={0}>
-        {markdown ? <FileMarkdown text={tab.draft} /> : <TextFile path={name} text={tab.draft} />}
+        {markdown ? <FileMarkdown text={draft} /> : <TextFile path={name} text={draft} />}
       </div>}
   </section>;
 }
