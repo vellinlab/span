@@ -9,7 +9,20 @@ try {
   const page = browser.contexts()[0].pages()[0];
   const terminalLine = () => page.locator('.xterm-rows').evaluate(element =>
     Number([...element.textContent.matchAll(/span-bench-(\d+)/g)].at(-1)?.[1]));
-  if (command === '--trace-scroll-start') {
+  const sidebarGrip = command === '--sidebar-grip';
+  if (sidebarGrip) {
+    const geometry = await page.getByRole('separator', { name: '调整侧栏宽度', exact: true }).evaluate(async element => {
+      await document.fonts.ready;
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const { left, top, width, height } = element.getBoundingClientRect();
+      return { x: left + width / 2, y: top + height / 2,
+        size: element.parentElement.offsetWidth,
+        readingWidth: document.querySelector('.timeline .reading-column').offsetWidth,
+        dragging: element.dataset.dragging === 'true' };
+    });
+    console.log(JSON.stringify(geometry));
+  } else if (command === '--trace-scroll-start') {
     const top = await page.getByTestId('transcript').evaluate(async timeline => {
       timeline.scrollTop = timeline.scrollHeight;
       await new Promise(requestAnimationFrame);
@@ -68,7 +81,7 @@ try {
     await page.keyboard.type(command);
     await page.keyboard.press('Enter');
   }
-  if (command.startsWith('--') && !command.startsWith('--trace-scroll-')) {
+  if (command.startsWith('--') && !command.startsWith('--trace-scroll-') && !sidebarGrip) {
     const system = await browser.newBrowserCDPSession();
     const renderer = await page.context().newCDPSession(page);
     if (command === '--collect-heap') await renderer.send('HeapProfiler.collectGarbage');
