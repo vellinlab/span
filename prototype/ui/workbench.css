@@ -2463,7 +2463,7 @@ summary.extension-heading { cursor: pointer; }
   --terminal-conversation-min: 220px;
   position: relative;
   flex: none;
-  height: var(--terminal-height, var(--terminal-default));
+  height: var(--terminal-default);
   min-height: 88px;
   max-height: max(var(--terminal-default), min(52vh, 100vh - var(--titlebar-height) - var(--terminal-conversation-min)));
   min-width: 0;
