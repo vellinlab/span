@@ -544,8 +544,8 @@ p { margin-block: 0 12px; }
   .transcript-viewport::before, .transcript-viewport::after { visibility: hidden; }
 }
 .transcript-area, .composer-wrap {
-  /* Resolve the gutter against the conversation before descendants enter the scroll container. */
-  --reading-gutter: clamp(12px, calc(4cqi - 4px), 40px);
+  /* Resolve the gutter against the conversation and stop growing it once the 736px column fits. */
+  --reading-gutter: clamp(12px, calc(4cqi - 4px), 28px);
   --jump-size: 24px;
   --jump-gap: 4px;
   --jump-slot-height: calc(var(--jump-size) + 2 * var(--jump-gap));
@@ -617,6 +617,10 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .reading-column { width: min(var(--reading-width), 100% - 2 * var(--reading-gutter)); margin-inline: auto; }
 .timeline .reading-column {
   width: min(var(--reading-width), 100% - 2 * (var(--reading-gutter) - var(--scrollbar-width)));
+}
+@container conversation (min-width: 800px) {
+  /* At this width the 736px column and both gutters already fit. */
+  .composer-wrap.reading-column, .transcript-area .timeline > .reading-column { width: var(--reading-width); }
 }
 .rail {
   position: relative;
