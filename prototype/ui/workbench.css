@@ -280,6 +280,9 @@ p { margin-block: 0 12px; }
   .sidebar nav.sidebar-tools button { padding-inline: 4px; }
   .sidebar .workspaces { margin-inline: -2px; }
 }
+@media (max-width: 420px) and (max-height: 300px) {
+  :root { --titlebar-height: max(32px, env(titlebar-area-height, 32px)); }
+}
 .section-heading {
   container: sidebar-heading / inline-size;
   display: flex;
@@ -2170,7 +2173,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
   .agent-panel[data-kind="goal"]:has(.goal-editor) { --panel-height: clamp(124px, 100% - 37px, 400px); }
   .goal-editor { padding-block: 4px; }
 }
-@container conversation (max-height: 175px) and (max-width: 285px) {
+@container conversation (max-height: 180px) and (max-width: 285px) {
   .agent-reply > .prose {
     & > :is(p, ul, ol):not(:last-child) { margin-block-end: 6px; }
     & > .table-scroll:not(:first-child) { margin-block-start: 6px; }
@@ -2324,7 +2327,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
 #usage-context-panel dl > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 #usage-context-panel dt { font-size: var(--text-meta); }
 #usage-context-panel :is(.usage-value, dd) { white-space: normal; overflow-wrap: anywhere; }
-@container conversation (max-height: 175px) {
+@container conversation (max-height: 180px) {
   .composer-wrap:not(:has(> .approval)) #usage-context-panel {
     /* Leave room for the toolbar below the popover, even in a shorter viewport. */
     --context-panel-height: min(102px, 100cqb - 62px);

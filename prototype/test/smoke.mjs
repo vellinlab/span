@@ -1601,6 +1601,26 @@ try {
     assert.ok(brightness.line >= 50, `Keep the full heading readable: ${JSON.stringify(brightness)}`);
     assert.equal(brightness.edge, 0, 'No history text extends into the row beside the jump button.');
   }
+  const compactFrameGeometry = () => transcript.evaluate(log => {
+    const win = navigator.windowControlsOverlay;
+    const bar = document.querySelector('.topbar').getBoundingClientRect();
+    return { titlebar: bar.height, native: win.visible ? win.getTitlebarAreaRect().bottom : 0, history: log.clientHeight };
+  });
+  const shorterBar = await compactFrameGeometry();
+  const previousBar = await page.addStyleTag({ content: ':root { --titlebar-height: max(44px, env(titlebar-area-height, 44px)); }' });
+  try {
+    const tallerBar = await compactFrameGeometry();
+    assert.ok(shorterBar.titlebar >= shorterBar.native &&
+      tallerBar.titlebar - shorterBar.titlebar >= 10 && shorterBar.history - tallerBar.history >= 10,
+    `At 200% reclaim titlebar space for history while retaining the native window controls: ${JSON.stringify({ shorterBar, tallerBar })}`);
+    console.log(`At 200%, titlebar ${tallerBar.titlebar} → ${shorterBar.titlebar} CSS px; history ${tallerBar.history} → ${shorterBar.history} CSS px.`);
+    await captureZoomedWindow(page, '-composer-running-titlebar-before-200');
+  } finally {
+    await previousBar.evaluate(style => style.remove());
+  }
+  assert.equal(await composer.inputValue(), longDraft);
+  assert.deepEqual(await draftPosition(), endOfDraft);
+  await checkCompactTitlebar(page);
   for (const enterEditor of [() => composer.click(), () => goal.press('Tab')]) {
     await enterEditor();
     assert.ok(await composer.evaluate(field => field === document.activeElement));
