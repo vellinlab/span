@@ -338,8 +338,16 @@ try {
   try {
     for (const width of [554, 566]) {
       await page.mouse.move(splitStartX + width - splitStartWidth, splitCenterY, { steps: 4 });
-      await page.waitForFunction(expected =>
-        Math.abs(document.querySelector('.conversation').clientWidth - expected) <= 2, width);
+      await page.waitForFunction(expected => {
+        const grip = document.querySelector('.preview-grip');
+        const pane = grip.parentElement;
+        const workspace = pane.parentElement;
+        const minimum = parseFloat(getComputedStyle(workspace).getPropertyValue('--conversation-min'));
+        return Math.abs(workspace.querySelector('.conversation').clientWidth - expected) <= 2 &&
+          Number(grip.getAttribute('aria-valuenow')) === pane.offsetWidth &&
+          Number(grip.getAttribute('aria-valuemax')) === workspace.clientWidth - minimum &&
+          grip.getAttribute('aria-valuetext') === `${pane.offsetWidth} 像素`;
+      }, width);
       await checkAlignment(page);
       splitSamples.push(await transcript.evaluate(element => ({
         pane: element.closest('.conversation').clientWidth,
@@ -373,6 +381,12 @@ try {
     }
   }
   console.log(`Conversation width and reading width at 125%: ${JSON.stringify(splitSamples)}`);
+  await readingSplit.press('End');
+  await page.waitForFunction(() => {
+    const grip = document.querySelector('.preview-grip');
+    return grip.getAttribute('aria-valuenow') === grip.getAttribute('aria-valuemax') &&
+      grip.parentElement.offsetWidth === Number(grip.getAttribute('aria-valuenow'));
+  });
   await readingSplit.dblclick();
   await app.evaluate(({ BrowserWindow }, size) => {
     const window = BrowserWindow.getAllWindows()[0];
