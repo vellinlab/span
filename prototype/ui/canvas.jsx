@@ -224,8 +224,11 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
   const chooseName = !tab.path || tab.copy;
   const name = tab.copy ? tab.copyName : tab.name;
   const saveStatus = !chooseName && (tab.saving ? '正在保存…' : tab.saved ? '已保存' : '');
+  const canSave = !tab.saving && (chooseName || dirty);
   const markdown = markdownPath.test(name);
-  const saveDraft = () => save(tab, chooseName ? name : tab.path);
+  const saveDraft = () => {
+    if (canSave) save(tab, chooseName ? name : tab.path);
+  };
   function selectMode(mode) {
     if (tab.mode === mode) return;
     if (mode === 'edit') editFocusFrom.current = document.activeElement;
@@ -276,13 +279,13 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
             if (!tab.copy) requestAnimationFrame(() => filename.current?.select());
           }}>{tab.copy ? <X size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>}
         <div className="canvas-save-slot">
-          {!saveStatus && <button type="button" className="canvas-save" aria-label="保存" title="保存 (Ctrl+S)"
-            onClick={saveDraft} disabled={tab.saving || (!chooseName && !dirty)}>
-            <Save size={14} aria-hidden="true" /><span>保存</span>
-          </button>}
-          <span role="status" className="canvas-save-status">
-            {saveStatus && !tab.saving && <Check size={14} aria-hidden="true" />}{saveStatus}
-          </span>
+          <button type="button" className={saveStatus ? 'canvas-save-status' : 'canvas-save'}
+            aria-label={saveStatus || '保存'} title={saveStatus || '保存 (Ctrl+S)'}
+            aria-disabled={!canSave || undefined} tabIndex={canSave ? undefined : -1} onClick={saveDraft}>
+            {!saveStatus ? <Save size={14} aria-hidden="true" /> : !tab.saving && <Check size={14} aria-hidden="true" />}
+            <span>{saveStatus || '保存'}</span>
+          </button>
+          <span role="status" className="canvas-save-announcement">{saveStatus}</span>
         </div>
       </div>
     </div>

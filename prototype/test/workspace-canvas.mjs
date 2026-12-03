@@ -931,9 +931,39 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await editor.fill(script);
   assert.equal(await saveCode.isEnabled(), false, 'Reverting a CRLF file to its saved text clears the dirty state.');
   await editor.fill(edited);
-  await editor.press('Control+s');
-  await preview.getByRole('status').getByText('已保存', { exact: true }).waitFor();
-  assert.equal(await saveCode.count(), 0, 'Save confirmation occupies the same slot as the save control.');
+  const saveMonitor = await app.evaluateHandle(({ BrowserWindow, ipcMain }) => {
+    const { ipc } = BrowserWindow.getAllWindows()[0].webContents;
+    const channel = 'span:request';
+    const forward = ipcMain._invokeHandlers.get(channel);
+    if (!forward) throw new Error('The workbench request handler is unavailable');
+    let release, requests = 0;
+    const gate = new Promise(resolve => { release = resolve; });
+    ipc.handle(channel, async (event, method, params) => {
+      if (method === 'files.save' && params?.path === 'runner.js') {
+        requests++;
+        await gate;
+      }
+      return forward(event, method, params);
+    });
+    return { release, requests: () => requests, dispose() { release(); ipc.removeHandler(channel); } };
+  });
+  try {
+    const focusedSave = value => preview.getByRole('button', { name: value, exact: true })
+      .evaluate(element => element === document.activeElement && element.getAttribute('aria-disabled') === 'true');
+    await saveCode.press('Enter');
+    await preview.getByRole('button', { name: '正在保存…', exact: true }).waitFor();
+    assert.ok(await focusedSave('正在保存…'), 'The save position keeps focus while the write is pending.');
+    await saveMonitor.evaluate(monitor => monitor.release());
+    await preview.getByRole('status').getByText('已保存', { exact: true }).waitFor();
+    assert.ok(await focusedSave('已保存'), 'The save position keeps focus after the write.');
+    assert.equal(await saveCode.count(), 0, 'Save confirmation occupies the same slot as the save control.');
+    await editor.press('Control+s');
+    await page.evaluate(cwd => window.span.request('files.list', { cwd, path: '' }), workspace);
+    assert.equal(await saveMonitor.evaluate(monitor => monitor.requests()), 1, 'A clean Canvas shortcut must not write again.');
+  } finally {
+    await saveMonitor.evaluate(monitor => monitor.dispose());
+    await saveMonitor.dispose();
+  }
   assert.equal(await readFile(join(workspace, 'runner.js'), 'utf8'), edited.replaceAll('\n', '\r\n'));
   await preview.getByRole('button', { name: '新建画布', exact: true }).click();
   await preview.getByRole('textbox', { name: '文件名', exact: true }).fill('验收文稿.md');
@@ -1316,7 +1346,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await grip.dblclick();
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, standardPaneWidth);
   await preview.getByRole('button', { name: '保存', exact: true }).click();
-  await preview.getByText('已保存', { exact: true }).waitFor();
+  await preview.getByRole('status').getByText('已保存', { exact: true }).waitFor();
   await sidebar.getByRole('button', { name: '验收文稿.md', exact: true }).waitFor();
   assert.match(await readFile(join(workspace, '验收文稿.md'), 'utf8'), /^# 工作区画布/);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
@@ -1334,7 +1364,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(await narrowNamingToolbar(130, false), 'The narrow copy prompt fits the filename and both labeled rows.');
   await canvasFilename.fill('runner-copy.js');
   await canvasFilename.press('Enter');
-  await preview.getByText('已保存', { exact: true }).waitFor();
+  await preview.getByRole('status').getByText('已保存', { exact: true }).waitFor();
   assert.equal(await canvasFilename.count(), 0);
   assert.match(await readFile(join(workspace, 'runner-copy.js'), 'utf8'), /\/\/ canvas\r\n$/);
   await grip.dblclick();
