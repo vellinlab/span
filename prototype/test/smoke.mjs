@@ -1601,6 +1601,26 @@ try {
     assert.ok(brightness.line >= 50, `Keep the full heading readable: ${JSON.stringify(brightness)}`);
     assert.equal(brightness.edge, 0, 'No history text extends into the row beside the jump button.');
   }
+  const compactFrameGeometry = () => transcript.evaluate(log => {
+    const win = navigator.windowControlsOverlay;
+    const bar = document.querySelector('.topbar').getBoundingClientRect();
+    return { titlebar: bar.height, native: win.visible ? win.getTitlebarAreaRect().bottom : 0, history: log.clientHeight };
+  });
+  const shorterBar = await compactFrameGeometry();
+  const previousBar = await page.addStyleTag({ content: ':root { --titlebar-height: max(44px, env(titlebar-area-height, 44px)); }' });
+  try {
+    const tallerBar = await compactFrameGeometry();
+    assert.ok(shorterBar.titlebar >= shorterBar.native &&
+      tallerBar.titlebar - shorterBar.titlebar >= 10 && shorterBar.history - tallerBar.history >= 10,
+    `At 200% reclaim titlebar space for history while retaining the native window controls: ${JSON.stringify({ shorterBar, tallerBar })}`);
+    console.log(`At 200%, titlebar ${tallerBar.titlebar} → ${shorterBar.titlebar} CSS px; history ${tallerBar.history} → ${shorterBar.history} CSS px.`);
+    await captureZoomedWindow(page, '-composer-running-titlebar-before-200');
+  } finally {
+    await previousBar.evaluate(style => style.remove());
+  }
+  assert.equal(await composer.inputValue(), longDraft);
+  assert.deepEqual(await draftPosition(), endOfDraft);
+  await checkCompactTitlebar(page);
   for (const enterEditor of [() => composer.click(), () => goal.press('Tab')]) {
     await enterEditor();
     assert.ok(await composer.evaluate(field => field === document.activeElement));
@@ -2295,13 +2315,12 @@ try {
   const contextMeter = context.getByRole('progressbar', { name: '上下文', exact: true });
   assert.deepEqual(await contextMeter.evaluate(meter => [meter.value, meter.max]), [73, 100]);
   assert.equal(await contextMeter.getAttribute('aria-valuetext'), '剩余 73%');
-  const contextLayout = () => context.evaluate(panel => {
+  const contextLayout = (compact = false) => context.evaluate((panel, compact) => {
     const rect = element => element.getBoundingClientRect();
     const frame = rect(panel);
     const form = rect(panel.closest('.composer-wrap').querySelector('.composer'));
     const conversation = rect(panel.closest('.conversation'));
-    const short = conversation.height <= 175;
-    const bottomLimit = short ? rect(panel.closest('.composer-wrap').querySelector('.composer-bar')).top : form.top;
+    const bottomLimit = compact ? rect(panel.closest('.composer-wrap').querySelector('.composer-bar')).top : form.top;
     const body = panel.querySelector('.agent-panel-content');
     const viewport = rect(body);
     const remaining = rect(panel.querySelector('.quota-label'));
@@ -2320,14 +2339,14 @@ try {
       reachable: close.contains(document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)),
       columns: new Set(stats.map(item => Math.round(rect(item).left))).size,
     };
-  });
+  }, compact);
   const readableContext = { fits: true, inline: true, summaryVisible: true, statsVisible: true, reachable: true, columns: 3 };
   assert.deepEqual(await contextLayout(), readableContext);
   await captureZoomedWindow(page, '-context-remaining');
   for (const zoom of [1.25, 2]) {
     await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom);
     await page.waitForFunction(({ width, zoom }) => Math.abs(innerWidth * zoom - width) <= 2, { width: originalWidth, zoom });
-    assert.deepEqual(await contextLayout(), readableContext,
+    assert.deepEqual(await contextLayout(zoom === 2), readableContext,
       `Context summary, token totals and dismissal fit at ${zoom * 100}% zoom.`);
     await captureZoomedWindow(page, `-context-remaining-${zoom * 100}`, frame => checkQuotaFill(contextMeter, 73, frame));
     if (screenshot && zoom === 2) {
