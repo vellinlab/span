@@ -1,0 +1,49 @@
+import { memo, useEffect, useRef } from 'react';
+import DOMPurify from 'dompurify';
+import WordWorker from './word-worker.js?worker&inline';
+import { OfficeStatus, useOfficeDocument } from './office-preview.jsx';
+
+function WordDocument({ html, onReady }) {
+  const article = useRef(null);
+  useEffect(() => {
+    const target = article.current;
+    const fragment = DOMPurify.sanitize(html, {
+      RETURN_DOM_FRAGMENT: true,
+      ALLOWED_TAGS: ['p', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'u', 's', 'sup', 'sub',
+        'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img', 'hr'],
+      ALLOWED_ATTR: ['alt', 'src', 'rowspan', 'colspan'],
+      ALLOWED_URI_REGEXP: /^data:image\/(?:png|jpeg|gif|webp);base64,/i,
+      ALLOW_DATA_ATTR: false,
+      ALLOW_ARIA_ATTR: false,
+    });
+    for (const table of fragment.querySelectorAll('table')) {
+      const scroll = document.createElement('div');
+      scroll.className = 'table-scroll';
+      table.before(scroll);
+      scroll.append(table);
+    }
+    const urls = [];
+    for (const image of fragment.querySelectorAll('img')) {
+      const match = /^data:(image\/(?:png|jpeg|gif|webp));base64,([a-z0-9+/=]+)$/i.exec(image.getAttribute('src') ?? '');
+      if (!match) image.remove();
+      else {
+        const url = URL.createObjectURL(new Blob([Uint8Array.fromBase64(match[2])], { type: match[1] }));
+        urls.push(url);
+        image.src = url;
+      }
+    }
+    target.replaceChildren(fragment);
+    onReady?.();
+    return () => {
+      target.replaceChildren();
+      for (const url of urls) URL.revokeObjectURL(url);
+    };
+  }, [html, onReady]);
+  return <article className="prose word-preview" aria-label="Word 文档内容" ref={article} />;
+}
+
+export default memo(function WordPreview({ data, onReady }) {
+  const result = useOfficeDocument(WordWorker, data);
+  if (!result || result.error) return <OfficeStatus result={result} />;
+  return <WordDocument html={result.html} onReady={onReady} />;
+});
