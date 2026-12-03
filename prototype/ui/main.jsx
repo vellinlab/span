@@ -990,20 +990,28 @@ function App() {
         showPanel('agents');
         return true;
       case '/model': {
-        if (!args) { showPanel('settings'); return true; }
+        if (!args) {
+          if (work.models.length) showPanel('compute', input.current, { startAt: 'models' });
+          else showPanel('settings');
+          return true;
+        }
         const model = work.models.find(item => item.id === args || item.label.toLowerCase() === args.toLowerCase());
         if (!model) throw new Error('当前后端没有这个模型。');
         work.setOptions(options => ({ ...options, model: model.id, tier: undefined, effort: undefined }));
         return true;
       }
       case '/reasoning':
-        if (!args) { showPanel('settings'); return true; }
+        if (!args) {
+          if (work.models.length) showPanel('compute', input.current, { startAt: 'effort' });
+          else showPanel('settings');
+          return true;
+        }
         if (!selectedModel()?.efforts.some(item => item.id === args)) throw new Error('这个模型不支持该思考强度。');
         work.setOptions(options => ({ ...options, effort: args }));
         return true;
       case '/fast': {
         const tier = selectedModel()?.tiers.find(item => item.id === 'priority' || item.id === 'fast');
-        if (!tier) { showPanel('settings'); return true; }
+        if (!tier) { showPanel(work.models.length ? 'compute' : 'settings'); return true; }
         work.setOptions(options => ({ ...options, tier: options.tier === tier.id ? 'default' : tier.id }));
         return true;
       }

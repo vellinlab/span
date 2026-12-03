@@ -185,7 +185,7 @@ function RuntimeSettings({ api, models, options, setOptions }) {
   </div>;
 }
 
-function EffortPicker({ model, effort, setEffort }) {
+function EffortPicker({ model, effort, setEffort, input }) {
   const defaultEffort = model.efforts.find(choice => choice.id === model.defaultEffort);
   const levels = defaultEffort ? model.efforts : [{ id: '', label: '默认' }, ...model.efforts];
   const defaultIndex = defaultEffort ? levels.indexOf(defaultEffort) : 0;
@@ -203,7 +203,7 @@ function EffortPicker({ model, effort, setEffort }) {
         style={{ '--effort-progress': `${active / (levels.length - 1) * 100}%` }}>
         {levels.map((choice, index) => <i key={choice.id} data-filled={index <= active} />)}
       </div>
-      <input type="range" aria-label="推理强度" aria-valuetext={followingDefault ? `${label}（默认）` : label}
+      <input ref={input} type="range" aria-label="推理强度" aria-valuetext={followingDefault ? `${label}（默认）` : label}
         min="0" max={levels.length - 1} step="1" value={active}
         onChange={event => {
           const index = event.currentTarget.valueAsNumber;
@@ -279,12 +279,14 @@ function PermissionPicker({ permissions, selected, setOptions, onClose }) {
   </section>;
 }
 
-function RuntimePicker({ models, options, setOptions, focus, onClose }) {
-  const [view, setView] = useState('quick');
+function RuntimePicker({ models, options, setOptions, focus, startAt, onClose }) {
+  const [view, setView] = useState(startAt === 'models' ? 'models' : 'quick');
+  const directModelList = useRef(startAt === 'models');
   const root = useRef(null);
   const modelButton = useRef(null);
   const speedButton = useRef(null);
-  const returnFocus = useRef(modelButton);
+  const effortInput = useRef(null);
+  const returnFocus = useRef(startAt === 'effort' ? effortInput : modelButton);
   const defaultModel = selectedModel(models);
   const model = selectedModel(models, options.model);
   const tiers = model?.tiers.length ? speedChoices(model) : [];
@@ -298,6 +300,10 @@ function RuntimePicker({ models, options, setOptions, focus, onClose }) {
     if (view === 'quick' && focus) (returnFocus.current.current ?? modelButton.current)?.focus({ preventScroll: true });
   }, [view, focus]);
   const setOption = (name, value) => setOptions(current => ({ ...current, [name]: value || undefined }));
+  function showQuick() {
+    directModelList.current = false;
+    setView('quick');
+  }
   const close = <button className="icon-button runtime-dismiss" type="button" aria-label="关闭面板" title="关闭"
     onClick={() => onClose()}><X size={14} aria-hidden="true" /></button>;
   return <section ref={root} id="compute-panel" className="agent-panel runtime-picker popup-surface" data-view={view}
@@ -305,8 +311,8 @@ function RuntimePicker({ models, options, setOptions, focus, onClose }) {
       if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
-      if (view === 'quick') onClose();
-      else setView('quick');
+      if (view === 'quick' || directModelList.current) onClose();
+      else showQuick();
     }}>
     {view === 'quick' ? <div className="runtime-picker-content">
       <div className="runtime-picker-toolbar">
@@ -332,10 +338,11 @@ function RuntimePicker({ models, options, setOptions, focus, onClose }) {
         </button>
         {close}
       </div>
-      {model?.efforts.length > 0 && <EffortPicker model={model} effort={options.effort} setEffort={value => setOption('effort', value)} />}
+      {model?.efforts.length > 0 && <EffortPicker model={model} effort={options.effort} input={effortInput}
+        setEffort={value => setOption('effort', value)} />}
     </div> : <>
       <header className="runtime-list-heading">
-        <button className="icon-button" type="button" aria-label="返回设置" onClick={() => setView('quick')}>
+        <button className="icon-button" type="button" aria-label="返回设置" onClick={showQuick}>
           <ArrowLeft size={14} aria-hidden="true" />
         </button>
         <strong>{listTitle}</strong>{close}
@@ -346,7 +353,7 @@ function RuntimePicker({ models, options, setOptions, focus, onClose }) {
         selected={(modelList ? options.model : options.tier) ?? ''} onSelect={id => {
           if (modelList) selectModel(setOptions, id);
           else setOption('tier', id);
-          setView('quick');
+          showQuick();
         }} />
     </>}
   </section>;
@@ -562,7 +569,7 @@ export function AgentPanel({ panel, work, provider, reasoning, reasoningArchived
   }, [panelId, focus, editGoal, rosterPosition]);
   if (!panel) return null;
   if (panel.kind === 'compute') return <RuntimePicker key={panelId} models={work.models} options={work.options}
-    setOptions={work.setOptions} focus={focus} onClose={onClose} />;
+    setOptions={work.setOptions} focus={focus} startAt={panel.startAt} onClose={onClose} />;
   if (panel.kind === 'permissions') {
     const permissions = work.api?.permissions;
     if (!permissions?.length) return null;

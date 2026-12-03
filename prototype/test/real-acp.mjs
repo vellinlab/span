@@ -280,16 +280,23 @@ try {
   await reopened.locator('[data-card="command"]').filter({ hasText: command }).waitFor();
   await send('/plan');
   await send('/model');
+  const modelChoices = page.getByRole('listbox', { name: '选择模型' });
+  await modelChoices.getByRole('option', { name: 'Span ACP', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await modelChoices.waitFor({ state: 'detached' });
   const settings = page.getByRole('region', { name: '运行设置' });
   const mode = settings.getByRole('combobox', { name: '模式', exact: true });
-  await mode.waitFor();
-  await settings.getByRole('option', { name: 'Span ACP', exact: true }).waitFor({ state: 'attached' });
+  const openSettings = async () => {
+    await page.getByRole('button', { name: '功能菜单', exact: true }).click();
+    await page.getByRole('button', { name: '运行设置', exact: true }).click();
+    await mode.waitFor();
+  };
+  await openSettings();
   assert.equal(await mode.inputValue(), 'plan');
   await settings.getByRole('button', { name: '关闭面板' }).press('Escape');
   await settings.waitFor({ state: 'detached' });
   await send('/plan');
-  await send('/model');
-  await mode.waitFor();
+  await openSettings();
   assert.equal(await mode.inputValue(), backend === 'kilo' ? 'code' : 'build');
   await settings.getByRole('button', { name: '关闭面板' }).press('Escape');
   await send(next);
