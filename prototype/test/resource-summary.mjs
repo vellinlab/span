@@ -1,0 +1,40 @@
+import { readFile } from 'node:fs/promises';
+
+const [platform, path] = process.argv.slice(2);
+const report = JSON.parse(await readFile(path, 'utf8'));
+const mib = kib => (kib / 1024).toFixed(1);
+
+function printTable(columns, rows) {
+  for (const cells of [columns, columns.map(() => '---'), ...rows]) {
+    console.log(`| ${cells.join(' | ')} |`);
+  }
+  console.log();
+}
+
+if (platform === 'el8') {
+  console.log(`## EL8 scroll and resize with terminal output\n\n${report.runner}\n`);
+  console.log(`Preview commit \`${report.candidate_commit}\`, compared with ${report.baseline}.\n`);
+  printTable(['Trial', 'Build', 'RSS P50 (MiB)', 'RSS P95 (MiB)', 'End PSS (MiB)', 'CPU (ms)',
+    'CPU (% of one core)', 'RSS samples', 'Scroll paint P95 (ms)', 'Resize paint P95 (ms)'],
+  report.runs.map((run, index) => {
+    const active = run.resource_usage.scroll_resize_with_terminal;
+    return [index + 1, run.app, mib(active.rss_kib.p50), mib(active.rss_kib.p95), mib(run.memory_kib.Pss),
+      active.cpu_tree_ms.toFixed(1), active.cpu_percent_of_one_core.toFixed(2), active.sample_count,
+      run.scroll.p95_ms, run.resize_visible.p95_ms];
+  }));
+  console.log('RSS sums per-process resident pages, counting shared pages for each process. Scroll and resize timing ends at the first observed pixel change. See the EL8 verification reports for raw samples.');
+} else if (platform === 'windows') {
+  console.log('## Windows scrolling with terminal output\n');
+  console.log(`Preview commit \`${report.candidateCommit}\`, Windows 2025 runner, ${report.viewport.join(' × ')} viewport. ${report.comparison}.\n`);
+  printTable(['Trial', 'Wheel mode', 'Working set P50 (MiB)', 'Working set P95 (MiB)', 'CPU (ms)',
+    'CPU (% of one core)', 'Working set samples', 'Exact frames', 'Exact paint P95 (ms)'],
+  report.trials.map((trial, index) => {
+    const active = trial.resourceUsage.scrollWithTerminalOutput;
+    return [index + 1, trial.mode, mib(active.workingSetKiB.p50), mib(active.workingSetKiB.p95),
+      active.cpuTreeMs.toFixed(1), active.cpuPercentOfOneCore.toFixed(2), active.sampleCount,
+      `${trial.matched}/${trial.samples.length}`, trial.exactPixelP95Ms];
+  }));
+  console.log('The working set sums observed processes, counting shared pages for each process. CPU can undercount short-lived processes. Paint timing uses matched desktop pixels. See the Windows verification reports for raw samples.');
+} else {
+  throw new Error(`Unknown resource report platform ${platform}`);
+}
