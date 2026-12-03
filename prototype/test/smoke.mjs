@@ -1289,23 +1289,64 @@ try {
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
   await composer.fill(longDraft);
   assert.equal(await draftHeight(), originalDraftHeight);
+  const currentProgress = await liveReasoning.locator('bdi').textContent();
   await liveReasoning.press('Enter');
   await reasoningBody.getByText('保留列表缩进', { exact: true }).waitFor();
-  assert.equal(await draftHeight(), 46);
+  const compactProgress = reasoningPanel.locator('.reasoning-panel-progress');
+  await compactProgress.getByText(currentProgress, { exact: true }).waitFor();
+  await liveReasoning.waitFor({ state: 'hidden' });
+  const draftPreview = page.locator('.composer-draft-preview');
+  await draftPreview.waitFor();
+  assert.equal(await draftPreview.textContent(), longDraft.split('\n')[0] + '…');
+  assert.equal(await draftHeight(), 24);
   assert.ok(await reasoningPanel.evaluate(panel => {
-    const strip = document.querySelector('.reasoning-strip');
+    const jump = document.querySelector('.transcript-jump');
     const card = document.querySelector('.goal-strip');
     const form = document.querySelector('.composer');
     const box = element => element.getBoundingClientRect();
     const timeline = document.querySelector('.timeline');
-    return box(panel).bottom <= box(strip).top && box(strip).bottom < box(card).top &&
+    return box(panel).bottom <= box(jump).top && box(jump).bottom < box(card).top &&
       box(card).bottom < box(form).top && box(panel).left === box(form).left && box(panel).top >= box(timeline).top + 34;
   }));
+  const compactReadingHeight = () => reasoningPanel.evaluate(panel => {
+    const detail = panel.querySelector('.agent-panel-content');
+    const style = getComputedStyle(detail);
+    const detailHeight = detail.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    return panel.getBoundingClientRect().top - document.querySelector('.timeline').getBoundingClientRect().top + detailHeight;
+  });
+  const unifiedReadingHeight = await compactReadingHeight();
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-reasoning-compact-draft.png') });
-  const currentProgress = await liveReasoning.locator('bdi').textContent();
+  const previousLayout = await page.addStyleTag({ content: `
+    .reasoning-strip[aria-expanded="true"] { display: flex; }
+    #reasoning-panel .reasoning-panel-progress { display: none; }
+    .composer-wrap:has(#reasoning-panel) .composer-input > textarea:not(:focus) {
+      min-height: 32px; max-height: 46px;
+    }
+    .composer-wrap:has(#reasoning-panel) .composer-input > textarea:not(:focus):has(+ .composer-draft-preview) { opacity: 1; }
+    .composer-wrap:has(#reasoning-panel) .composer-input > textarea:not(:focus) + .composer-draft-preview {
+      display: none;
+    }
+  ` });
+  try {
+    const previousReadingHeight = await compactReadingHeight();
+    assert.ok(unifiedReadingHeight - previousReadingHeight >= 38,
+      `The combined reading area should gain at least 38 CSS px: ${previousReadingHeight} → ${unifiedReadingHeight}`);
+    console.log(`Compact reasoning and transcript reading area: ${previousReadingHeight} → ${unifiedReadingHeight} CSS px.`);
+    if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-reasoning-compact-draft-before.png') });
+  } finally {
+    await previousLayout.evaluate(element => element.remove());
+  }
+  await composer.focus();
+  assert.equal(await draftHeight(), 46);
+  await composer.evaluate(element => element.setSelectionRange(2, 8));
+  await reasoningPanel.getByRole('button', { name: '关闭面板' }).focus();
+  await draftPreview.waitFor();
+  await composer.click();
+  assert.deepEqual(await composer.evaluate(element => [element.selectionStart, element.selectionEnd]), [2, 8]);
+  assert.equal(await composer.inputValue(), longDraft);
+  await reasoningPanel.getByRole('button', { name: '关闭面板' }).focus();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
-  const compactProgress = reasoningPanel.locator('.reasoning-panel-progress');
   await compactProgress.getByText(currentProgress, { exact: true }).waitFor();
   await compactProgress.locator('svg').waitFor();
   await reasoningPanel.locator('header > strong').waitFor({ state: 'hidden' });
@@ -1396,7 +1437,6 @@ try {
   assert.ok(await goal.evaluate(button => button === document.activeElement));
   assert.equal(await draftHeight(), 24);
   assert.equal(await composer.inputValue(), longDraft);
-  const draftPreview = page.locator('.composer-draft-preview');
   await draftPreview.waitFor({ state: 'hidden' });
   assert.equal(await page.locator('.terminal-panel').evaluate(panel => panel.clientHeight), compactTerminalHeight);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
@@ -1636,7 +1676,7 @@ try {
   await compactProgress.waitFor();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
-  await liveReasoning.waitFor();
+  await compactProgress.waitFor();
   if (!process.env.SPAN_TEST_SSH_ALIAS) {
     const { tray, removeButtons } = await attachReviewFiles();
     const closeReasoning = reasoningPanel.getByRole('button', { name: '关闭面板' });
@@ -1750,7 +1790,7 @@ try {
     for (const button of removeButtons) await button.press('Enter');
     await tray.waitFor({ state: 'detached' });
     await closeReasoning.focus();
-    assert.equal(await draftHeight(), 46);
+    assert.equal(await draftHeight(), 24);
   }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1040, 520));
   await page.waitForFunction(() => innerWidth === 1040 && innerHeight === 520);
@@ -1779,8 +1819,8 @@ try {
   await assertWideReadingSpace(goalPanel);
   await liveReasoning.press('Enter');
   await reasoningPanel.waitFor();
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
-  await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 665));
+  await page.waitForFunction(() => innerWidth === 740 && innerHeight === 665);
   const stripColors = locator => locator.evaluate(element => {
     const style = getComputedStyle(element);
     return {
@@ -1818,6 +1858,8 @@ try {
   } finally {
     await page.emulateMedia({ forcedColors: null });
   }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
+  await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
   assert.equal(await draftHeight(), originalDraftHeight);
   assert.equal(await composer.inputValue(), longDraft);
   await composer.fill('');
