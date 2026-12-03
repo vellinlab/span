@@ -4034,8 +4034,17 @@ try {
     finally { await target.dispose(); }
   } finally {
     await page.emulateMedia({ forcedColors: null });
-    await wideScroll.evaluate(element => { element.scrollLeft = 0; element.blur(); });
+    await wideScroll.evaluate(element => {
+      element.scrollTo({ left: 0, behavior: 'instant' });
+      element.blur();
+    });
   }
+  const resetTable = await wideScroll.elementHandle();
+  try {
+    // The keyboard scroll and the CSS scroll-state snapshot settle on separate frames.
+    await page.waitForFunction(element => element.scrollLeft === 0 &&
+      getComputedStyle(element.querySelector('thead th')).boxShadow === 'none', resetTable, { timeout: 3000 });
+  } finally { await resetTable.dispose(); }
   const scrollTable = progress => wideScroll.evaluate(async (element, progress) => {
     const cells = [...element.querySelectorAll('tr > :first-child')];
     const leftEdges = () => cells.map(cell => cell.getBoundingClientRect().left);
