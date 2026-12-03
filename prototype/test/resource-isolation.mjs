@@ -557,9 +557,29 @@ async function watchTerminalFit(page) {
   });
 }
 
-async function reflow(page, app, screenshot, capture, terminalFit) {
+async function reflow(page, app, screenshot, capture, terminalFit, traceVariant) {
   const column = page.locator('.timeline .reading-column');
   const screen = page.locator('.terminal-canvas .xterm-screen');
+  const widthOnly = traceVariant === 'fixed-grid-width-only';
+  const rowObserver = traceVariant && await column.evaluateHandle(element => {
+    let added = 0;
+    let removed = 0;
+    const countRows = nodes => [...nodes].filter(node => node.classList?.contains('message')).length;
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        added += countRows(record.addedNodes);
+        removed += countRows(record.removedNodes);
+      }
+    });
+    return {
+      start() {
+        observer.observe(element, { childList: true });
+        return element.parentElement.clientHeight;
+      },
+      read() { return { added, removed, height: element.parentElement.clientHeight }; },
+      stop() { observer.disconnect(); },
+    };
+  });
   const observation = await screen.evaluateHandle((element, staticGrid) => {
     const samples = [];
     let resizedAt;
@@ -584,7 +604,7 @@ async function reflow(page, app, screenshot, capture, terminalFit) {
   try {
     for (const [name, large, small] of [
       ['rewrap', initialSize, [740, initialSize[1]]],
-      ['centered', [1240, 840], [1158, 748]],
+      ['centered', [1240, 840], [1158, widthOnly ? 840 : 748]],
     ]) {
       // xterm's cell size derives from a rounded canvas width. Enter the large
       // endpoint from the same width used during the measured passes.
@@ -598,6 +618,8 @@ async function reflow(page, app, screenshot, capture, terminalFit) {
       const before = await capture(`${name}-before`);
       const start = await column.boundingBox();
       const initialGrid = await screen.evaluate(element => element.offsetWidth);
+      const startHeight = name === 'centered' && rowObserver ? await rowObserver.evaluate(probe => probe.start()) : undefined;
+      let narrowHeight;
       let precedingGrid = initialGrid;
       await observation.evaluate(probe => { probe.samples.length = 0; });
       const startedAt = performance.now();
@@ -616,6 +638,8 @@ async function reflow(page, app, screenshot, capture, terminalFit) {
           else {
             assert.ok(Math.abs(start.width - next.width) <= 2, 'Wide windows retain the reading width.');
             assert.ok(start.x - next.x >= 20, 'The reading column moves as the window narrows.');
+            if (rowObserver) narrowHeight = await rowObserver.evaluate(probe => probe.read().height);
+            if (widthOnly) assert.equal(narrowHeight, startHeight, 'Width-only resize must keep the transcript viewport height.');
           }
         }
       }
@@ -627,14 +651,19 @@ async function reflow(page, app, screenshot, capture, terminalFit) {
       if (terminalFit) assert.equal(samples.length, 0, 'The control dock must keep the initial terminal grid.');
       else assert.ok(lastByResize.size >= 14, 'Observe both the window size and the terminal grid at most target widths.');
       const ordered = [...lastByResize.values()].map(sample => sample.viewportToGridMs).sort((a, b) => a - b);
+      const mountedRows = startHeight === undefined ? undefined : {
+        startHeight, narrowHeight, ...await rowObserver.evaluate(probe => probe.read()),
+      };
       scenes[name] = { large, small, widthChanges: 16, activeMs, initialGrid, extraGridUpdates: samples.length - lastByResize.size,
-        samples, viewportToGridP95Ms: terminalFit ? null : ordered[Math.ceil(ordered.length * 0.95) - 1],
+        samples, mountedRows, viewportToGridP95Ms: terminalFit ? null : ordered[Math.ceil(ordered.length * 0.95) - 1],
         before, after: await capture(`${name}-after`) };
       await terminalFit?.evaluate(fit => fit.resume());
     }
   } finally {
     await observation.evaluate(probe => probe.stop());
     await observation.dispose();
+    await rowObserver?.evaluate(probe => probe.stop());
+    await rowObserver?.dispose();
   }
   await resize(app, page, initialSize);
   await settle(page);
@@ -882,13 +911,13 @@ async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
   let dataLossOccurred;
   try {
     await capture('before-terminal');
-    const fit = variant === 'fixed-grid' ? await watchTerminalFit(page) : undefined;
+    const fit = variant === 'changing-grid' ? undefined : await watchTerminalFit(page);
     await openTerminal();
     await terminalLine(page, "printf '%s_%s\\n' resources ready", 'resources_ready');
     if (fit) assert.equal(await fit.evaluate(observer => observer.restore()), 1);
     await settle(page);
     await capture('open-idle');
-    sizes = await reflow(page, app, undefined, capture, fit);
+    sizes = await reflow(page, app, undefined, capture, fit, variant);
     await fit?.dispose();
     await page.getByRole('button', { name: '关闭终端' }).click();
     await page.locator('.terminal-canvas').waitFor({ state: 'detached' });
@@ -1078,7 +1107,7 @@ for (const workload of ['idle', 'output', 'scroll', 'revisit', 'files', 'reflow-
 }
 if (linux && reflowBaseline) {
   report.reflowMemory = [];
-  for (const variant of ['changing-grid', 'fixed-grid']) {
+  for (const variant of ['changing-grid', 'fixed-grid', 'fixed-grid-width-only']) {
     let sample;
     try {
       sample = await trial('reflow-memory', variant, binary);
