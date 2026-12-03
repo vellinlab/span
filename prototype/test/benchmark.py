@@ -1,5 +1,6 @@
 """X11 comparison on the same pinned CPU, terminal stream and conversation fixture."""
 from contextlib import ExitStack
+from hashlib import sha256
 import json
 import math
 import os
@@ -27,6 +28,8 @@ WIDGET_SOCKET, OUTPUT = sys.argv[1:]
 BASE = ("baseline", "/usr/bin/span")
 NEXT = ("prototype", PREVIEW)
 WHEEL_BURST_INTERVAL_MS = 36
+WINDOW_WIDTH = 1180
+RESIZE_DISTANCE = 82
 
 
 def xdo(*args):
@@ -199,6 +202,25 @@ def try_until(check, timeout=3):
             return value
         time.sleep(.002)
     return None
+
+
+def wait_for_window(app, title):
+    command = ["xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", title]
+    deadline = time.monotonic() + 20
+    while (remaining := deadline - time.monotonic()) > 0:
+        status = app.poll()
+        if status is not None:
+            raise RuntimeError(f"Process {app.pid} exited with status {status} before its window appeared")
+        result = subprocess.run(command, capture_output=True, text=True, timeout=remaining)
+        if result.returncode == 0:
+            return int(result.stdout.splitlines()[0])
+        # X can destroy a window while xdotool walks the tree left by the previous trial.
+        error = result.stderr.strip()
+        stale_window = "BadWindow" in error and "X_QueryTree" in error
+        if result.returncode != 1 or (error and not stale_window):
+            result.check_returncode()
+        time.sleep(.05)
+    raise TimeoutError(f"No visible window matching {title!r} for process {app.pid}")
 
 
 def sample(values):
@@ -377,8 +399,54 @@ def trace_scroll(app, browser, chromium_roles, area):
             "captures": sum(entry["captures"] for entry in samples), "samples": samples, "bursts": bursts}
 
 
-def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None):
-    electron = scroll_trace or name == "prototype" or terminal_renderer is not None
+def reading_references(wid, browser, pixels, window_width, variant):
+    endpoint_widths = (window_width, window_width - RESIZE_DISTANCE)
+    frames = {}
+    layouts = {}
+    for width in (*endpoint_widths, window_width):
+        xdo("windowsize", wid, width, 800)
+        command = "--inherit-reading-gutter" if not frames and variant == "inherited" else "--reading-geometry"
+        layout = json.loads(subprocess.check_output([*browser, command, str(width)], text=True, timeout=28))
+        time.sleep(.16)
+        frame = pixels()
+        if width in frames and frames[width] != frame:
+            raise RuntimeError("Returning to the same width did not restore the desktop pixels.")
+        frames[width] = frame
+        layouts[width] = layout
+    large, small = (layouts[width] for width in endpoint_widths)
+    if window_width == WINDOW_WIDTH:
+        assert large["readingWidth"] == small["readingWidth"] == large["composerWidth"] == small["composerWidth"] == 736
+        assert large["readingLeft"] - small["readingLeft"] > 20
+    else:
+        assert large["readingWidth"] - small["readingWidth"] >= 55, (large, small)
+    assert large["gutter"] > small["gutter"] > 16
+    for layout in (large, small):
+        assert layout["railGutter"] == layout["composerGutter"] == layout["gutter"], layout
+        assert layout["messageGutter"] == (layout["gutter"] if variant == "inherited" else 16), layout
+    assert frames[endpoint_widths[0]] != frames[endpoint_widths[1]]
+    return frames, layouts
+
+
+def observe_reading_frame(pixels, frame, left, top, width, height):
+    deadline = time.monotonic() + .65
+    while (remaining := deadline - time.monotonic()) > 0:
+        if not screen.pending_events():
+            select([screen], [], [], remaining)
+            continue
+        event = screen.next_event()
+        if event.type != screen.extension_event.DamageNotify:
+            continue
+        rect = event.area
+        if rect.x >= left + width or rect.x + rect.width <= left or rect.y >= top + height or rect.y + rect.height <= top:
+            continue
+        if pixels() == frame:
+            return True
+    return False
+
+
+def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None,
+              reading_resize=None, window_width=WINDOW_WIDTH):
+    electron = scroll_trace or name == "prototype" or terminal_renderer is not None or reading_resize is not None
     with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
         workspace = Path(tmp)
         wrapper = workspace / "codex"
@@ -408,12 +476,10 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
             try:
                 chromium_roles = None
                 title = "^Span" if electron else "^Span$"
-                wid = int(subprocess.check_output(
-                    ["timeout", "20", "xdotool", "search", "--sync", "--onlyvisible",
-                     "--pid", str(app.pid), "--name", title], text=True).splitlines()[0])
+                wid = wait_for_window(app, title)
                 win = screen.create_resource_object("window", wid)
                 xdo("windowactivate", "--sync", wid, "windowmove", wid, 60, 50,
-                    "windowsize", wid, 1180, 800)
+                    "windowsize", wid, window_width, 800)
                 time.sleep(.6)
                 if electron:
                     port_file = workspace / "profile" / "DevToolsActivePort"
@@ -451,8 +517,17 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 def origin():
                     return root.translate_coords(win, 0, 0)
 
+                captures = 0
+
                 def pixels():
+                    nonlocal captures
                     pos = origin()
+                    if reading_resize:
+                        # Include the conversation and exclude the active terminal's cursor and output.
+                        captures += 1
+                        height = math.floor(quiet_terminal["terminal"]["y"]) - 90
+                        width = win.get_geometry().width
+                        return root.get_image(pos.x, pos.y + 52, width, height, X.ZPixmap, 0xffffffff).data
                     return root.get_image(pos.x + 365, pos.y + 105, 450, 220,
                                           X.ZPixmap, 0xffffffff).data
 
@@ -476,12 +551,28 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                     pos = origin()
                     pointer(pos.x + 650, pos.y + 240)
                     return {"app": name, **trace_scroll(app, browser, chromium_roles, (pos.x + 365, pos.y + 105, 450, 220))}
+                if reading_resize:
+                    xdo("mousemove", "--window", wid, window_width - 20, 395)
+                    references, reading_layout = reading_references(wid, browser, pixels, window_width, reading_resize)
+                    captures = 0
+                    renderer_probe = observers.enter_context(subprocess.Popen(
+                        [*browser, "--reading-performance"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                    ))
+                    if not select([renderer_probe.stdout], [], [], 15)[0] or renderer_probe.stdout.readline().strip() != "ready":
+                        renderer_probe.kill()
+                        raise RuntimeError("The renderer performance probe did not start.")
+                    display_pid = int(os.environ["SPAN_TEST_DISPLAY_PID"])
+                    start_display_cpu = process_cpu_ms(display_pid)
+                    screen.damage_query_version()
+                    watched = root.damage_create(damage.DamageReportRawRectangles)
+                    observers.callback(screen.damage_destroy, watched)
+                    screen.sync()
                 start_stats = stats(app.pid, chromium_roles)
                 xdo("mousemove", "--window", wid, 650, 240)
                 interaction = observers.enter_context(ResourceSampler(app.pid))
                 scroll = []
                 timeouts = 0
-                for index in range(36):
+                for index in range(0 if reading_resize else 36):
                     before = pixels()
                     start = time.monotonic()
                     button = 4 if index % 12 < 6 else 5
@@ -516,29 +607,45 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 try:
                     for index in range(28):
                         old_width = win.get_geometry().width
-                        before = pixels()
+                        if not reading_resize:
+                            before = pixels()
                         direction = -1 if index % 2 == 0 else 1
+                        if reading_resize:
+                            while screen.pending_events():
+                                screen.next_event()
                         start = time.monotonic()
                         xtest.fake_input(screen, X.MotionNotify,
-                                         x=x + (-82 if direction < 0 else 0), y=y)
+                                         x=x + (-RESIZE_DISTANCE if direction < 0 else 0), y=y)
                         screen.flush()
-                        resized = try_until(lambda: (win.get_geometry().width - old_width) * direction > 50, 1)
+                        if reading_resize:
+                            target_width = window_width - RESIZE_DISTANCE if direction < 0 else window_width
+                            resized = try_until(lambda: win.get_geometry().width == target_width, 1)
+                        else:
+                            resized = try_until(lambda: (win.get_geometry().width - old_width) * direction > 50, 1)
                         if not resized:
                             resize_error = f"Interactive resize did not reach the target width ({old_width} → {win.get_geometry().width})."
                             break
                         now = time.monotonic()
-                        painted = try_until(lambda: pixels() != before, .65)
+                        if reading_resize:
+                            painted = observe_reading_frame(pixels, references[target_width], pos.x, pos.y + 52,
+                                                           target_width, math.floor(quiet_terminal["terminal"]["y"]) - 90)
+                        else:
+                            painted = try_until(lambda: pixels() != before, .65)
                         if index >= 4:
                             geometry.append((now - start) * 1000)
                             if painted:
                                 drag.append((time.monotonic() - start) * 1000)
-                        time.sleep(.045)
+                        if reading_resize:
+                            time.sleep(max(0, .09 - (time.monotonic() - start)))
+                        else:
+                            time.sleep(.045)
                 finally:
                     mouse(1, False)
                     screen.sync()
 
                 interaction.stop()
                 end = stats(app.pid, chromium_roles)
+                phase = "reading_resize_with_terminal" if reading_resize else "scroll_resize_with_terminal"
                 record = {"app": name, "memory_kib": {key: end[key] for key in
                           ("Pss", "Rss", "Private_Dirty")}, "processes": end["processes"],
                           "by_role": end["by_role"],
@@ -547,7 +654,22 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                           "scroll": sample(scroll), "scroll_no_pixel_change": timeouts,
                           "resize_geometry": sample(geometry), "resize_visible": sample(drag),
                           "resize_error": resize_error,
-                          "resource_usage": {"idle": idle.report(), "scroll_resize_with_terminal": interaction.report()}}
+                          "resource_usage": {"idle": idle.report(), phase: interaction.report()}}
+                if reading_resize:
+                    end_display_cpu = process_cpu_ms(display_pid)
+                    try:
+                        metrics, _ = renderer_probe.communicate(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        renderer_probe.kill()
+                        raise
+                    if renderer_probe.returncode != 0:
+                        raise RuntimeError("The renderer performance probe failed.")
+                    record["reading_layout"] = reading_layout
+                    record["resize_frame_hashes"] = {width: sha256(frame).hexdigest() for width, frame in references.items()}
+                    record["resize_exact_pixel_p95_ms"] = (sample(drag) or {}).get("p95_ms")
+                    record["resize_frame_captures"] = captures
+                    record["xvfb_cpu_ms"] = end_display_cpu - start_display_cpu
+                    record["renderer_performance"] = json.loads(metrics)
                 if electron:
                     _, active_terminal = terminal_memory(app.pid, browser, "--snapshot")
                     if terminal_renderer:
@@ -593,9 +715,7 @@ def catalog_benchmark(name, binary):
                 f"--user-data-dir={profile}"]
         with subprocess.Popen(["taskset", "-c", CPU, binary, *args], env=env, stdout=sys.stderr) as app:
             try:
-                wid = int(subprocess.check_output(
-                    ["timeout", "20", "xdotool", "search", "--sync", "--onlyvisible",
-                     "--pid", str(app.pid), "--name", "^Span"], text=True).splitlines()[0])
+                wid = wait_for_window(app, "^Span")
                 xdo("windowactivate", "--sync", wid, "windowmove", wid, 60, 50,
                     "windowsize", wid, 1180, 800)
                 port_file = profile / "DevToolsActivePort"
@@ -677,6 +797,21 @@ elif WIDGET_SOCKET == "--catalog":
         expected = counts == (1201, 1201) if run["app"] == "baseline" else all(0 < n < 40 for n in counts)
         if not expected or not run["wheel_to_pixel_change"]:
             raise SystemExit("Catalog comparison did not reach the expected endpoints or paint.")
+elif WIDGET_SOCKET == "--reading-gutter-inheritance":
+    report["comparison"] = "Same installed Electron build, gutter inherited by messages or scoped to the reading column"
+    report["candidate_commit"] = os.environ.get("SPAN_BENCHMARK_COMMIT")
+    references = {}
+    for scenes in ((("rewrap", 960), ("centered", WINDOW_WIDTH)), (("centered", WINDOW_WIDTH), ("rewrap", 960))):
+        for scene, width in scenes:
+            for variant in ("inherited", "scoped", "scoped", "inherited"):
+                run = benchmark(variant, PREVIEW, reading_resize=variant, window_width=width)
+                report["runs"].append({"scene": scene, **run})
+                Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
+                reference = references.setdefault(scene, run["resize_frame_hashes"])
+                if run["resize_error"] or (run["resize_visible"] or {}).get("samples") != 24 or run["resize_frame_hashes"] != reference:
+                    raise SystemExit(f"{scene} resizing missed an expected width or equivalent desktop frame.")
+                if run["renderer_performance"]["layout_count"] <= 0:
+                    raise SystemExit("The renderer probe recorded no layouts during a resize trial.")
 else:
     terminal_comparison = WIDGET_SOCKET == "--terminal-renderers"
     if terminal_comparison:
