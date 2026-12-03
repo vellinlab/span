@@ -22,20 +22,36 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
 
   useEffect(() => {
     let pending;
-    let measured = false;
-    const observer = new ResizeObserver(([{ contentRect }]) => {
-      const width = Math.floor(contentRect.width);
-      const height = Math.floor(contentRect.height);
-      const publish = () => setSize(previous =>
-        previous?.width === width && previous.height === height ? previous : { width, height });
+    let bounds;
+    let resolution;
+    const publish = () => {
+      const width = Math.floor(bounds.width);
+      const height = Math.floor(bounds.height);
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      setSize(previous => previous?.width === width && previous.height === height && previous.pixelRatio === pixelRatio
+        ? previous : { width, height, pixelRatio });
+    };
+    const schedule = () => {
       clearTimeout(pending);
-      if (measured) pending = setTimeout(publish, 100);
-      else publish();
-      measured = true;
+      if (bounds) pending = setTimeout(publish, 100);
+    };
+    const watchResolution = () => {
+      resolution?.removeEventListener('change', watchResolution);
+      resolution = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      resolution.addEventListener('change', watchResolution);
+      schedule();
+    };
+    watchResolution();
+    const observer = new ResizeObserver(([{ contentRect }]) => {
+      const first = !bounds;
+      bounds = contentRect;
+      if (first) publish();
+      else schedule();
     });
     observer.observe(scroll.current);
     return () => {
       clearTimeout(pending);
+      resolution.removeEventListener('change', watchResolution);
       observer.disconnect();
     };
   }, [scroll]);
@@ -80,6 +96,7 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
 
   const width = size?.width;
   const height = fitPage && size ? Math.min(size.height, 1600) : 1600;
+  const pixelRatio = size?.pixelRatio;
   useEffect(() => {
     if (!pdf || !width || !height) return;
     let active = true;
@@ -92,7 +109,6 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
       if (!active) return;
       const base = result.getViewport({ scale: 1 });
       const zoom = Math.min(width / base.width, height / base.height, 1.5);
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
       const painted = paintedRaster.current;
       // A taller page can keep the same fit when the pane gains horizontal space.
       if (painted?.pdf === pdf && painted.pageNumber === pageNumber
@@ -127,7 +143,7 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
       active = false;
       renderTask?.cancel();
     };
-  }, [pdf, pageNumber, width, height]);
+  }, [pdf, pageNumber, width, height, pixelRatio]);
 
   const rendered = paintedPage === pageNumber;
   useLayoutEffect(() => {
