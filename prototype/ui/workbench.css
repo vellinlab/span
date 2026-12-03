@@ -624,7 +624,15 @@ button.transcript-jump:is(:hover, :focus-visible) {
   /* Use spare space above a short conversation. At overflow the auto margin is zero. */
   margin-block-start: auto;
 }
+@container (min-width: 680px) {
+  .rail {
+    --user-row-padding: 15px 12px;
+    --user-bubble-width: 74%;
+    --user-bubble-padding: 11px 16px;
+  }
+}
 .message { position: absolute; inset: 0 0 auto; padding-block: 9px; }
+.message[data-kind="user"] { padding-block: var(--user-row-padding, 9px); }
 .message[data-kind]:not([data-kind="user"], [data-kind="message"]) { padding-block: 3px; }
 .message[data-kind="message"][data-grouped] { padding-block: 5px; }
 .message[data-kind]:not([data-kind="user"]) {
@@ -643,9 +651,9 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .agent-commentary { color: color-mix(in srgb, var(--foreground) 84%, var(--muted)); }
 .user-message {
   width: fit-content;
-  max-width: 87%;
+  max-width: var(--user-bubble-width, 87%);
   margin-inline-start: auto;
-  padding: 9px 14px;
+  padding: var(--user-bubble-padding, 9px 14px);
   color: #edf4ee;
   background: #30443a;
   border-radius: 17px 17px 6px 17px;
@@ -701,10 +709,6 @@ button.transcript-jump:is(:hover, :focus-visible) {
   text-wrap: pretty;
 }
 .agent-reply > .prose > p { margin-block-end: 12px; }
-@container (min-width: 680px) {
-  .message[data-kind="user"] { padding-block: 15px 12px; }
-  .user-message { max-width: 74%; padding: 11px 16px; }
-}
 .agent-reply > .prose :is(h1, h2, h3, h4, h5, h6) { font-size: 12px; margin-block: 12px 5px; }
 .agent-reply > .prose :is(h1, h2) { margin-block-start: 16px; }
 .agent-reply > .prose h1 { font-size: 15px; }
@@ -762,9 +766,13 @@ button.transcript-jump:is(:hover, :focus-visible) {
     scrollbar-color: #697477 transparent;
   }
   & .table-scroll:has(> table > thead > tr > :nth-child(4)) { inline-size: 100%; }
-  & :is(th, td) { padding: 9px 14px 9px 0; vertical-align: top; }
   @container (max-width: 600px) {
-    & :is(th, td) { padding-inline-end: 9px; }
+    & .table-scroll > table { --table-cell-end-padding: 9px; }
+  }
+  & :is(th, td) {
+    padding-block: 9px;
+    padding-inline: 0 var(--table-cell-end-padding, 14px);
+    vertical-align: top;
   }
   & :is(th, td):last-child { padding-inline-end: 0; }
   & th {
