@@ -1455,9 +1455,34 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await preview.waitFor({ state: 'detached' });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, windowWidth);
+  const parentWithManyFolders = '多级目录验收';
+  const subfolders = Array.from({ length: 52 }, (_, index) => `归档-${String(index).padStart(2, '0')}`);
+  await Promise.all(subfolders.map(folder => mkdir(join(workspace, parentWithManyFolders, folder), { recursive: true })));
   await parentFolder.press('Enter');
   await parentFolder.press('Enter');
   await sidebar.getByRole('button', { name: deliveryFolder, exact: true }).waitFor();
+
+  await open(parentWithManyFolders);
+  await sidebar.getByRole('button', { name: subfolders[0], exact: true }).press('End');
+  const focusedFolder = sidebar.locator('.file-list button:focus');
+  await page.waitForFunction(name => document.activeElement.getAttribute('aria-label') === name, subfolders.at(-1));
+  for (let step = 0; step < 3; step++) await page.keyboard.press('ArrowUp');
+  const folderToRestore = subfolders.at(-4);
+  await page.waitForFunction(name => document.activeElement.getAttribute('aria-label') === name, folderToRestore);
+  const folderPosition = () => focusedFolder.evaluate(button => {
+    const list = button.closest('.file-list');
+    return { top: list.scrollTop, inset: button.offsetTop - list.scrollTop };
+  });
+  const openingPosition = await folderPosition();
+  assert.ok(openingPosition.top > 320, 'The folder starts well below the top of the virtualized list.');
+  await focusedFolder.press('Enter');
+  await page.waitForFunction(name => document.querySelector('.file-directory')?.textContent === name, folderToRestore);
+  await parentFolder.press('Enter');
+  await page.waitForFunction(name => document.activeElement.getAttribute('aria-label') === name, folderToRestore);
+  assert.deepEqual(await folderPosition(), openingPosition, 'Returning to the parent preserves the folder position and focus.');
+  await captureZoomed('-workspace-folder-return');
+  await parentFolder.press('Enter');
+  await page.waitForFunction(name => document.activeElement.getAttribute('aria-label') === name, parentWithManyFolders);
 
   const wideSize = await app.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows()[0];

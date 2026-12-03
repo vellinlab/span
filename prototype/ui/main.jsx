@@ -227,6 +227,8 @@ function App() {
   const conversationFocus = useRef(null);
   const directoryLabel = useRef(null);
   const directoryFocus = useRef(false);
+  const directoryTrail = useRef([]);
+  const returnFolder = useRef(null);
   const interactionRegion = useRef(null);
   const reasoningHadFocus = useRef(false);
   const panelScope = useRef(0);
@@ -576,9 +578,12 @@ function App() {
   }, [previewCwd, loadPreview]);
   const previewImage = config?.ssh || !window.span.previewImage ? undefined : openImage;
 
-  const openDirectory = useCallback(path => {
+  const openDirectory = useCallback((path, inset) => {
     nextPreviewScope();
     directoryFocus.current = true;
+    returnFolder.current = null;
+    if (inset === undefined) returnFolder.current = directoryTrail.current.pop() ?? null;
+    else directoryTrail.current.push({ name: path.split('/').at(-1), inset });
     setEntries([]);
     setDirectory(path);
   }, [nextPreviewScope]);
@@ -627,6 +632,8 @@ function App() {
       return;
     }
     dismissPreview();
+    directoryTrail.current = [];
+    returnFolder.current = null;
     setEntries([]);
     setDirectory('');
     closePanel({ restoreFocus: false });
@@ -1399,6 +1406,7 @@ function App() {
           ? <div className="file-directory file-directory-status" ref={directoryLabel} tabIndex={-1}>仅支持预览本地文件</div>
           : <WorkspaceFiles key={directoryPath} entries={entries} cwd={cwd} directory={directory} parent={parentDirectory}
             directoryTitle={directoryTitle} directoryPath={directoryPath} parentTitle={parentDirectoryTitle} labelRef={directoryLabel}
+            returnFolder={returnFolder}
             preview={activeCanvas ? { ...preview, root: activeCanvas.root, path: activeCanvas.path } : preview}
             chooseWorkspace={running || !config ? undefined : openWorkspacePicker}
             openDirectory={openDirectory} openFile={readPreview} />)}
