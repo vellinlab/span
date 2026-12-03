@@ -241,7 +241,7 @@ fn files(params: &Value) -> Result<Value> {
     ))
 }
 
-fn preview(params: &Value) -> Result<Value> {
+fn preview(params: &Value, describe_binary: bool) -> Result<Value> {
     const MAX_TEXT: u64 = 256 * 1024;
     const MAX_IMAGE: u64 = 4 * 1024 * 1024;
     const MAX_DOCUMENT: u64 = 12 * 1024 * 1024;
@@ -265,26 +265,28 @@ fn preview(params: &Value) -> Result<Value> {
         return Err("请选择 PNG、JPEG、GIF 或 WebP 图片。".into());
     }
     let document = matches!(ext.as_str(), "pdf" | "docx" | "xlsx");
-    let limit = if image.is_some() {
-        MAX_IMAGE
+    let (limit, limit_error) = if image.is_some() {
+        (MAX_IMAGE, "图片预览支持不超过 4 MiB 的文件。")
     } else if document {
-        MAX_DOCUMENT
+        (MAX_DOCUMENT, "文档预览支持不超过 12 MiB 的文件。")
     } else {
-        MAX_TEXT
+        (MAX_TEXT, "文本预览支持不超过 256 KiB 的文件。")
     };
+    if describe_binary
+        && (image.is_some() || document)
+        && let Some(path) = path.to_str()
+    {
+        let kind = if image.is_some() { "image" } else { &ext };
+        return Ok(json!({
+            "kind":kind,"mime":image,"file":path,"limit":limit,"limitError":limit_error
+        }));
+    }
     let mut bytes = Vec::new();
     fs::File::open(path)?
         .take(limit + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
-        return Err(if image.is_some() {
-            "图片预览支持不超过 4 MiB 的文件。"
-        } else if document {
-            "文档预览支持不超过 12 MiB 的文件。"
-        } else {
-            "文本预览支持不超过 256 KiB 的文件。"
-        }
-        .into());
+        return Err(limit_error.into());
     }
     if let Some(image) = image {
         return Ok(json!({"kind":"image","mime":image,"data":STANDARD.encode(bytes)}));
@@ -386,7 +388,8 @@ impl Service {
                 terminal.master.resize(dimensions(params))?;
             }
             "files.list" => return files(params),
-            "files.preview" => return preview(params),
+            "files.preview" => return preview(params, false),
+            "files.previewBinary" => return preview(params, true),
             "clipboard.rich" => {
                 let markdown = params["markdown"]
                     .as_str()
