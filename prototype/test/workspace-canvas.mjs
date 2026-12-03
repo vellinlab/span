@@ -227,10 +227,16 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       <Relationship Id="external" Type="${documentRels}/hyperlink" Target="https://example.com/preview" TargetMode="External"/>
     </Relationships>`,
   });
+  const repeatedCellText = '记录 Ω 🚀';
   const resultRows = Array.from({ length: 53 }, (_, index) => {
     const row = index + 2;
-    const cells = Array.from({ length: 18 }, (_, column) =>
-      `<c r="${String.fromCharCode(65 + column)}${row}"><v>${1000 * row + column}</v></c>`).join('');
+    const cells = Array.from({ length: 18 }, (_, column) => {
+      const reference = `${String.fromCharCode(65 + column)}${row}`;
+      if (column === 0 && (row === 2 || row === 51)) {
+        return `<c r="${reference}" t="inlineStr"><is><t>${repeatedCellText}</t></is></c>`;
+      }
+      return `<c r="${reference}"><v>${1000 * row + column}</v></c>`;
+    }).join('');
     return `<row r="${row}">${cells}</row>`;
   }).join('');
   const sheetData = (text, rows = '') => `<worksheet xmlns="${spreadsheet}"><sheetData><row r="1">
@@ -473,6 +479,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.deepEqual(await preview.locator('tbody td').allTextContents(), ['表格验收', '42', '', 'FALSE', '2026-11-10']);
   await sheetPicker.selectOption({ label: resultsSheet });
   await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
+  await preview.getByRole('cell', { name: repeatedCellText, exact: true }).waitFor();
   const excelAssets = [...officeAssets.keys()].filter(file => !wordAssets.includes(file));
   assert.ok(excelAssets.some(file => file.startsWith('excel-preview-')));
   const measuredAssets = await Promise.all([...officeAssets].map(async ([file, scriptId]) => ({
@@ -580,6 +587,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   }
   await preview.getByRole('button', { name: '下一组行', exact: true }).press('Enter');
   await grid.getByRole('rowheader', { name: '51', exact: true }).waitFor();
+  await grid.getByRole('cell', { name: repeatedCellText, exact: true }).waitFor();
   assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [0, 0]);
   await preview.getByRole('button', { name: '上一组行', exact: true }).click();
   await grid.getByRole('rowheader', { name: '1', exact: true }).waitFor();

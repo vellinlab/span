@@ -39,4 +39,5 @@ function checkSpreadsheet(files) {
 }
 
 serveOfficeDocument(async archive => ({ sheets: (await readExcel(archive)).map(packWorksheet) }),
-  checkSpreadsheet, ({ sheets }) => sheets.flatMap(({ values, types }) => [values.buffer, types.buffer]));
+  checkSpreadsheet, ({ sheets }) => sheets.flatMap(({ values, types, text, textOffsets }) =>
+    [values.buffer, types.buffer, text.buffer, textOffsets.buffer]));

@@ -119,7 +119,8 @@ taskset -c "$pressure_cpu" /artifacts/node prototype/test/resource-isolation.mjs
 result=0
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/resource-isolation.mjs \
     /artifacts/linux/span-preview /artifacts/el8-workbook-preview.json \
-    /artifacts/workbook-preview-baseline/span-preview "$(cat /artifacts/workbook-preview-baseline-commit.txt)" --workbook || result=$?
+    /artifacts/workbook-preview-baseline/span-preview "$(cat /artifacts/workbook-preview-baseline-commit.txt)" \
+    /artifacts/workbook-structured-text-baseline/span-preview "$(cat /artifacts/workbook-structured-text-baseline-commit.txt)" --workbook || result=$?
 /artifacts/node prototype/test/smoke.mjs /artifacts/linux/span-preview /artifacts/el8-workbench.png || result=$?
 /artifacts/node prototype/test/catalog.mjs /artifacts/linux/span-preview /artifacts/el8-catalog.png
 SPAN_TEST_SSH_ALIAS= /artifacts/node prototype/test/smoke.mjs /artifacts/linux/span-preview /artifacts/el8-workbench-local.png webgl || result=$?

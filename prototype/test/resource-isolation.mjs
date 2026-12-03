@@ -10,10 +10,11 @@ import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
 import { createBenchmarkWorkbook, measureWorkbook } from './workbook-preview.mjs';
 
 const workbookOnly = process.argv.includes('--workbook');
-const [binary, reportPath, baselineBinary, baselineCommit, coveredBaseline, coveredBaselineCommit,
+const [binary, reportPath, baselineBinary, baselineCommit, ...comparisons] =
+  process.argv.slice(2).filter(argument => argument !== '--workbook');
+const [coveredBaseline, coveredBaselineCommit,
   minimizedBaseline, minimizedBaselineCommit, collapsedBaseline, collapsedBaselineCommit,
-  markdownBaseline, markdownBaselineCommit, reflowBaseline, reflowBaselineCommit] =
-    process.argv.slice(2).filter(argument => argument !== '--workbook');
+  markdownBaseline, markdownBaselineCommit, reflowBaseline, reflowBaselineCommit] = workbookOnly ? [] : comparisons;
 const linux = process.platform === 'linux';
 const initialSize = [880, 640];
 const coveredSize = [800, initialSize[1]];
@@ -1051,27 +1052,34 @@ const report = {
 };
 const publish = () => writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
 if (workbookOnly) {
-  assert.ok(baselineBinary && baselineCommit);
+  const [structuredBinary, structuredTextCommit] = comparisons;
+  assert.ok(baselineBinary && baselineCommit && structuredBinary && structuredTextCommit);
+  const executables = { baseline: baselineBinary, structured: structuredBinary, candidate: binary };
   const workspace = await mkdtemp(join(tmpdir(), 'span-workbook-benchmark-'));
   try {
+    report.structuredTextCommit = structuredTextCommit;
     report.workbooks = [];
     for (const kind of ['numeric', 'mixed']) {
       const fixture = await createBenchmarkWorkbook(workspace, kind);
       report.workbooks.push(fixture);
       const cellCount = fixture.rows * fixture.columns;
-      for (const [index, variant] of ['baseline', 'candidate', 'candidate', 'baseline'].entries()) {
-        const sample = await trial('workbook', variant, variant === 'baseline' ? baselineBinary : binary,
-          undefined, index < 2, { workspace, fixture });
+      const order = ['baseline', 'structured', 'candidate', 'candidate', 'structured', 'baseline'];
+      for (const [index, variant] of order.entries()) {
+        const sample = await trial('workbook', variant, executables[variant], undefined, index < 3, { workspace, fixture });
         report.trials.push(sample);
         await publish();
         const [delivery] = sample.responses;
-        const packed = variant === 'candidate';
+        const packed = variant !== 'baseline';
+        const packedText = variant === 'candidate';
         assert.equal(sample.responses.length, 1);
         assert.equal(delivery.cells, cellCount);
         assert.equal(delivery.packedBytes, packed ? cellCount * 9 : 0);
         assert.equal(delivery.packedTextCells, packed ? fixture.textCells : 0);
+        assert.equal(delivery.textIndexBytes, packedText ? (fixture.textCells + 1) * 4 : 0);
+        assert.equal(delivery.textBytes > 0, packedText && fixture.textCells > 0);
         console.log(`${kind} ${variant} first worksheet page ${sample.firstPageMs.toFixed(1)} ms, ` +
-          `${delivery.packedBytes} bytes in cell buffers and ${delivery.packedTextCells} packed text cells.`);
+          `${delivery.packedBytes} cell buffer bytes, ${delivery.textBytes} text bytes, ` +
+          `${delivery.textIndexBytes} text index bytes and ${delivery.packedTextCells} packed text cells.`);
       }
     }
   } finally {

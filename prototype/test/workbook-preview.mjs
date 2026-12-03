@@ -59,10 +59,13 @@ export async function measureWorkbook(app, page, { workspace, fixture }, capture
           const sheet = data?.sheets?.[0];
           if (!sheet) return;
           const packed = sheet.values instanceof Float64Array && sheet.types instanceof Uint8Array;
+          const packedText = sheet.text instanceof Uint8Array && sheet.textOffsets instanceof Uint32Array;
           state.responses.push({ at: performance.now() - state.started,
             cells: packed ? sheet.values.length : sheet.data.length * sheet.data[0].length,
             packedBytes: packed ? sheet.values.byteLength + sheet.types.byteLength : 0,
-            packedTextCells: packed ? sheet.literals.length : 0 });
+            packedTextCells: packedText ? sheet.textOffsets.length - 1 : packed ? sheet.literals.length : 0,
+            textBytes: packedText ? sheet.text.buffer.byteLength : 0,
+            textIndexBytes: packedText ? sheet.textOffsets.buffer.byteLength : 0 });
         });
       }
       terminate() {

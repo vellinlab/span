@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect } from 'react';
+import { memo, useLayoutEffect, useMemo } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { worksheetPage, worksheetPageColumns, worksheetPageRows } from './excel-page.js';
 import ExcelWorker from './excel-worker.js?worker&inline';
@@ -35,7 +35,9 @@ function GridNavigation({ label, range, offset, length, step, change }) {
 
 function ExcelWorkbook({ sheets, view, update, scroll, onScroll, onReady }) {
   useLayoutEffect(() => { onReady?.(); }, [onReady]);
-  const current = worksheetPage(sheets, { sheet: view.sheet ?? 0, row: view.row ?? 0, column: view.column ?? 0 });
+  const { sheet = 0, row: pageRow = 0, column: pageColumn = 0 } = view;
+  const current = useMemo(() => worksheetPage(sheets, { sheet, row: pageRow, column: pageColumn }),
+    [sheets, sheet, pageRow, pageColumn]);
   if (!current) return <p role="status">工作簿没有可显示的工作表。</p>;
   const { sheet: index, row, rowCount, column, columnCount, cells } = current;
   const { sheet: name } = sheets[index];
