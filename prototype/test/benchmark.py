@@ -517,6 +517,12 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                     xdo("mousemove", "--window", wid, WINDOW_WIDTH - 20, 395)
                     references, reading_layout = wide_reading_references(wid, browser, pixels, reading_gutter)
                     captures = 0
+                    renderer_probe = observers.enter_context(subprocess.Popen(
+                        [*browser, "--reading-performance"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                    ))
+                    if not select([renderer_probe.stdout], [], [], 15)[0] or renderer_probe.stdout.readline().strip() != "ready":
+                        renderer_probe.kill()
+                        raise RuntimeError("The renderer performance probe did not start.")
                     display_pid = int(os.environ["SPAN_TEST_DISPLAY_PID"])
                     start_display_cpu = process_cpu_ms(display_pid)
                 start_stats = stats(app.pid, chromium_roles)
@@ -601,11 +607,20 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                           "resize_error": resize_error,
                           "resource_usage": {"idle": idle.report(), phase: interaction.report()}}
                 if reading_gutter:
+                    end_display_cpu = process_cpu_ms(display_pid)
+                    try:
+                        metrics, _ = renderer_probe.communicate(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        renderer_probe.kill()
+                        raise
+                    if renderer_probe.returncode != 0:
+                        raise RuntimeError("The renderer performance probe failed.")
                     record["reading_layout"] = reading_layout
                     record["resize_frame_hashes"] = {width: sha256(frame).hexdigest() for width, frame in references.items()}
                     record["resize_exact_pixel_p95_ms"] = (sample(drag) or {}).get("p95_ms")
                     record["resize_frame_captures"] = captures
-                    record["xvfb_cpu_ms"] = process_cpu_ms(display_pid) - start_display_cpu
+                    record["xvfb_cpu_ms"] = end_display_cpu - start_display_cpu
+                    record["renderer_performance"] = json.loads(metrics)
                 if electron:
                     _, active_terminal = terminal_memory(app.pid, browser, "--snapshot")
                     if terminal_renderer:
@@ -738,13 +753,16 @@ elif WIDGET_SOCKET == "--catalog":
 elif WIDGET_SOCKET == "--reading-gutters":
     report["comparison"] = "Same installed Electron build, continuous or capped wide conversation gutter"
     report["candidate_commit"] = os.environ.get("SPAN_BENCHMARK_COMMIT")
-    for gutter in ("continuous", "capped", "capped", "continuous"):
+    orders = (("continuous", "capped", "capped", "continuous"), ("capped", "continuous", "continuous", "capped"))
+    for gutter in orders[0] + orders[1]:
         report["runs"].append(benchmark(gutter, PREVIEW, reading_gutter=gutter))
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
     reference = report["runs"][0]["resize_frame_hashes"]
     if any(run["resize_error"] or (run["resize_visible"] or {}).get("samples") != 24 or
            run["resize_frame_hashes"] != reference for run in report["runs"]):
         raise SystemExit("Wide window resizing missed an expected width or equivalent desktop frame.")
+    if any(run["renderer_performance"]["layout_count"] <= 0 for run in report["runs"]):
+        raise SystemExit("The renderer probe recorded no layouts during a resize trial.")
 else:
     terminal_comparison = WIDGET_SOCKET == "--terminal-renderers"
     if terminal_comparison:

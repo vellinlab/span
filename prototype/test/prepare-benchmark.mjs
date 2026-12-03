@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { chromium } from 'playwright';
 
 const [port, command, desiredWidth] = process.argv.slice(2);
@@ -28,6 +29,25 @@ try {
       };
     });
     console.log(JSON.stringify(geometry));
+  } else if (command === '--reading-performance') {
+    const renderer = await page.context().newCDPSession(page);
+    const snapshot = async () => Object.fromEntries((await renderer.send('Performance.getMetrics')).metrics
+      .map(({ name, value }) => [name, value]));
+    await renderer.send('Performance.enable');
+    const before = await snapshot();
+    const finished = once(process.stdin, 'end');
+    process.stdin.resume();
+    console.log('ready');
+    await finished;
+    const after = await snapshot();
+    console.log(JSON.stringify({
+      layout_count: after.LayoutCount - before.LayoutCount,
+      style_recalc_count: after.RecalcStyleCount - before.RecalcStyleCount,
+      layout_ms: (after.LayoutDuration - before.LayoutDuration) * 1000,
+      style_recalc_ms: (after.RecalcStyleDuration - before.RecalcStyleDuration) * 1000,
+      script_ms: (after.ScriptDuration - before.ScriptDuration) * 1000,
+      main_thread_cpu_ms: (after.ThreadTime - before.ThreadTime) * 1000,
+    }));
   } else if (command === '--trace-scroll-start') {
     const top = await page.getByTestId('transcript').evaluate(async timeline => {
       timeline.scrollTop = timeline.scrollHeight;
@@ -87,7 +107,7 @@ try {
     await page.keyboard.type(command);
     await page.keyboard.press('Enter');
   }
-  if (command.startsWith('--') && !command.startsWith('--trace-scroll-') && !readingGeometry) {
+  if (command.startsWith('--') && !command.startsWith('--trace-scroll-') && !readingGeometry && command !== '--reading-performance') {
     const system = await browser.newBrowserCDPSession();
     const renderer = await page.context().newCDPSession(page);
     if (command === '--collect-heap') await renderer.send('HeapProfiler.collectGarbage');
