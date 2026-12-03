@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 const key = 'span.sidebar.width';
 const smallestWidth = 120;
@@ -18,16 +18,15 @@ function clampWidth(width, { minimum, maximum } = sidebarLimits()) {
 }
 
 export function Sidebar({ children }) {
-  const [preferred, setPreferred] = useState(() => {
-    const value = Number(localStorage.getItem(key));
-    return Number.isFinite(value) && value >= smallestWidth ? Math.round(value) : null;
-  });
-  const [dragWidth, setDragWidth] = useState(null);
   const drag = useRef(null);
   const grip = useRef(null);
   useLayoutEffect(() => {
     const handle = grip.current;
     const sidebar = handle.parentElement;
+    const preferred = Number(localStorage.getItem(key));
+    if (Number.isFinite(preferred) && preferred >= smallestWidth) {
+      sidebar.style.width = `${Math.round(preferred)}px`;
+    }
     let width = sidebar.offsetWidth;
     let published;
     const announceWidth = () => {
@@ -55,8 +54,8 @@ export function Sidebar({ children }) {
     };
   }, []);
 
-  function save(value) {
-    setPreferred(value);
+  function save(sidebar, value) {
+    sidebar.style.width = value === null ? '' : `${value}px`;
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, String(value));
   }
@@ -67,17 +66,19 @@ export function Sidebar({ children }) {
     drag.current = null;
   }
 
-  return <aside className="sidebar" id="workbench-sidebar" style={{ width: dragWidth ?? preferred ?? undefined }}>
+  return <aside className="sidebar" id="workbench-sidebar">
     {children}
     <div ref={grip} className="sidebar-grip" role="separator" tabIndex={0} aria-label="调整侧栏宽度"
       aria-controls="workbench-sidebar" aria-orientation="vertical"
-      data-dragging={dragWidth !== null} title="拖动调整宽度，双击恢复默认"
+      title="拖动调整宽度，双击恢复默认"
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0 || drag.current) return;
-        const width = event.currentTarget.parentElement.offsetWidth;
-        drag.current = { grabOffset: event.clientX - width };
-        event.currentTarget.setPointerCapture(event.pointerId);
-        setDragWidth(width);
+        const handle = event.currentTarget;
+        const sidebar = handle.parentElement;
+        const width = sidebar.offsetWidth;
+        drag.current = { sidebar, grabOffset: event.clientX - width, previousWidth: sidebar.style.width };
+        handle.setPointerCapture(event.pointerId);
+        handle.dataset.dragging = 'true';
       }}
       onPointerMove={event => {
         const active = drag.current;
@@ -86,29 +87,34 @@ export function Sidebar({ children }) {
         if (active.frame !== undefined) return;
         active.frame = requestAnimationFrame(() => {
           active.frame = undefined;
-          setDragWidth(clampWidth(active.clientX - active.grabOffset));
+          active.sidebar.style.width = `${clampWidth(active.clientX - active.grabOffset)}px`;
         });
       }}
       onPointerUp={event => {
         const active = drag.current;
-        if (!active || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+        const handle = event.currentTarget;
+        if (!active || !handle.hasPointerCapture(event.pointerId)) return;
         cancelDragFrame();
-        save(clampWidth(event.clientX - active.grabOffset));
-        event.currentTarget.releasePointerCapture(event.pointerId);
-        setDragWidth(null);
+        save(active.sidebar, clampWidth(event.clientX - active.grabOffset));
+        delete handle.dataset.dragging;
+        handle.releasePointerCapture(event.pointerId);
       }}
-      onLostPointerCapture={() => {
+      onLostPointerCapture={event => {
+        const active = drag.current;
+        if (!active) return;
         cancelDragFrame();
-        setDragWidth(null);
+        active.sidebar.style.width = active.previousWidth;
+        delete event.currentTarget.dataset.dragging;
       }}
-      onDoubleClick={() => save(null)}
+      onDoubleClick={event => save(event.currentTarget.parentElement, null)}
       onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        const sidebar = event.currentTarget.parentElement;
         const limits = sidebarLimits();
-        const width = event.currentTarget.parentElement.offsetWidth;
+        const width = sidebar.offsetWidth;
         const widths = { ArrowLeft: width - 16, ArrowRight: width + 16, Home: limits.minimum, End: limits.maximum };
         event.preventDefault();
-        save(clampWidth(widths[event.key], limits));
+        save(sidebar, clampWidth(widths[event.key], limits));
       }} />
   </aside>;
 }

@@ -272,6 +272,27 @@ try {
     const grip = document.querySelector('.sidebar-grip');
     return grip.parentElement.offsetWidth === expected && Number(grip.getAttribute('aria-valuenow')) === expected;
   }, original + 72);
+  const dragPointer = await grip.evaluateHandle(element => {
+    const active = {};
+    element.addEventListener('pointerdown', event => { active.id = event.pointerId; }, { once: true });
+    return active;
+  });
+  const resizedHandle = await grip.boundingBox();
+  const resizedX = resizedHandle.x + resizedHandle.width / 2;
+  await page.mouse.move(resizedX, y);
+  await page.mouse.down();
+  await page.mouse.move(resizedX - 36, y, { steps: 3 });
+  await page.waitForFunction(expected => document.querySelector('#workbench-sidebar').offsetWidth === expected,
+    original + 36);
+  await grip.evaluate((element, pointer) => element.releasePointerCapture(pointer.id), dragPointer);
+  await page.mouse.up();
+  await dragPointer.dispose();
+  await page.waitForFunction(expected => {
+    const grip = document.querySelector('.sidebar-grip');
+    return grip.dataset.dragging !== 'true' && grip.parentElement.offsetWidth === expected &&
+      Number(grip.getAttribute('aria-valuenow')) === expected &&
+      Number(localStorage.getItem('span.sidebar.width')) === expected;
+  }, original + 72);
   await checkAlignment(page);
   if (verifySandbox) {
     await page.reload();
@@ -280,7 +301,7 @@ try {
   }
   await grip.dblclick();
   assert.equal(Math.round((await sidebar.boundingBox()).width), original);
-  console.log('Verified sidebar drag and double-click reset.');
+  console.log('Verified sidebar drag, rollback on lost capture, and double-click reset.');
   if (verifySandbox) {
     const rendererPid = await app.evaluate(({ app, BrowserWindow }) => {
       if (app.commandLine.hasSwitch('no-sandbox')) throw new Error('The sandbox was disabled.');
