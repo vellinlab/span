@@ -10,11 +10,14 @@ export function Sidebar({ children }) {
   });
   const [viewport, setViewport] = useState(window.innerWidth);
   const [dragWidth, setDragWidth] = useState(null);
-  const grabOffset = useRef(0);
+  const drag = useRef(null);
   useEffect(() => {
     const resize = () => setViewport(window.innerWidth);
     window.addEventListener('resize', resize);
-    return () => window.removeEventListener('resize', resize);
+    return () => {
+      window.removeEventListener('resize', resize);
+      cancelDragFrame();
+    };
   }, []);
   // Match the viewport limits that CSS applies during the window resize.
   const compact = viewport <= 680;
@@ -31,6 +34,12 @@ export function Sidebar({ children }) {
     else localStorage.setItem(key, String(value));
   }
 
+  function cancelDragFrame() {
+    const frame = drag.current?.frame;
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    drag.current = null;
+  }
+
   return <aside className="sidebar" id="workbench-sidebar" style={{ width: dragWidth ?? preferred ?? undefined }}>
     {children}
     <div className="sidebar-grip" role="separator" tabIndex={0} aria-label="调整侧栏宽度"
@@ -38,23 +47,33 @@ export function Sidebar({ children }) {
       aria-valuemax={maximum} aria-valuenow={width} aria-valuetext={width + ' 像素'}
       data-dragging={dragWidth !== null} title="拖动调整宽度，双击恢复默认"
       onPointerDown={event => {
-        if (!event.isPrimary || event.button !== 0) return;
-        grabOffset.current = event.clientX - width;
+        if (!event.isPrimary || event.button !== 0 || drag.current) return;
+        drag.current = { grabOffset: event.clientX - width };
         event.currentTarget.setPointerCapture(event.pointerId);
         setDragWidth(width);
       }}
       onPointerMove={event => {
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-          setDragWidth(clamp(event.clientX - grabOffset.current));
-        }
+        const active = drag.current;
+        if (!active || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+        active.width = clamp(event.clientX - active.grabOffset);
+        if (active.frame !== undefined) return;
+        active.frame = requestAnimationFrame(() => {
+          active.frame = undefined;
+          setDragWidth(active.width);
+        });
       }}
       onPointerUp={event => {
-        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-        save(clamp(event.clientX - grabOffset.current));
+        const active = drag.current;
+        if (!active || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+        cancelDragFrame();
+        save(clamp(event.clientX - active.grabOffset));
         event.currentTarget.releasePointerCapture(event.pointerId);
         setDragWidth(null);
       }}
-      onLostPointerCapture={() => setDragWidth(null)}
+      onLostPointerCapture={() => {
+        cancelDragFrame();
+        setDragWidth(null);
+      }}
       onDoubleClick={() => save(null)}
       onKeyDown={event => {
         const widths = { ArrowLeft: width - 16, ArrowRight: width + 16, Home: minimum, End: maximum };
