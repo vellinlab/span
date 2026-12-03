@@ -10,14 +10,20 @@ try {
   const page = browser.contexts()[0].pages()[0];
   const terminalLine = () => page.locator('.xterm-rows').evaluate(element =>
     Number([...element.textContent.matchAll(/span-bench-(\d+)/g)].at(-1)?.[1]));
-  const readingGeometry = command === '--reading-geometry' || command === '--responsive-reading-width';
+  const responsiveReadingWidth = command === '--capped-reading-width' || command === '--continuous-reading-width';
+  const readingGeometry = command === '--reading-geometry' || responsiveReadingWidth;
   if (readingGeometry) {
-    if (command === '--responsive-reading-width') {
+    if (responsiveReadingWidth) {
       await page.addStyleTag({ content: `
         .composer-wrap.reading-column { width: min(var(--reading-width), 100% - 2 * var(--reading-gutter)); }
         .transcript-area .timeline > .reading-column {
           width: min(var(--reading-width), 100% - 2 * (var(--reading-gutter) - var(--scrollbar-width)));
         }
+      ` });
+    }
+    if (command === '--continuous-reading-width') {
+      await page.addStyleTag({ content: `
+        .transcript-area, .composer-wrap { --reading-gutter: clamp(12px, calc(4cqi - 4px), 40px); }
       ` });
     }
     await page.waitForFunction(width => innerWidth === width, Number(desiredWidth));

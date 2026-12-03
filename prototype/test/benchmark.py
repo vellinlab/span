@@ -401,11 +401,16 @@ def trace_scroll(app, browser, chromium_roles, area):
 
 def wide_reading_references(wid, browser, pixels, variant):
     endpoint_widths = (WINDOW_WIDTH, WINDOW_WIDTH - RESIZE_DISTANCE)
+    setup_command = {
+        "continuous": "--continuous-reading-width",
+        "capped": "--capped-reading-width",
+        "fixed": "--reading-geometry",
+    }[variant]
     frames = {}
     layouts = {}
     for width in (*endpoint_widths, WINDOW_WIDTH):
         xdo("windowsize", wid, width, 800)
-        command = "--responsive-reading-width" if variant == "responsive" and not frames else "--reading-geometry"
+        command = "--reading-geometry" if frames else setup_command
         layout = json.loads(subprocess.check_output([*browser, command, str(width)], text=True, timeout=28))
         time.sleep(.16)
         frame = pixels()
@@ -417,10 +422,13 @@ def wide_reading_references(wid, browser, pixels, variant):
     assert min(large["paneWidth"], small["paneWidth"]) >= 800
     assert large["readingWidth"] == small["readingWidth"] == large["composerWidth"] == small["composerWidth"] == 736
     assert large["readingLeft"] - small["readingLeft"] > 20
-    assert large["gutter"] == small["gutter"] == 28
+    if variant == "continuous":
+        assert 28 < small["gutter"] < large["gutter"] <= 40, (variant, large, small)
+    else:
+        assert large["gutter"] == small["gutter"] == 28, (variant, large, small)
     for rule in ("readingWidthRule", "composerWidthRule"):
-        assert large[rule] == small[rule]
-        assert (large[rule] == "736px") == (variant == "fixed"), (variant, rule, large[rule])
+        for layout in (large, small):
+            assert (layout[rule] == "736px") == (variant == "fixed"), (variant, rule, layout[rule])
     assert frames[endpoint_widths[0]] != frames[endpoint_widths[1]]
     return frames, layouts
 
@@ -766,12 +774,14 @@ elif WIDGET_SOCKET == "--catalog":
         if not expected or not run["wheel_to_pixel_change"]:
             raise SystemExit("Catalog comparison did not reach the expected endpoints or paint.")
 elif WIDGET_SOCKET == "--wide-reading-resize":
-    report["comparison"] = "Same installed Electron build, percentage-dependent or fixed rules for the same wide reading width"
+    report["comparison"] = "Same installed Electron build, continuous gutter, capped gutter, or capped gutter and fixed reading width"
     report["candidate_commit"] = os.environ.get("SPAN_BENCHMARK_COMMIT")
-    orders = (("responsive", "fixed", "fixed", "responsive"), ("fixed", "responsive", "responsive", "fixed"))
-    for width_rule in orders[0] + orders[1]:
-        report["runs"].append(benchmark(width_rule, PREVIEW, reading_resize=width_rule))
-        Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
+    orders = (("continuous", "capped", "fixed"), ("fixed", "capped", "continuous"),
+              ("capped", "fixed", "continuous"), ("continuous", "fixed", "capped"))
+    for order in orders:
+        for width_rule in order:
+            report["runs"].append(benchmark(width_rule, PREVIEW, reading_resize=width_rule))
+            Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
     reference = report["runs"][0]["resize_frame_hashes"]
     if any(run["resize_error"] or (run["resize_visible"] or {}).get("samples") != 24 or
            run["resize_frame_hashes"] != reference for run in report["runs"]):
