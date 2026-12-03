@@ -194,19 +194,23 @@ ipcMain.on('span:cancel-file-preview', (event, scope) => {
   if (trusted(event) && filePreview?.scope === scope) filePreview = undefined;
 });
 
+async function withFilePreview(scope, read) {
+  if (!Number.isSafeInteger(scope)) return read(() => true);
+  const preview = { scope };
+  filePreview = preview;
+  try {
+    return await read(() => filePreview === preview);
+  } finally {
+    if (filePreview === preview) filePreview = undefined;
+  }
+}
+
 ipcMain.handle('span:request', async (event, method, params) => {
   if (!trusted(event) || !allowed.has(method)) throw new Error('无效的工作台请求。');
   if (method === 'files.save') return saveWorkspaceText(params ?? {});
   if (method === 'files.preview' && params?.bytes === true) {
     const { previewScope, ...options } = params;
-    if (!Number.isSafeInteger(previewScope)) return readBinaryPreview(options, () => true);
-    const preview = { scope: previewScope };
-    filePreview = preview;
-    try {
-      return await readBinaryPreview(options, () => filePreview === preview);
-    } finally {
-      if (filePreview === preview) filePreview = undefined;
-    }
+    return withFilePreview(previewScope, current => readBinaryPreview(options, current));
   }
   if (method === 'agent.start') {
     const start = { generation: params?.generation };
@@ -335,26 +339,27 @@ ipcMain.on('span:retain-screenshots', (event, files) => {
   for (const file of files) stagedScreenshots.delete(file);
 });
 
-ipcMain.handle('span:preview-image', async (event, file) => {
+ipcMain.handle('span:preview-image', async (event, file, previewScope) => {
   if (!trusted(event) || typeof file !== 'string' || file.includes('\0') || !path.isAbsolute(file) ||
     !imageExtensions.includes(path.extname(file).slice(1).toLowerCase())) throw new Error('无效的图片位置。');
   const normalized = path.normalize(file);
-  if (isStoredScreenshot(normalized)) {
-    const cwd = screenshotRoot();
-    return request('files.preview', { cwd, path: path.relative(cwd, normalized), imageOnly: true });
-  }
-  if (!selectedImages.has(normalized)) {
-    const result = await dialog.showOpenDialog(window, {
-      title: '选择会话中的原图',
-      defaultPath: path.basename(normalized),
-      filters: [{ name: '图片', extensions: imageExtensions }],
-      properties: ['openFile'],
-    });
-    if (result.canceled) return null;
-    if (!result.filePaths[0] || path.normalize(result.filePaths[0]) !== normalized) throw new Error('请选择会话中记录的原图。');
-    rememberImage(normalized);
-  }
-  return request('files.preview', { cwd: path.dirname(normalized), path: path.basename(normalized), imageOnly: true });
+  return withFilePreview(previewScope, async current => {
+    const stored = isStoredScreenshot(normalized);
+    if (!stored && !selectedImages.has(normalized)) {
+      const result = await dialog.showOpenDialog(window, {
+        title: '选择会话中的原图',
+        defaultPath: path.basename(normalized),
+        filters: [{ name: '图片', extensions: imageExtensions }],
+        properties: ['openFile'],
+      });
+      if (!current() || result.canceled) return null;
+      if (!result.filePaths[0] || path.normalize(result.filePaths[0]) !== normalized) throw new Error('请选择会话中记录的原图。');
+      rememberImage(normalized);
+    }
+    const cwd = stored ? screenshotRoot() : path.dirname(normalized);
+    const options = { cwd, path: path.relative(cwd, normalized), imageOnly: true };
+    return Number.isSafeInteger(previewScope) ? readBinaryPreview(options, current) : request('files.preview', options);
+  });
 });
 
 ipcMain.handle('span:link', (event, url) => {

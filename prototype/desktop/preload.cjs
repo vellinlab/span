@@ -28,7 +28,7 @@ contextBridge.exposeInMainWorld('span', {
   stageScreenshot: bytes => ipcRenderer.invoke('span:stage-screenshot', bytes),
   discardScreenshot: file => ipcRenderer.invoke('span:discard-screenshot', file),
   retainScreenshots: files => ipcRenderer.send('span:retain-screenshots', files),
-  previewImage: file => ipcRenderer.invoke('span:preview-image', file),
+  previewImage: (file, scope) => ipcRenderer.invoke('span:preview-image', file, scope),
   openLink: url => ipcRenderer.invoke('span:link', url),
   copyText: text => ipcRenderer.invoke('span:copy-text', text),
   copyRich: markdown => ipcRenderer.invoke('span:copy-rich', markdown),

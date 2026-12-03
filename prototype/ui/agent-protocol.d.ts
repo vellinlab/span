@@ -252,6 +252,7 @@ declare global {
       discardScreenshot(path: string): Promise<void>;
       retainScreenshots(paths: string[]): void;
       previewImage(path: string): Promise<{ kind: 'image'; mime: string; data: string } | null>;
+      previewImage(path: string, scope: number): Promise<{ kind: 'image'; mime: string; data: Uint8Array | string } | null | undefined>;
       openLink(url: string): Promise<void>;
       onWindowHidden?(listener: (hidden: boolean) => void): () => void;
       onEvent(listener: (packet: { event: string; generation?: number; data: any }) => void,
