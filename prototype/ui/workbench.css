@@ -2764,8 +2764,18 @@ summary.extension-heading { cursor: pointer; }
 .canvas-toolbar:not([data-naming]) .canvas-save-slot { min-inline-size: 70px; }
 .canvas-save-slot > *, .canvas-confirm button { padding: 4px 7px; }
 .canvas-actions .canvas-save { display: flex; align-items: center; gap: 4px; background: var(--selected); color: var(--accent); }
+.canvas-save-slot button[aria-disabled="true"] { cursor: default; }
+.canvas-save[aria-disabled="true"] { opacity: .5; }
 .canvas-save-status { display: flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--muted); }
-.canvas-save-status:empty { position: absolute; padding: 0; }
+.canvas-save-slot .canvas-save-status:hover { background: transparent; }
+.canvas-save-announcement {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 @container file-preview (max-width: 340px) {
   .canvas-tab-list { gap: 2px; }
   .canvas-tab-list button, .canvas-preview-tab { gap: 3px; padding-inline: 5px; }
