@@ -4003,6 +4003,39 @@ try {
     await readingCss.detach();
   }
   await captureZoomedWindow(page, '-reading-table-125');
+  if (screenshot) {
+    const nativeBars = await page.addStyleTag({ content: `
+      .agent-reply > .prose :is(.table-scroll, .code-card pre) {
+        scrollbar-width: thin; scrollbar-color: #697477 transparent;
+      }
+    ` });
+    try { await captureZoomedWindow(page, '-reading-table-native-scrollbar-125'); }
+    finally { await nativeBars.evaluate(element => element.remove()); }
+  }
+  const scrollHandle = await wideScroll.evaluate(element => {
+    element.scrollLeft = 0;
+    const bounds = element.getBoundingClientRect();
+    const height = element.offsetHeight - element.clientHeight;
+    return { height, x: bounds.left + 24, y: bounds.bottom - height / 2 };
+  });
+  assert.ok(scrollHandle.height >= 7 && scrollHandle.height <= 9, 'Keep an eight-pixel target for horizontal scrolling.');
+  await page.mouse.move(scrollHandle.x, scrollHandle.y);
+  await page.mouse.down();
+  try { await page.mouse.move(scrollHandle.x + 52, scrollHandle.y, { steps: 6 }); }
+  finally { await page.mouse.up(); }
+  assert.ok(await wideScroll.evaluate(element => element.scrollLeft > 0), 'The scrollbar thumb can be dragged at 125%.');
+  await wideScroll.evaluate(element => { element.scrollLeft = 0; });
+  await page.emulateMedia({ forcedColors: 'active' });
+  try {
+    assert.equal(await wideScroll.evaluate(element => getComputedStyle(element).scrollbarWidth), 'thin');
+    await wideScroll.press('ArrowRight');
+    const target = await wideScroll.elementHandle();
+    try { await page.waitForFunction(element => element.scrollLeft > 0, target); }
+    finally { await target.dispose(); }
+  } finally {
+    await page.emulateMedia({ forcedColors: null });
+    await wideScroll.evaluate(element => { element.scrollLeft = 0; element.blur(); });
+  }
   const scrollTable = progress => wideScroll.evaluate(async (element, progress) => {
     const cells = [...element.querySelectorAll('tr > :first-child')];
     const leftEdges = () => cells.map(cell => cell.getBoundingClientRect().left);

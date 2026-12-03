@@ -745,8 +745,22 @@ button.transcript-jump:is(:hover, :focus-visible) {
   padding: 3px 7px;
 }
 .code-card pre { margin: 0; padding: 10px 12px; overflow: auto; font-size: var(--text-meta); }
-:is(.table-scroll, .code-card pre) { overscroll-behavior-inline: contain; }
+:is(.table-scroll, .code-card pre) { overscroll-behavior-inline: contain; scrollbar-width: thin; }
 :is(.table-scroll, .code-card pre):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+@media (forced-colors: none) {
+  :is(.table-scroll, .code-card pre) {
+    scrollbar-width: auto;
+    &::-webkit-scrollbar { width: var(--scrollbar-width); height: var(--scrollbar-width); }
+    &::-webkit-scrollbar-button { display: none; }
+    &::-webkit-scrollbar-track { background: transparent; }
+    &::-webkit-scrollbar-thumb {
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: #626b68 padding-box;
+    }
+    &::-webkit-scrollbar-thumb:hover, &::-webkit-scrollbar-thumb:active { background-color: var(--muted); }
+  }
+}
 .table-scroll table { border-collapse: collapse; width: 100%; overflow-wrap: normal; }
 .table-scroll thead > tr:has(> :nth-child(4)) > th { min-inline-size: 7em; }
 .prose th, .prose td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
@@ -761,8 +775,6 @@ button.transcript-jump:is(:hover, :focus-visible) {
     border: 0;
     border-radius: 0;
     font-variant-numeric: tabular-nums;
-    scrollbar-width: thin;
-    scrollbar-color: #697477 transparent;
   }
   & .table-scroll:has(> table > thead > tr > :nth-child(4)) { inline-size: 100%; }
   & :is(th, td) { padding: 9px 14px 9px 0; vertical-align: top; }
@@ -809,10 +821,6 @@ button.transcript-jump:is(:hover, :focus-visible) {
 @container reply-table (180px <= width <= 600px) and scroll-state(scrollable: inline-start) {
   .table-scroll > table > :is(thead, tbody) > tr > :first-child { box-shadow: 4px 0 6px -4px #000a; }
   .table-scroll:dir(rtl) > table > :is(thead, tbody) > tr > :first-child { box-shadow: -4px 0 6px -4px #000a; }
-}
-.agent-reply > .prose .code-card pre {
-  scrollbar-width: thin;
-  scrollbar-color: #697477 transparent;
 }
 .activity {
   margin-inline-start: 4px;
