@@ -1462,26 +1462,28 @@ function App() {
                 <button className="icon-button" type="button" aria-label="关闭错误提示" onClick={clearError}><X size={16} /></button>
               </div>}
               {loading && !rows.length && <div className="live" role="status"><i />{rememberedReading?.anchor ? '正在恢复阅读位置' : '正在加载会话'}</div>}
-              <div className="composer-overlay-anchor" aria-hidden="true" />
-              <div className="composer-overlay">
-                <AgentPanel panel={conversationPanel} work={work} reasoning={reasoningDetails} reasoningArchived={reasoningArchived}
-                  reasoningProgress={reasoningExpanded ? liveReasoning : undefined}
-                  onClose={closePanel} onGoalAction={onGoalAction} report={report} openSession={openRef} openTrace={openTrace}
-                  openArtifact={openArtifact} canPreviewArtifact={canPreviewArtifact} openImage={previewImage} />
-                {suggestions.length > 0 && <div className="command-list popup-surface" id={commandListId} role="listbox" aria-label="会话命令">
-                  {suggestions.map(({ name, title, Icon, description, detail }, index) => <button type="button" role="option" tabIndex={-1}
-                    key={name} id={`${commandListId}-${index}`} ref={index === activeCommand ? commandSelection : undefined}
-                    title={[title ?? name, detail ?? description, title && name].filter(Boolean).join(' · ')}
-                    aria-selected={index === activeCommand} onMouseDown={event => event.preventDefault()}
-                    onClick={() => submit(name)}>
-                    {Icon ? <Icon size={15} aria-hidden="true" /> : <span className="command-icon" aria-hidden="true" />}
-                    <span className="command-content">
-                      {title && <code>{name}</code>}
-                      <span className="command-description"><strong>{title ?? name}</strong><small>{detail ?? description}</small></span>
-                    </span>
-                  </button>)}
-                </div>}
-              </div>
+              {(conversationPanel || suggestions.length > 0) && <>
+                <div className="composer-overlay-anchor" aria-hidden="true" />
+                <div className="composer-overlay">
+                  <AgentPanel panel={conversationPanel} work={work} reasoning={reasoningDetails} reasoningArchived={reasoningArchived}
+                    reasoningProgress={reasoningExpanded ? liveReasoning : undefined}
+                    onClose={closePanel} onGoalAction={onGoalAction} report={report} openSession={openRef} openTrace={openTrace}
+                    openArtifact={openArtifact} canPreviewArtifact={canPreviewArtifact} openImage={previewImage} />
+                  {suggestions.length > 0 && <div className="command-list popup-surface" id={commandListId} role="listbox" aria-label="会话命令">
+                    {suggestions.map(({ name, title, Icon, description, detail }, index) => <button type="button" role="option" tabIndex={-1}
+                      key={name} id={`${commandListId}-${index}`} ref={index === activeCommand ? commandSelection : undefined}
+                      title={[title ?? name, detail ?? description, title && name].filter(Boolean).join(' · ')}
+                      aria-selected={index === activeCommand} onMouseDown={event => event.preventDefault()}
+                      onClick={() => submit(name)}>
+                      {Icon ? <Icon size={15} aria-hidden="true" /> : <span className="command-icon" aria-hidden="true" />}
+                      <span className="command-content">
+                        {title && <code>{name}</code>}
+                        <span className="command-description"><strong>{title ?? name}</strong><small>{detail ?? description}</small></span>
+                      </span>
+                    </button>)}
+                  </div>}
+                </div>
+              </>}
               <Interactions requests={work.requests} respond={work.respond} item={interactionItem} host={host}
                 focusTarget={interactionRegion} returnFocus={input} />
               {showReasoning && <ReasoningStrip turnId={liveReasoning.turnId} itemKey={liveReasoning.key}

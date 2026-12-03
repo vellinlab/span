@@ -1083,6 +1083,9 @@ try {
   await goalInput.press('Escape');
   await goalPanel.waitFor({ state: 'detached' });
   assert.ok(await composer.evaluate(field => field === document.activeElement));
+  const composerOverlay = page.locator('.composer-overlay');
+  await composerOverlay.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.composer-overlay-anchor').count(), 0);
   await composer.fill('/');
   const commandList = page.getByRole('listbox', { name: '会话命令' });
   await commandList.waitFor();
@@ -1121,6 +1124,8 @@ try {
   });
   assert.ok(await activeCommandVisible());
   await composer.press('Escape');
+  await composerOverlay.waitFor({ state: 'detached' });
+  assert.ok(await composer.evaluate(field => field === document.activeElement));
   await composer.fill('');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
