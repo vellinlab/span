@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, Folder, FolderOpen } from 'lucide-react';
+import { ArrowUp, Folder, FolderOpen, LoaderCircle } from 'lucide-react';
 import { catalogRowHeight, useCatalogViewport } from './catalog-viewport.js';
 import { FileReferenceName, WorkspaceFileIcon } from './file-reference-name.jsx';
 
@@ -9,7 +9,7 @@ function currentFileIndex(list) {
 }
 
 export const WorkspaceFiles = memo(function WorkspaceFiles({
-  entries, cwd, directory, directoryTitle, directoryPath, parent, parentTitle, labelRef, preview,
+  entries, cwd, directory, directoryTitle, directoryPath, parent, parentTitle, labelRef, preview, openingFile,
   chooseWorkspace, openDirectory, openFile, returnFolder,
 }) {
   const rows = useMemo(() => entries.map(({ name, directory: folder }) => ({
@@ -100,8 +100,10 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
         {visible.map(index => {
           const { key, name, path, folder } = rows[index];
           const current = !folder && !preview?.parked && preview?.root === cwd && preview?.path === path;
+          const opening = !folder && openingFile?.root === cwd && openingFile?.path === path;
           return <button type="button" key={key} data-file-index={index}
-            aria-label={name} aria-current={current || undefined} title={name}
+            aria-label={name} aria-current={current || undefined} aria-busy={opening || undefined}
+            aria-description={opening ? '正在打开预览' : undefined} title={name}
             tabIndex={index >= band.start && index < end ? undefined : -1}
             style={{ top: offsets[index] }} onFocus={() => setFocusedKey(key)}
             onClick={event => {
@@ -111,8 +113,10 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
                 openFile(cwd, path);
               }
             }}>
-            {folder ? <><Folder size={15} aria-hidden="true" /><span>{name}</span></>
-              : <><WorkspaceFileIcon path={name} /><FileReferenceName name={name} path={name} preserveExtension="short" /></>}
+            {folder ? <><Folder size={15} aria-hidden="true" /><span>{name}</span></> : <>
+              {opening ? <LoaderCircle className="file-preview-opening" size={15} aria-hidden="true" /> : <WorkspaceFileIcon path={name} />}
+              <FileReferenceName name={name} path={name} preserveExtension="short" />
+            </>}
           </button>;
         })}
       </div>

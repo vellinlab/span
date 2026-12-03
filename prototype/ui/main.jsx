@@ -35,6 +35,7 @@ const TerminalPanel = lazy(() => import('./terminal.jsx').then(module => ({ defa
 const PdfPreview = lazy(() => import('./pdf-preview.jsx'));
 const WordPreview = lazy(() => import('./word-preview.jsx'));
 const ExcelPreview = lazy(() => import('./excel-preview.jsx'));
+const filePreviewFeedbackDelay = 180;
 const documentKinds = new Set(['pdf', 'docx', 'xlsx']);
 const initialDocumentView = {};
 const imageScales = [25, 50, 75, 100, 125, 150, 200];
@@ -179,6 +180,7 @@ function App() {
   const [directory, setDirectory] = useState('');
   const [entries, setEntries] = useState([]);
   const [preview, setPreview] = useState(null);
+  const [openingFile, setOpeningFile] = useState(null);
   const [directoryRevision, setDirectoryRevision] = useState(0);
   const refreshDirectory = useCallback(() => setDirectoryRevision(value => value + 1), []);
   const canvas = useCanvas(refreshDirectory);
@@ -500,18 +502,39 @@ function App() {
     }
   }, [hasSession, parkPreview, preview, previewBlocked, readingOverlay]);
 
-  const nextPreviewScope = useCallback(() => {
-    if (pendingPreview.current !== undefined) {
-      window.span.cancelFilePreview(pendingPreview.current);
-      pendingPreview.current = undefined;
-    }
-    return ++previewScope.current;
+  const finishPreviewRead = useCallback(request => {
+    if (pendingPreview.current !== request) return;
+    pendingPreview.current = undefined;
+    clearTimeout(request.feedbackTimer);
+    if (request.showingFeedback) setOpeningFile(null);
   }, []);
 
+  const nextPreviewScope = useCallback(() => {
+    const pending = pendingPreview.current;
+    if (pending) {
+      window.span.cancelFilePreview(pending.scope);
+      finishPreviewRead(pending);
+    }
+    return ++previewScope.current;
+  }, [finishPreviewRead]);
+
   const loadPreview = useCallback(async (read, path, { attachment = false, root, focus = false, pinned } = {}) => {
-    const scope = nextPreviewScope();
-    pendingPreview.current = scope;
     const trigger = document.activeElement === document.body ? null : document.activeElement;
+    const pending = pendingPreview.current;
+    if (root && !attachment && pending?.root === root && !pending.attachment && pending.path === path && pending.pinned === pinned) {
+      pending.trigger = trigger;
+      pending.focus = focus;
+      return;
+    }
+    const scope = nextPreviewScope();
+    const request = { scope, root, path, pinned, attachment, trigger, focus };
+    pendingPreview.current = request;
+    if (root && tab === 'files') {
+      request.feedbackTimer = setTimeout(() => {
+        request.showingFeedback = true;
+        setOpeningFile({ root, path });
+      }, filePreviewFeedbackDelay);
+    }
     try {
       const result = await read(scope);
       if (result && scope === previewScope.current) {
@@ -519,8 +542,8 @@ function App() {
         const binary = kind === 'image' || documentKinds.has(kind);
         const decoded = binary && typeof data === 'string' ? Uint8Array.fromBase64(data) : data;
         const content = kind === 'image' ? { blob: new Blob([decoded], { type: mime }) } : { data: decoded };
-        previewTrigger.current = trigger;
-        if (attachment || (focus && (document.activeElement === trigger || document.activeElement === document.body))) {
+        previewTrigger.current = request.trigger;
+        if (attachment || (request.focus && (document.activeElement === request.trigger || document.activeElement === document.body))) {
           previewFocus.current = 'content';
         }
         const saved = tabPosition(pinned);
@@ -530,9 +553,9 @@ function App() {
     } catch (error) {
       if (scope === previewScope.current) report(error);
     } finally {
-      if (pendingPreview.current === scope) pendingPreview.current = undefined;
+      finishPreviewRead(request);
     }
-  }, [nextPreviewScope, report, tabPosition]);
+  }, [finishPreviewRead, nextPreviewScope, report, tab, tabPosition]);
 
   const showCanvas = useCallback(tab => {
     const trigger = document.activeElement;
@@ -1409,6 +1432,7 @@ function App() {
             returnFolder={returnFolder}
             preview={activeCanvas ? { ...preview, root: activeCanvas.root, path: activeCanvas.path } : preview}
             chooseWorkspace={running || !config ? undefined : openWorkspacePicker}
+            openingFile={openingFile}
             openDirectory={openDirectory} openFile={readPreview} />)}
         <div className="sidebar-footer">
           <nav className="sidebar-tools" aria-label="工作台面板">

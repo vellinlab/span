@@ -472,6 +472,11 @@ p { margin-block: 0 12px; }
 .file-list-rows { position: relative; }
 .file-list-rows > button { position: absolute; inset-inline: 0; height: var(--file-row-height); }
 .file-list button:focus-visible { outline-offset: -2px; }
+.file-list button > .file-preview-opening { flex: none; color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .file-preview-opening { animation: file-preview-opening 1s linear infinite; }
+}
+@keyframes file-preview-opening { to { transform: rotate(1turn); } }
 @media (max-width: 420px) {
   .file-location { padding-inline-start: 4px; }
   .file-list { margin-inline: -2px; }
