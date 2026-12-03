@@ -748,7 +748,8 @@ button.transcript-jump:is(:hover, :focus-visible) {
 :is(.table-scroll, .code-card pre) { overscroll-behavior-inline: contain; scrollbar-width: thin; }
 :is(.table-scroll, .code-card pre):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 @media (forced-colors: none) {
-  :is(.table-scroll, .code-card pre) {
+  :is(.table-scroll, .code-card pre),
+  :is(.preview-content, .canvas-rendered):has(> .code-file) {
     scrollbar-width: auto;
     &::-webkit-scrollbar { width: var(--scrollbar-width); height: var(--scrollbar-width); }
     &::-webkit-scrollbar-button { display: none; }
