@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { officeFile } from './workspace-canvas.mjs';
+
+const rows = 10001;
+const columns = 32;
+const filename = '工作簿内存对照.xlsx';
+const spreadsheet = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const documentRels = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const packageRels = 'http://schemas.openxmlformats.org/package/2006/relationships';
+
+export async function createBenchmarkWorkbook(directory) {
+  const labels = Array.from({ length: columns }, (_, column) =>
+    column < 26 ? String.fromCharCode(65 + column) : 'A' + String.fromCharCode(65 + column - 26));
+  const sheet = Array.from({ length: rows }, (_, index) => {
+    const row = index + 1;
+    const cells = labels.map((label, column) =>
+      `<c r="${label}${row}"><v>${row * 100 + column}</v></c>`).join('');
+    return `<row r="${row}">${cells}</row>`;
+  }).join('');
+  const workbook = officeFile('xl/workbook.xml', {
+    'xl/workbook.xml': `<workbook xmlns="${spreadsheet}" xmlns:r="${documentRels}"><sheets>
+      <sheet name="验收" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${packageRels}">
+      <Relationship Id="rId1" Type="${documentRels}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/worksheets/sheet1.xml': `<worksheet xmlns="${spreadsheet}"><sheetData>${sheet}</sheetData></worksheet>`,
+  });
+  await writeFile(join(directory, filename), workbook);
+  return { rows, columns, fileBytes: workbook.byteLength };
+}
+
+export async function measureWorkbook(app, page, workspace, capture, photograph) {
+  await app.evaluate(({ dialog }, workspace) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [workspace] });
+  }, workspace);
+  await page.getByRole('button', { name: '文件', exact: true }).click();
+  await page.getByRole('button', { name: '选择本地工作区', exact: true }).click();
+  await page.waitForFunction(name => document.querySelector('.file-directory')?.textContent === name, basename(workspace));
+  const file = page.getByRole('button', { name: filename, exact: true });
+  const preview = page.getByRole('complementary', { name: '文件预览', exact: true });
+  const before = await capture();
+  const probe = await file.evaluateHandle(button => {
+    const Original = window.Worker;
+    const state = { started: 0, responses: [], ended: 0 };
+    const ended = new WeakSet();
+    button.addEventListener('click', () => { state.started = performance.now(); }, { once: true, capture: true });
+    window.Worker = class extends Original {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message', ({ data }) => {
+          const workbook = data?.sheets?.[0]?.data;
+          const cells = data?.page?.cells;
+          if (workbook || cells) {
+            state.responses.push({ at: performance.now() - state.started,
+              cells: workbook ? workbook.length * workbook[0].length : cells.length * cells[0].length });
+          }
+        });
+      }
+      terminate() {
+        if (!ended.has(this)) {
+          ended.add(this);
+          state.ended++;
+        }
+        return super.terminate();
+      }
+    };
+    return { state, restore() { window.Worker = Original; } };
+  });
+  try {
+    await file.click();
+    await preview.getByRole('cell', { name: '100', exact: true }).waitFor();
+    const firstPageMs = await probe.evaluate(async ({ state }) => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      return performance.now() - state.started;
+    });
+    const firstPage = await capture();
+    if (photograph) await page.screenshot({ path: photograph });
+    await preview.getByRole('button', { name: '下一组行', exact: true }).click();
+    await preview.getByRole('cell', { name: '5100', exact: true }).waitFor();
+    await preview.getByRole('button', { name: '下一组列', exact: true }).click();
+    await preview.getByRole('cell', { name: '5116', exact: true }).waitFor();
+    const paged = await capture();
+    await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+    await preview.waitFor({ state: 'detached' });
+    await delay(2000);
+    const closed = await capture();
+    const { started, responses, ended } = await probe.evaluate(({ state }) => state);
+    assert.ok(started > 0 && responses[0]?.at > 0, 'Measure the correct preview after actual worker delivery.');
+    assert.equal(ended, 1, 'The worksheet worker was terminated exactly once.');
+    return { firstPageMs, responses, before, firstPage, paged, closed };
+  } finally {
+    await probe.evaluate(probe => probe.restore());
+    await probe.dispose();
+  }
+}

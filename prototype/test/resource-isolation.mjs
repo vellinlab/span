@@ -7,10 +7,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
+import { createBenchmarkWorkbook, measureWorkbook } from './workbook-preview.mjs';
 
+const workbookOnly = process.argv.includes('--workbook');
 const [binary, reportPath, baselineBinary, baselineCommit, coveredBaseline, coveredBaselineCommit,
   minimizedBaseline, minimizedBaselineCommit, collapsedBaseline, collapsedBaselineCommit,
-  markdownBaseline, markdownBaselineCommit, reflowBaseline, reflowBaselineCommit] = process.argv.slice(2);
+  markdownBaseline, markdownBaselineCommit, reflowBaseline, reflowBaselineCommit] =
+    process.argv.slice(2).filter(argument => argument !== '--workbook');
 const linux = process.platform === 'linux';
 const initialSize = [880, 640];
 const coveredSize = [800, initialSize[1]];
@@ -935,7 +938,7 @@ async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
   return { variant, rendererPid: pid, tracePath, sizes, stages };
 }
 
-async function trial(workload, variant, executable, recordEcho, saveImage) {
+async function trial(workload, variant, executable, recordEcho, saveImage, workbookDirectory) {
   const profile = await mkdtemp(join(tmpdir(), 'span-resource-'));
   let app;
   let interactionWatchdog;
@@ -979,6 +982,10 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     await cdp.send('Performance.enable');
     if (workload === 'reflow-memory') return await traceReflowMemory(app, page, cdp, pid, openTerminal, variant);
     const capture = () => snapshot(app, page, cdp, pid);
+    if (workload === 'workbook') {
+      const screenshot = saveImage ? reportPath.replace(/\.json$/, `-${variant}.png`) : undefined;
+      return { variant, ...await measureWorkbook(app, page, workbookDirectory, capture, screenshot) };
+    }
     if (workload === 'files') {
       const screenshot = saveImage ? reportPath.replace(/\.json$/, `-${variant}-directory.png`) : undefined;
       const sample = await directoryList(app, page, capture, variant, screenshot);
@@ -1043,6 +1050,29 @@ const report = {
   trials: [], interaction: [], palettes: [], covered: [], minimized: [], collapsed: [],
 };
 const publish = () => writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
+if (workbookOnly) {
+  assert.ok(baselineBinary && baselineCommit);
+  const workspace = await mkdtemp(join(tmpdir(), 'span-workbook-benchmark-'));
+  try {
+    report.workbook = await createBenchmarkWorkbook(workspace);
+    for (const [index, variant] of ['baseline', 'candidate', 'candidate', 'baseline'].entries()) {
+      const sample = await trial('workbook', variant, variant === 'baseline' ? baselineBinary : binary,
+        undefined, index < 2, workspace);
+      report.trials.push(sample);
+      await publish();
+      if (variant === 'baseline') {
+        assert.equal(sample.responses[0].cells, report.workbook.rows * report.workbook.columns);
+      } else {
+        assert.equal(sample.responses.length, 3);
+        assert.ok(sample.responses.every(response => response.cells === 800));
+      }
+      console.log(`${variant} first worksheet page ${sample.firstPageMs.toFixed(1)} ms, ${sample.responses[0].cells} cells transferred.`);
+    }
+  } finally {
+    await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
+  }
+  process.exit(0);
+}
 for (const [workload, hiddenBaseline] of [['covered', coveredBaseline], ['minimized', minimizedBaseline], ['collapsed', collapsedBaseline]]) {
   if (!hiddenBaseline) continue;
   for (const [index, variant] of ['baseline', 'candidate', 'candidate', 'baseline'].entries()) {
