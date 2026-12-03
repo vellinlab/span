@@ -4143,6 +4143,7 @@ try {
       const pane = element.parentElement;
       let writes = 0;
       const observer = new MutationObserver(records => { writes += records.length; });
+      observer.observe(pane, { attributeFilter: ['style'] });
       observer.observe(pane.parentElement, { attributeFilter: ['style'] });
       for (const offset of [4, 8, 12, 16, 20, 24, 28, 32]) {
         element.dispatchEvent(new PointerEvent('pointermove', {
