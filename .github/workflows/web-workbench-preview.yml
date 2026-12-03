@@ -14,6 +14,7 @@ permissions:
 
 env:
   FOLLOWING_REPLY_BASELINE: 28b8963cefc13f084686e0d29127ee4232f4f824
+  DRAFT_INPUT_BASELINE: 05f54acbdc4dda817e9b90d84f10b220fd1f97e7
   REASONING_BASELINE: c265e68c8f3435cc8e7ef2c1e8f2ea8723fbe8f9
   STREAMING_OUTPUT_BASELINE: 13b84174e13c50c9f17abb3ac50bd353e8115305
   STARTUP_LOADING_BASELINE: 1e852ca2cd02b03ca57003a0a49bf5b9dfbf3a8c
@@ -113,7 +114,7 @@ jobs:
           for spec in \
             long-reply:3b8abac80eb31c73f4360a0721bb5c8823ab575e \
             following-reply:"$FOLLOWING_REPLY_BASELINE" \
-            draft-input:05f54acbdc4dda817e9b90d84f10b220fd1f97e7 \
+            draft-input:"$DRAFT_INPUT_BASELINE" \
             hidden-timeline:6de67d5933a3c733bfad6c2988de39e29719c60c \
             startup-loading:"$STARTUP_LOADING_BASELINE" \
             markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
@@ -262,6 +263,7 @@ jobs:
           for spec in terminal:"$TERMINAL_RENDERER_BASELINE" terminal-cover:"$TERMINAL_COVER_BASELINE" \
             terminal-window:"$TERMINAL_WINDOW_BASELINE" terminal-collapse:"$TERMINAL_COLLAPSE_BASELINE" \
             following-reply:"$FOLLOWING_REPLY_BASELINE" \
+            draft-input:"$DRAFT_INPUT_BASELINE" \
             streaming-output:"$STREAMING_OUTPUT_BASELINE" reasoning:"$REASONING_BASELINE" \
             startup-loading:"$STARTUP_LOADING_BASELINE" markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
             terminal-reflow:"$TERMINAL_REFLOW_BASELINE"; do
@@ -315,6 +317,10 @@ jobs:
             "$PWD/terminal-reflow-baseline/span-preview.exe" "$TERMINAL_REFLOW_BASELINE" || resource_result=$?
           node prototype/test/catalog.mjs "$binary" "$PWD/windows-workbench-catalog.png"
           node prototype/test/covered-transcript.mjs "$binary" "" "" "$PWD/windows-workbench-preview-switch"
+          printf '%s\n' "$DRAFT_INPUT_BASELINE" > windows-workbench-draft-input-baseline-commit.txt
+          draft_result=0
+          node prototype/test/long-reply.mjs "$binary" "$PWD/draft-input-baseline/span-preview.exe" --composer-draft \
+            | tee windows-workbench-draft-input.json || draft_result=$?
           node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-long-reply"
           node prototype/test/long-reply.mjs "$binary" "$PWD/following-reply-baseline/span-preview.exe" --following | tee windows-workbench-following-reply.json
           node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-grouped-history" --grouped-history
@@ -335,6 +341,7 @@ jobs:
           node prototype/test/output-view.mjs "$binary" "$PWD/windows-workbench-output.png"
           if ((transcript_result != 0)); then exit "$transcript_result"; fi
           if ((resource_result != 0)); then exit "$resource_result"; fi
+          if ((draft_result != 0)); then exit "$draft_result"; fi
           mv preview-under-test.zip span-web-windows-x86_64.zip
       - name: Compare native Windows wheel rendering with and without animation
         if: ${{ !cancelled() && (steps.desktop_checks.outcome == 'success' || steps.desktop_checks.outcome == 'failure') }}
@@ -366,6 +373,8 @@ jobs:
             windows-workbench-process-history.json
             windows-workbench-resource-isolation.json
             windows-workbench-following-reply.json
+            windows-workbench-draft-input.json
+            windows-workbench-draft-input-baseline-commit.txt
             windows-workbench-streaming-output.json
             windows-workbench-scroll.json
           if-no-files-found: warn

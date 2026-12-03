@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
+import { summarizeWindowsResources, windowsDesktopDriver } from './windows-desktop.mjs';
 
 const composerDraft = process.argv.includes('--composer-draft');
 const following = composerDraft || process.argv.includes('--following');
@@ -282,6 +283,23 @@ async function observeProcessResources(pid) {
     };
   } catch (error) {
     close();
+    throw error;
+  }
+}
+
+async function observeWindowsResources(app, rendererPid) {
+  const handle = await app.evaluate(({ BrowserWindow }) =>
+    String(BrowserWindow.getAllWindows()[0].getNativeWindowHandle().readBigUInt64LE()));
+  const driver = windowsDesktopDriver(handle, { x: 0, y: 0, width: 1, height: 1 });
+  try {
+    assert.equal(await driver.request(), 'ready');
+    assert.equal(await driver.request('resources-start ' + rendererPid), 'sampling');
+    return {
+      async finish() { return summarizeWindowsResources(await driver.request('resources-stop')); },
+      close: driver.close,
+    };
+  } catch (error) {
+    driver.close();
     throw error;
   }
 }
@@ -1049,7 +1067,7 @@ async function check(binary, label, trial) {
     await initialTail.waitFor();
     await tailInView();
     let sampleInput;
-    if (baseline && (linux || processHistory)) {
+    if (baseline && (linux || processHistory || composerDraft)) {
       const box = await composer.boundingBox();
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
       if (linux && (following || grouped)) desktop = await observeDesktopDraft(app, area);
@@ -1088,7 +1106,9 @@ async function check(binary, label, trial) {
       .map(({ name, value }) => [name, value]));
     const startMemory = await rendererMemory(app, rendererPid);
     const fragment = transcript.getByText(lastFragment, { exact: true });
-    if (composerDraft && linux) resourceProbe = await observeProcessResources(app.process().pid);
+    if (composerDraft) {
+      resourceProbe = linux ? await observeProcessResources(app.process().pid) : await observeWindowsResources(app, rendererPid);
+    }
     const start = await metrics();
     await writeFile(join(profile, 'append'), '');
     const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
