@@ -212,6 +212,21 @@ public sealed class SpanScroll : IDisposable {
         return hash.ToString("X16");
     }
 
+    public object WaitForFrame(string target, string previous) {
+        var clock = Stopwatch.StartNew();
+        int captures = 0, changes = 0;
+        while (clock.ElapsedMilliseconds < 1600) {
+            var frame = Frame();
+            long sampledAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            captures++;
+            if (frame != previous) changes++;
+            if (frame == target) return new { frame, captures, changes, shownAt = (long?)sampledAt };
+            previous = frame;
+            Thread.Sleep(5);
+        }
+        return new { frame = previous, captures, changes, shownAt = (long?)null };
+    }
+
     public void Wheel(int direction) {
         mouse_event(0x0800, 0, 0, -direction * 120, UIntPtr.Zero);
     }
@@ -324,7 +339,11 @@ try {
         $result = switch ($command) {
             'position' { $driver.Position(); 'positioned' }
             'frame' { $driver.Frame() }
-            'timestamped-frame' { [pscustomobject]@{ frame = $driver.Frame(); shownAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() } }
+            'wait-frame' {
+                $initial = $driver.Frame()
+                [Console]::WriteLine((ConvertTo-Json -InputObject $initial -Compress))
+                $driver.WaitForFrame($target, $initial)
+            }
             'cpu' { [SpanScroll]::Cpu() }
             'resources-start' { $driver.StartResources([int]$target); 'sampling' }
             'resources-stop' { [pscustomobject]@{ samples = $driver.StopResources() } }

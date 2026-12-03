@@ -276,44 +276,26 @@ async function observeWindowsDraft(app, area) {
     throw error;
   }
   const reference = new Map();
-  let observation;
   return {
-    async request(command, editCount) {
-      if (command === 'observe') {
-        assert.notEqual(reference.get('MM'), reference.get('MMW'), 'Windows desktop pixels must reflect the draft.');
-        assert.equal(await driver.request('frame'), reference.get('MM'), 'The Windows draft starts at the calibrated pixels.');
-        const state = { active: true, edits: [], captures: 0 };
-        observation = state;
-        state.finished = (async () => {
-          let current = 'MM';
-          while (state.active) {
-            const { frame, shownAt } = await driver.request('timestamped-frame');
-            state.captures++;
-            const next = current === 'MM' ? 'MMW' : 'MM';
-            if (frame === reference.get(next)) {
-              state.edits.push({ value: next, shownAt });
-              current = next;
-            }
-            await delay(5);
-          }
-        })().catch(error => { state.error = error; });
-      } else if (command === 'finish') {
-        const deadline = performance.now() + 800;
-        while (observation.edits.length < editCount && !observation.error && performance.now() < deadline) await delay(10);
-        observation.active = false;
-        await observation.finished;
-        if (observation.error) throw observation.error;
-        return { edits: observation.edits, captures: observation.captures };
-      } else {
-        // Wait for the system compositor after the frame used for Electron's calibration.
-        await delay(60);
-        reference.set(command, await driver.request('frame'));
-      }
+    async request(value) {
+      // Wait for the system compositor after the frame used for Electron's calibration.
+      await delay(60);
+      reference.set(value, await driver.request('frame'));
     },
-    close() {
-      if (observation) observation.active = false;
-      driver.close();
+    async observeInput(value, send) {
+      const expected = reference.get(value);
+      const previous = reference.get(value === 'MMW' ? 'MM' : 'MMW');
+      assert.ok(expected && previous && previous !== expected, 'Windows desktop pixels must reflect the draft.');
+      const initial = await driver.request(`wait-frame ${expected}`);
+      assert.equal(initial, previous, 'The Windows draft must start at the calibrated pixels.');
+      const sample = await send();
+      const desktopPaint = await driver.request();
+      assert.ok(Number.isFinite(desktopPaint.shownAt) && desktopPaint.frame === expected && desktopPaint.changes > 0,
+        `Windows desktop did not paint ${value}: ${JSON.stringify({ initial, expected, ...desktopPaint })}`);
+      assert.ok(desktopPaint.shownAt >= Math.floor(sample.sentAt), 'The Windows desktop frame must follow the input.');
+      return { ...sample, desktopPaint };
     },
+    close: driver.close,
   };
 }
 
@@ -352,7 +334,7 @@ async function prepareInputSampling(app, page, composer, area, desktop) {
       }
     });
   }, area);
-  const input = append => app.evaluate(({ BrowserWindow }, { append, expected }) => new Promise((resolve, reject) => {
+  const sendInput = append => app.evaluate(({ BrowserWindow }, { append, expected }) => new Promise((resolve, reject) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents;
     const state = globalThis.spanLongReplyInput;
     const timer = setTimeout(() => {
@@ -375,19 +357,21 @@ async function prepareInputSampling(app, page, composer, area, desktop) {
       contents.sendInputEvent({ type: 'keyUp', keyCode: 'Backspace' });
     }
   }), { append, expected: append ? inserted : removed });
+  const input = append => desktop?.observeInput ? desktop.observeInput(append ? 'MMW' : 'MM', () => sendInput(append)) : sendInput(append);
+  const continuousDesktop = desktop && !desktop.observeInput;
   // Verify both paint events and exact pixels before recording timed inputs.
-  if (desktop) await desktop.request('observe');
+  if (continuousDesktop) await desktop.request('observe');
   await input(true);
   await input(false);
-  if (desktop) {
+  if (continuousDesktop) {
     await settleFrame(page);
-    const warmup = await desktop.request('finish', 2);
+    const warmup = await desktop.request('finish');
     assert.deepEqual(warmup.edits.map(edit => edit.value), ['MMW', 'MM']);
   }
   return async () => {
     const startFrames = await app.evaluate(() => globalThis.spanLongReplyInput.frames);
     await composer.evaluate(element => { element.spanInputStages.length = 0; });
-    if (desktop) await desktop.request('observe');
+    if (continuousDesktop) await desktop.request('observe');
     const samples = [];
     for (let index = 0; index < 14; index++) {
       await delay(index % 2 ? 139 : 73);
@@ -400,23 +384,25 @@ async function prepareInputSampling(app, page, composer, area, desktop) {
     await settleFrame(page);
     const received = await composer.evaluate(element => element.spanInputStages);
     assert.deepEqual(received.map(event => event.value), samples.map((_, index) => index % 2 ? 'MM' : 'MMW'));
-    const desktopPaints = desktop && await desktop.request('finish', samples.length);
+    const desktopPaints = continuousDesktop && await desktop.request('finish');
     if (desktopPaints) assert.deepEqual(desktopPaints.edits.map(edit => edit.value), received.map(event => event.value));
-    const stages = samples.map(({ sentAt }, index) => {
+    const stages = samples.map(({ sentAt, desktopPaint }, index) => {
       const { receivedAt, frameRequestedAt } = received[index];
       assert.ok(Number.isFinite(frameRequestedAt), 'Each edit must reach a renderer animation frame.');
+      const shownAt = desktopPaint?.shownAt ?? desktopPaints?.edits[index].shownAt;
       return {
         inputMs: receivedAt - sentAt,
         animationFrameMs: frameRequestedAt - sentAt,
-        desktopMs: desktopPaints ? desktopPaints.edits[index].shownAt - sentAt : undefined,
+        desktopMs: shownAt === undefined ? undefined : shownAt - sentAt,
       };
     });
     const latencies = samples.map(({ latency }) => latency);
     const p95 = values => [...values].sort((a, b) => a - b)[Math.ceil(values.length * .95) - 1];
     return {
       samples: latencies, stages, p95Ms: p95(latencies),
-      observedFrames: frames - startFrames, desktopCaptures: desktopPaints?.captures,
-      desktopP95Ms: desktopPaints ? p95(stages.map(stage => stage.desktopMs)) : undefined,
+      observedFrames: frames - startFrames,
+      desktopCaptures: desktop?.observeInput ? samples.reduce((count, sample) => count + sample.desktopPaint.captures, 0) : desktopPaints?.captures,
+      desktopP95Ms: desktop ? p95(stages.map(stage => stage.desktopMs)) : undefined,
     };
   };
 }
