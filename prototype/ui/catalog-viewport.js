@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 export const catalogRowHeight = 32;
@@ -110,15 +110,17 @@ export function useCatalogViewport(rows, indexes, scope, scrollPosition, resizeA
     };
   }, [indexes, offsets, resizeAnchor, rows, scope, scrollPosition]);
 
-  function ensureVisible(index) {
+  const ensureVisible = useCallback((index, inset) => {
     const element = scroll.current;
     const top = offsets[index];
     const bottom = top + catalogRowHeight;
     const above = rows[index].parent === undefined ? 0 : catalogRowHeight;
-    if (top < element.scrollTop + above) element.scrollTop = top - above;
+    if (inset !== undefined) {
+      element.scrollTop = top - Math.max(above, Math.min(inset, element.clientHeight - catalogRowHeight));
+    } else if (top < element.scrollTop + above) element.scrollTop = top - above;
     else if (bottom > element.scrollTop + element.clientHeight) element.scrollTop = bottom - element.clientHeight;
     updateScroll.current();
-  }
+  }, [offsets, rows]);
 
   function visibleRange() {
     const element = scroll.current;
