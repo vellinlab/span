@@ -618,6 +618,10 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .timeline .reading-column {
   width: min(var(--reading-width), 100% - 2 * (var(--reading-gutter) - var(--scrollbar-width)));
 }
+@container conversation (min-width: 800px) {
+  /* At this width the 736px column and both gutters already fit. */
+  .composer-wrap.reading-column, .transcript-area .timeline > .reading-column { width: var(--reading-width); }
+}
 .rail {
   position: relative;
   flex: none;

@@ -10,10 +10,15 @@ try {
   const page = browser.contexts()[0].pages()[0];
   const terminalLine = () => page.locator('.xterm-rows').evaluate(element =>
     Number([...element.textContent.matchAll(/span-bench-(\d+)/g)].at(-1)?.[1]));
-  const readingGeometry = command === '--reading-geometry' || command === '--continuous-reading-gutter';
+  const readingGeometry = command === '--reading-geometry' || command === '--responsive-reading-width';
   if (readingGeometry) {
-    if (command === '--continuous-reading-gutter') {
-      await page.addStyleTag({ content: '.transcript-area, .composer-wrap { --reading-gutter: clamp(12px, calc(4cqi - 4px), 40px); }' });
+    if (command === '--responsive-reading-width') {
+      await page.addStyleTag({ content: `
+        .composer-wrap.reading-column { width: min(var(--reading-width), 100% - 2 * var(--reading-gutter)); }
+        .transcript-area .timeline > .reading-column {
+          width: min(var(--reading-width), 100% - 2 * (var(--reading-gutter) - var(--scrollbar-width)));
+        }
+      ` });
     }
     await page.waitForFunction(width => innerWidth === width, Number(desiredWidth));
     const geometry = await page.locator('main .conversation').evaluate(async pane => {
@@ -21,10 +26,14 @@ try {
       await new Promise(requestAnimationFrame);
       await new Promise(requestAnimationFrame);
       const area = pane.querySelector('.transcript-area');
-      const column = area.querySelector('.reading-column').getBoundingClientRect();
+      const rail = area.querySelector('.reading-column');
+      const composer = pane.querySelector('.composer-wrap');
+      const column = rail.getBoundingClientRect();
       return {
         paneWidth: pane.clientWidth, readingWidth: column.width, readingLeft: column.left,
-        composerWidth: pane.querySelector('.composer-wrap').getBoundingClientRect().width,
+        composerWidth: composer.getBoundingClientRect().width,
+        readingWidthRule: rail.computedStyleMap().get('width').toString(),
+        composerWidthRule: composer.computedStyleMap().get('width').toString(),
         gutter: parseFloat(getComputedStyle(area).getPropertyValue('--reading-gutter')),
       };
     });

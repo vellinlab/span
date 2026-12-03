@@ -386,7 +386,7 @@ def wide_reading_references(wid, browser, pixels, variant):
     layouts = {}
     for width in (*endpoint_widths, WINDOW_WIDTH):
         xdo("windowsize", wid, width, 800)
-        command = "--continuous-reading-gutter" if variant == "continuous" and not frames else "--reading-geometry"
+        command = "--responsive-reading-width" if variant == "responsive" and not frames else "--reading-geometry"
         layout = json.loads(subprocess.check_output([*browser, command, str(width)], text=True, timeout=28))
         time.sleep(.16)
         frame = pixels()
@@ -398,16 +398,16 @@ def wide_reading_references(wid, browser, pixels, variant):
     assert min(large["paneWidth"], small["paneWidth"]) >= 800
     assert large["readingWidth"] == small["readingWidth"] == large["composerWidth"] == small["composerWidth"] == 736
     assert large["readingLeft"] - small["readingLeft"] > 20
-    if variant == "continuous":
-        assert large["gutter"] > small["gutter"] > 28
-    else:
-        assert large["gutter"] == small["gutter"] == 28
+    assert large["gutter"] == small["gutter"] == 28
+    for rule in ("readingWidthRule", "composerWidthRule"):
+        assert large[rule] == small[rule]
+        assert (large[rule] == "736px") == (variant == "fixed"), (variant, rule, large[rule])
     assert frames[endpoint_widths[0]] != frames[endpoint_widths[1]]
     return frames, layouts
 
 
-def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, reading_gutter=None):
-    electron = scroll_trace or name == "prototype" or terminal_renderer is not None or reading_gutter is not None
+def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, reading_resize=None):
+    electron = scroll_trace or name == "prototype" or terminal_renderer is not None or reading_resize is not None
     with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
         workspace = Path(tmp)
         wrapper = workspace / "codex"
@@ -485,7 +485,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 def pixels():
                     nonlocal captures
                     pos = origin()
-                    if reading_gutter:
+                    if reading_resize:
                         # Include the conversation and exclude the active terminal's cursor and output.
                         captures += 1
                         height = math.floor(quiet_terminal["terminal"]["y"]) - 90
@@ -513,9 +513,9 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                     pos = origin()
                     pointer(pos.x + 650, pos.y + 240)
                     return {"app": name, **trace_scroll(app, browser, chromium_roles, (pos.x + 365, pos.y + 105, 450, 220))}
-                if reading_gutter:
+                if reading_resize:
                     xdo("mousemove", "--window", wid, WINDOW_WIDTH - 20, 395)
-                    references, reading_layout = wide_reading_references(wid, browser, pixels, reading_gutter)
+                    references, reading_layout = wide_reading_references(wid, browser, pixels, reading_resize)
                     captures = 0
                     renderer_probe = observers.enter_context(subprocess.Popen(
                         [*browser, "--reading-performance"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
@@ -530,7 +530,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 interaction = observers.enter_context(ResourceSampler(app.pid))
                 scroll = []
                 timeouts = 0
-                for index in range(0 if reading_gutter else 36):
+                for index in range(0 if reading_resize else 36):
                     before = pixels()
                     start = time.monotonic()
                     button = 4 if index % 12 < 6 else 5
@@ -571,7 +571,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                         xtest.fake_input(screen, X.MotionNotify,
                                          x=x + (-RESIZE_DISTANCE if direction < 0 else 0), y=y)
                         screen.flush()
-                        if reading_gutter:
+                        if reading_resize:
                             target_width = WINDOW_WIDTH - RESIZE_DISTANCE if direction < 0 else WINDOW_WIDTH
                             resized = try_until(lambda: win.get_geometry().width == target_width, 1)
                         else:
@@ -580,13 +580,13 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                             resize_error = f"Interactive resize did not reach the target width ({old_width} → {win.get_geometry().width})."
                             break
                         now = time.monotonic()
-                        painted = (try_until(lambda: pixels() == references[target_width], .65) if reading_gutter
+                        painted = (try_until(lambda: pixels() == references[target_width], .65) if reading_resize
                                    else try_until(lambda: pixels() != before, .65))
                         if index >= 4:
                             geometry.append((now - start) * 1000)
                             if painted:
                                 drag.append((time.monotonic() - start) * 1000)
-                        if reading_gutter:
+                        if reading_resize:
                             time.sleep(max(0, .09 - (time.monotonic() - start)))
                         else:
                             time.sleep(.045)
@@ -596,7 +596,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
 
                 interaction.stop()
                 end = stats(app.pid, chromium_roles)
-                phase = "wide_resize_with_terminal" if reading_gutter else "scroll_resize_with_terminal"
+                phase = "wide_resize_with_terminal" if reading_resize else "scroll_resize_with_terminal"
                 record = {"app": name, "memory_kib": {key: end[key] for key in
                           ("Pss", "Rss", "Private_Dirty")}, "processes": end["processes"],
                           "by_role": end["by_role"],
@@ -606,7 +606,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                           "resize_geometry": sample(geometry), "resize_visible": sample(drag),
                           "resize_error": resize_error,
                           "resource_usage": {"idle": idle.report(), phase: interaction.report()}}
-                if reading_gutter:
+                if reading_resize:
                     end_display_cpu = process_cpu_ms(display_pid)
                     try:
                         metrics, _ = renderer_probe.communicate(timeout=15)
@@ -750,12 +750,12 @@ elif WIDGET_SOCKET == "--catalog":
         expected = counts == (1201, 1201) if run["app"] == "baseline" else all(0 < n < 40 for n in counts)
         if not expected or not run["wheel_to_pixel_change"]:
             raise SystemExit("Catalog comparison did not reach the expected endpoints or paint.")
-elif WIDGET_SOCKET == "--reading-gutters":
-    report["comparison"] = "Same installed Electron build, continuous or capped wide conversation gutter"
+elif WIDGET_SOCKET == "--wide-reading-resize":
+    report["comparison"] = "Same installed Electron build, percentage-dependent or fixed rules for the same wide reading width"
     report["candidate_commit"] = os.environ.get("SPAN_BENCHMARK_COMMIT")
-    orders = (("continuous", "capped", "capped", "continuous"), ("capped", "continuous", "continuous", "capped"))
-    for gutter in orders[0] + orders[1]:
-        report["runs"].append(benchmark(gutter, PREVIEW, reading_gutter=gutter))
+    orders = (("responsive", "fixed", "fixed", "responsive"), ("fixed", "responsive", "responsive", "fixed"))
+    for width_rule in orders[0] + orders[1]:
+        report["runs"].append(benchmark(width_rule, PREVIEW, reading_resize=width_rule))
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
     reference = report["runs"][0]["resize_frame_hashes"]
     if any(run["resize_error"] or (run["resize_visible"] or {}).get("samples") != 24 or
