@@ -729,11 +729,16 @@ export const Transcript = memo(function Transcript({
       else rememberTextPosition();
     };
     if (rememberBeforePreviewResize) rememberBeforePreviewResize.current = () => {
+      globalThis.spanPreviewTrace?.push(['prepare', element.scrollTop, reflowFrame.current !== undefined,
+        Boolean(latest.current?.restore), Boolean(element.closest('[inert]')), viewportSize.current,
+        element.clientWidth, element.clientHeight, following.current, textAnchor.current?.scrollTop]);
       if (!viewportIsSettled() || element.closest('[inert]')) return;
       if (transcriptIsAtEnd(element)) textAnchor.current = undefined;
       else {
         following.current = false;
         rememberTextPosition();
+        globalThis.spanPreviewTrace?.push(['remembered', textAnchor.current?.top, textAnchor.current?.scrollTop,
+          textAnchor.current?.range.startContainer.textContent?.slice(0, 48)]);
       }
     };
     element.addEventListener('scrollend', rememberPosition);
@@ -746,10 +751,14 @@ export const Transcript = memo(function Transcript({
       readingWidth = width;
       const anchor = textAnchor.current;
       const followEnd = following.current && virtual.options.count && (height !== previous.height || rewrap);
+      globalThis.spanPreviewTrace?.push(['resized', previous, viewportSize.current, width, rewrap, followEnd,
+        anchor?.top, anchor?.scrollTop, element.scrollTop]);
       if ((!followEnd && (!rewrap || !anchor || latest.current?.restore)) || reflowFrame.current !== undefined) return;
       // Let the virtualizer finish measuring resized rows before using their new positions.
       reflowFrame.current = requestAnimationFrame(() => {
         reflowFrame.current = undefined;
+        globalThis.spanPreviewTrace?.push(['restore', following.current, textAnchor.current === anchor,
+          element.scrollTop, anchor?.range.startContainer.isConnected]);
         if (latest.current?.restore) return;
         if (following.current) {
           virtual.scrollToEnd();
@@ -760,6 +769,7 @@ export const Transcript = memo(function Transcript({
         const line = anchor.range.getBoundingClientRect();
         if (!line.height) return;
         const delta = line.top - element.getBoundingClientRect().top - anchor.top;
+        globalThis.spanPreviewTrace?.push(['delta', delta]);
         if (Math.abs(delta) > 1) element.scrollTop += delta;
         anchor.scrollTop = element.scrollTop;
       });

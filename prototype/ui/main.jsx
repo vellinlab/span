@@ -522,6 +522,7 @@ function App() {
           previewFocus.current = 'content';
         }
         const saved = tabPosition(pinned);
+        globalThis.spanPreviewTrace?.push(['loaded', Boolean(previewRegion.current), previewRegion.current?.hidden]);
         if (!previewRegion.current || previewRegion.current.hidden) rememberBeforePreviewResize.current?.();
         setPreview({ kind, ...content, path, scope, attachment, root, pinnedId: pinned, view: saved?.view, position: saved?.reading });
       }
