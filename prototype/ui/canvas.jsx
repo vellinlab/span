@@ -124,7 +124,8 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
   const hasMatchingNames = entries.some(entry => entry.directory);
   useLayoutEffect(() => {
     const strip = list.current;
-    const workspace = strip.closest('.workspace-area');
+    const pane = strip.closest('.preview');
+    const workspace = pane?.parentElement;
     const reveal = tab => {
       if (!tab || !strip.clientWidth) return;
       const viewport = strip.getBoundingClientRect();
@@ -159,7 +160,8 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
     for (const tab of strip.children) resize.observe(tab);
     // Returning to the same width within a frame can reset scrollLeft without emitting a resize.
     const split = new MutationObserver(scheduleReveal);
-    if (workspace) split.observe(workspace, { attributeFilter: ['style', 'data-preview-overlay'] });
+    if (pane) split.observe(pane, { attributeFilter: ['style'] });
+    if (workspace) split.observe(workspace, { attributeFilter: ['data-preview-overlay'] });
     return () => {
       resize.disconnect();
       split.disconnect();

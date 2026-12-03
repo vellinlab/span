@@ -23,7 +23,7 @@ export function PreviewGrip() {
   useLayoutEffect(() => {
     const { pane, workspace } = split();
     const ratio = Number(localStorage.getItem(storageKey));
-    if (ratio > 0 && ratio < 1) workspace.style.setProperty('--preview-width', `${ratio * 100}%`);
+    if (ratio > 0 && ratio < 1) pane.style.setProperty('--preview-width', `${ratio * 100}%`);
     const measure = () => {
       const width = Math.round(pane.getBoundingClientRect().width);
       const maximum = Math.max(previewMinimum, workspace.clientWidth - conversationMinimum);
@@ -35,31 +35,31 @@ export function PreviewGrip() {
     observer.observe(workspace);
     return () => {
       observer.disconnect();
-      finishDrag(workspace);
+      finishDrag(pane);
     };
   }, []);
 
   function apply(width, persist = false) {
-    const { workspace } = split();
+    const { pane, workspace } = split();
     if (width === null) {
-      workspace.style.removeProperty('--preview-width');
+      pane.style.removeProperty('--preview-width');
       localStorage.removeItem(storageKey);
       return;
     }
     const total = workspace.clientWidth;
     if (total < splitWorkspaceWidth) return;
     const ratio = Math.round(Math.max(previewMinimum, Math.min(total - conversationMinimum, width))) / total;
-    workspace.style.setProperty('--preview-width', `${ratio * 100}%`);
+    pane.style.setProperty('--preview-width', `${ratio * 100}%`);
     if (persist) localStorage.setItem(storageKey, String(ratio));
   }
 
-  function finishDrag(workspace, clientX) {
+  function finishDrag(pane, clientX) {
     const active = drag.current;
     if (!active) return;
     drag.current = null;
     if (active.frame !== undefined) cancelAnimationFrame(active.frame);
     if (clientX !== undefined && active.start !== clientX) apply(active.width + active.start - clientX, true);
-    else workspace.style.setProperty('--preview-width', active.previous);
+    else pane.style.setProperty('--preview-width', active.previous);
   }
 
   return <div ref={grip} className="preview-grip" role="separator" tabIndex={0} aria-label="调整预览宽度"
@@ -68,9 +68,9 @@ export function PreviewGrip() {
     data-dragging={dragging} title="拖动调整宽度，双击恢复默认"
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0 || drag.current) return;
-      const { pane, workspace } = split();
+      const { pane } = split();
       drag.current = { start: event.clientX, width: pane.getBoundingClientRect().width,
-        previous: workspace.style.getPropertyValue('--preview-width') };
+        previous: pane.style.getPropertyValue('--preview-width') };
       event.currentTarget.setPointerCapture(event.pointerId);
       setDragging(true);
     }}
@@ -87,11 +87,11 @@ export function PreviewGrip() {
     }}
     onPointerUp={event => {
       if (!drag.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-      finishDrag(split().workspace, event.clientX);
+      finishDrag(split().pane, event.clientX);
       event.currentTarget.releasePointerCapture(event.pointerId);
     }}
     onLostPointerCapture={() => {
-      if (drag.current) finishDrag(split().workspace);
+      if (drag.current) finishDrag(split().pane);
       setDragging(false);
     }}
     onDoubleClick={() => apply(null)}
