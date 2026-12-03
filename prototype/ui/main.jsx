@@ -519,8 +519,15 @@ function App() {
   }, [finishPreviewRead]);
 
   const loadPreview = useCallback(async (read, path, { attachment = false, root, focus = false, pinned } = {}) => {
+    const trigger = document.activeElement === document.body ? null : document.activeElement;
+    const pending = pendingPreview.current;
+    if (root && !attachment && pending?.root === root && !pending.attachment && pending.path === path && pending.pinned === pinned) {
+      pending.trigger = trigger;
+      pending.focus = focus;
+      return;
+    }
     const scope = nextPreviewScope();
-    const request = { scope };
+    const request = { scope, root, path, pinned, attachment, trigger, focus };
     pendingPreview.current = request;
     if (root && tab === 'files') {
       request.feedbackTimer = setTimeout(() => {
@@ -528,7 +535,6 @@ function App() {
         setOpeningFile({ root, path });
       }, filePreviewFeedbackDelay);
     }
-    const trigger = document.activeElement === document.body ? null : document.activeElement;
     try {
       const result = await read(scope);
       if (result && scope === previewScope.current) {
@@ -536,8 +542,8 @@ function App() {
         const binary = kind === 'image' || documentKinds.has(kind);
         const decoded = binary && typeof data === 'string' ? Uint8Array.fromBase64(data) : data;
         const content = kind === 'image' ? { blob: new Blob([decoded], { type: mime }) } : { data: decoded };
-        previewTrigger.current = trigger;
-        if (attachment || (focus && (document.activeElement === trigger || document.activeElement === document.body))) {
+        previewTrigger.current = request.trigger;
+        if (attachment || (request.focus && (document.activeElement === request.trigger || document.activeElement === document.body))) {
           previewFocus.current = 'content';
         }
         const saved = tabPosition(pinned);

@@ -4407,12 +4407,20 @@ try {
       if (!forward) throw new Error('The workbench request handler is unavailable');
       let receive;
       let release;
+      let requests = 0;
       const request = new Promise(resolve => { receive = resolve; });
       const reply = new Promise(resolve => { release = resolve; });
-      globalThis.spanNotesPreview = { request, release };
+      globalThis.spanNotesPreview = {
+        request,
+        requests: () => requests,
+        release(result) {
+          ipc.removeHandler(channel);
+          release(result);
+        },
+      };
       ipc.handle(channel, (event, method, params) => {
         if (method !== 'files.preview' || params?.path !== path || params.cwd !== cwd) return forward(event, method, params);
-        ipc.removeHandler(channel);
+        requests++;
         receive({ method, path: params?.path });
         return reply;
       });
@@ -4457,7 +4465,14 @@ try {
   await releaseNotesPreview();
   await sidebar.getByRole('button', { name: '文件', exact: true }).click();
   await holdNotesPreview();
+  await notesFile.press('Enter');
+  await notesFile.click();
+  await page.evaluate(cwd => window.span.request('files.list', { cwd, path: '' }), reviewWorkspace);
+  assert.equal(await app.evaluate(() => globalThis.spanNotesPreview.requests()), 1,
+    'Repeated activation must keep using the pending file read.');
   await releaseNotesPreview(true);
+  await notesFile.press('Enter');
+  await preview.getByRole('heading', { name: '键盘操作记录' }).waitFor();
   await reviewFile.press('Enter');
   await preview.getByRole('heading', { name: '窗口布局复核' }).waitFor();
   await upDirectory.press('Enter');
