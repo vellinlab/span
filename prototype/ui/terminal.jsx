@@ -45,11 +45,11 @@ function TerminalGrip({ reserveConversation }) {
   }, []);
 
   function resize(dock, height, { minimum, maximum }) {
-    dock.style.setProperty('--terminal-height', `${Math.max(minimum, Math.min(maximum, height))}px`);
+    dock.style.height = `${Math.max(minimum, Math.min(maximum, height))}px`;
   }
 
   function applyDragHeight(dock, active, clientY) {
-    if (clientY === active.start || clientY === undefined) dock.style.setProperty('--terminal-height', active.previous);
+    if (clientY === active.start || clientY === undefined) dock.style.height = active.previous;
     else resize(dock, active.height + active.start - clientY, active);
   }
 
@@ -62,7 +62,7 @@ function TerminalGrip({ reserveConversation }) {
   }
 
   function reset() {
-    grip.current.parentElement.style.removeProperty('--terminal-height');
+    grip.current.parentElement.style.removeProperty('height');
   }
 
   return <div ref={grip} className="terminal-grip" role="separator" tabIndex={0} aria-label="调整终端高度"
@@ -74,7 +74,7 @@ function TerminalGrip({ reserveConversation }) {
       if (!event.isPrimary || event.button !== 0 || drag.current) return;
       const dock = grip.current.parentElement;
       drag.current = { ...dockGeometry(dock), start: event.clientY,
-        previous: dock.style.getPropertyValue('--terminal-height') };
+        previous: dock.style.height };
       event.currentTarget.setPointerCapture(event.pointerId);
       setDragging(true);
     }}
