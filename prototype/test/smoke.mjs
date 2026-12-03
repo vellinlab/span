@@ -257,8 +257,10 @@ try {
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 56, y, { steps: 4 });
-  await page.waitForFunction(expected =>
-    document.getElementById('workbench-sidebar').offsetWidth === expected, original + 56);
+  await page.waitForFunction(expected => {
+    const grip = document.querySelector('.sidebar-grip');
+    return grip.parentElement.offsetWidth === expected && Number(grip.getAttribute('aria-valuenow')) === expected;
+  }, original + 56);
   assert.ok(await grip.evaluate(element => {
     const mark = getComputedStyle(element, '::after');
     return element.dataset.dragging === 'true' && mark.content !== 'none' &&
@@ -266,8 +268,10 @@ try {
   }));
   await page.mouse.move(x + 72, y);
   await page.mouse.up();
-  await page.waitForFunction(expected =>
-    document.getElementById('workbench-sidebar').offsetWidth === expected, original + 72);
+  await page.waitForFunction(expected => {
+    const grip = document.querySelector('.sidebar-grip');
+    return grip.parentElement.offsetWidth === expected && Number(grip.getAttribute('aria-valuenow')) === expected;
+  }, original + 72);
   await checkAlignment(page);
   if (verifySandbox) {
     await page.reload();
@@ -2818,6 +2822,12 @@ try {
   await page.waitForFunction(title => document.querySelector('.breadcrumb strong')?.textContent === title, previousTitle);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
   await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
+  await page.waitForFunction(() => {
+    const grip = document.querySelector('.sidebar-grip');
+    const width = String(grip.parentElement.offsetWidth);
+    return grip.getAttribute('aria-valuenow') === width && grip.getAttribute('aria-valuemin') === width &&
+      grip.getAttribute('aria-valuemax') === width && grip.getAttribute('aria-valuetext') === `${width} 像素`;
+  });
   await checkCompactTitlebar(page);
   if (!process.env.SPAN_TEST_SSH_ALIAS) {
     await sidebar.getByRole('button', { name: '文件', exact: true }).click();
