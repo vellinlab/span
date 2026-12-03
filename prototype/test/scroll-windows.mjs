@@ -1,37 +1,17 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
+import { windowsDesktopDriver } from './windows-desktop.mjs';
 
 const [binary, reportPath] = process.argv.slice(2);
-const wheelDriver = fileURLToPath(new URL('./scroll-win.ps1', import.meta.url));
 const terminalFixture = fileURLToPath(new URL('./terminal-echo.cjs', import.meta.url));
 const directions = [-1, -1, -1, 1, 1, 1];
 const dispatchIntervalMs = 315;
 const burstIntervalMs = 36;
-
-function nativeWheel(handle, { x, y, width, height }) {
-  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', wheelDriver,
-    '-Handle', handle, '-X', x, '-Y', y, '-Width', width, '-Height', height].map(String),
-  { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
-  const output = createInterface({ input: child.stdout, crlfDelay: Infinity })[Symbol.asyncIterator]();
-  let fault;
-  for (const emitter of [child, child.stdin]) emitter.on('error', error => { fault = error; });
-  return {
-    async request(command) {
-      if (command) child.stdin.write(command + '\n');
-      const line = await output.next();
-      if (line.done) throw fault ?? new Error('The Windows desktop wheel driver exited.');
-      return JSON.parse(line.value);
-    },
-    close: () => child.stdin.end(),
-  };
-}
 
 function percentile(samples, key) {
   const sorted = samples.filter(item => item.expected != null).map(item => item[key]).sort((a, b) => a - b);
@@ -100,7 +80,7 @@ async function trial(disableAnimation) {
         width: Math.min(360, Math.floor(box.width - 16)), height: Math.min(132, Math.floor(view.height - 76)) };
     });
     assert.ok(area.width > 240 && area.height > 80);
-    driver = nativeWheel(handle, area);
+    driver = windowsDesktopDriver(handle, area);
     assert.equal(await driver.request(), 'ready');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].focus());
     await driver.request('position');

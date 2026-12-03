@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
+import { windowsDesktopDriver } from './windows-desktop.mjs';
 
 const following = process.argv.includes('--following');
 const processHistory = process.argv.includes('--process-history');
@@ -21,6 +22,7 @@ const reasoningDetails = reasoningIndex || reasoningFollowing || process.argv.in
 const streamedReasoning = reasoningDetails || process.argv.includes('--reasoning');
 const [candidate, baseline, screenshot] = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
 const linux = process.platform === 'linux';
+const windows = process.platform === 'win32';
 const deviceScaleFactor = Number(process.env.SPAN_TEST_DEVICE_SCALE ?? 1);
 const lastFragment = `追加记录 ${following ? '160' : '040'}。继续核对正在生成的结果。`;
 
@@ -259,6 +261,62 @@ async function observeDesktopDraft(app, area) {
   };
 }
 
+async function observeWindowsDraft(app, area) {
+  const handle = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    window.center();
+    window.focus();
+    return String(window.getNativeWindowHandle().readBigUInt64LE());
+  });
+  const driver = windowsDesktopDriver(handle, area);
+  try {
+    assert.equal(await driver.request(), 'ready');
+  } catch (error) {
+    driver.close();
+    throw error;
+  }
+  const reference = new Map();
+  let observation;
+  return {
+    async request(command, editCount) {
+      if (command === 'observe') {
+        assert.notEqual(reference.get('MM'), reference.get('MMW'), 'Windows desktop pixels must reflect the draft.');
+        assert.equal(await driver.request('frame'), reference.get('MM'), 'The Windows draft starts at the calibrated pixels.');
+        const state = { active: true, edits: [], captures: 0 };
+        observation = state;
+        state.finished = (async () => {
+          let current = 'MM';
+          while (state.active) {
+            const { frame, shownAt } = await driver.request('timestamped-frame');
+            state.captures++;
+            const next = current === 'MM' ? 'MMW' : 'MM';
+            if (frame === reference.get(next)) {
+              state.edits.push({ value: next, shownAt });
+              current = next;
+            }
+            await delay(5);
+          }
+        })().catch(error => { state.error = error; });
+      } else if (command === 'finish') {
+        const deadline = performance.now() + 800;
+        while (observation.edits.length < editCount && !observation.error && performance.now() < deadline) await delay(10);
+        observation.active = false;
+        await observation.finished;
+        if (observation.error) throw observation.error;
+        return { edits: observation.edits, captures: observation.captures };
+      } else {
+        // Wait for the system compositor after the frame used for Electron's calibration.
+        await delay(60);
+        reference.set(command, await driver.request('frame'));
+      }
+    },
+    close() {
+      if (observation) observation.active = false;
+      driver.close();
+    },
+  };
+}
+
 async function prepareInputSampling(app, page, composer, area, desktop) {
   await composer.evaluate(element => { element.style.caretColor = 'transparent'; });
   const pixels = async value => {
@@ -323,7 +381,7 @@ async function prepareInputSampling(app, page, composer, area, desktop) {
   await input(false);
   if (desktop) {
     await settleFrame(page);
-    const warmup = await desktop.request('finish');
+    const warmup = await desktop.request('finish', 2);
     assert.deepEqual(warmup.edits.map(edit => edit.value), ['MMW', 'MM']);
   }
   return async () => {
@@ -342,7 +400,7 @@ async function prepareInputSampling(app, page, composer, area, desktop) {
     await settleFrame(page);
     const received = await composer.evaluate(element => element.spanInputStages);
     assert.deepEqual(received.map(event => event.value), samples.map((_, index) => index % 2 ? 'MM' : 'MMW'));
-    const desktopPaints = desktop && await desktop.request('finish');
+    const desktopPaints = desktop && await desktop.request('finish', samples.length);
     if (desktopPaints) assert.deepEqual(desktopPaints.edits.map(edit => edit.value), received.map(event => event.value));
     const stages = samples.map(({ sentAt }, index) => {
       const { receivedAt, frameRequestedAt } = received[index];
@@ -1021,10 +1079,11 @@ async function check(binary, label, trial) {
     await initialTail.waitFor();
     await tailInView();
     let sampleInput;
-    if (baseline && (linux || processHistory)) {
+    if (baseline && (linux || (windows && following) || processHistory)) {
       const box = await composer.boundingBox();
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
       if (linux && (following || grouped)) desktop = await observeDesktopDraft(app, area);
+      if (windows && following) desktop = await observeWindowsDraft(app, area);
       sampleInput = await prepareInputSampling(app, page, composer, area, desktop);
     }
     await settleFrame(page);
