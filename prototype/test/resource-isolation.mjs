@@ -16,6 +16,7 @@ const initialSize = [880, 640];
 const coveredSize = [800, initialSize[1]];
 const activeWindowMs = 7500;
 const interactionTimeoutMs = 10_000;
+const styleTraceVariant = 'fixed-grid-width-only-styles';
 const allocationSampling = {
   samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true,
 };
@@ -560,7 +561,8 @@ async function watchTerminalFit(page) {
 async function reflow(page, app, screenshot, capture, terminalFit, traceVariant) {
   const column = page.locator('.timeline .reading-column');
   const screen = page.locator('.terminal-canvas .xterm-screen');
-  const widthOnly = traceVariant === 'fixed-grid-width-only';
+  const profileStyles = traceVariant === styleTraceVariant;
+  const widthOnly = profileStyles || traceVariant === 'fixed-grid-width-only';
   const rowObserver = traceVariant && await column.evaluateHandle(element => {
     let added = 0;
     let removed = 0;
@@ -622,6 +624,7 @@ async function reflow(page, app, screenshot, capture, terminalFit, traceVariant)
       let narrowHeight;
       let precedingGrid = initialGrid;
       await observation.evaluate(probe => { probe.samples.length = 0; });
+      if (profileStyles) await page.evaluate(scene => performance.mark(`span-resize-${scene}-start`), name);
       const startedAt = performance.now();
       for (let index = 0; index < 16; index++) {
         await resize(app, page, index % 2 === 0 ? small : large);
@@ -644,6 +647,7 @@ async function reflow(page, app, screenshot, capture, terminalFit, traceVariant)
         }
       }
       const activeMs = Math.round(performance.now() - startedAt);
+      if (profileStyles) await page.evaluate(scene => performance.mark(`span-resize-${scene}-end`), name);
       assert.equal(precedingGrid, initialGrid);
       assert.ok(Math.abs(start.width - (await column.boundingBox()).width) <= 2);
       const samples = await observation.evaluate(probe => probe.samples);
@@ -878,33 +882,70 @@ async function snapshot(app, page, cdp, pid) {
     ...scene };
 }
 
-class IncompleteMemoryTrace extends Error {
+class IncompleteTrace extends Error {
   constructor(tracePath) {
     super(`Chromium reported lost trace packets in ${tracePath}`);
     this.tracePath = tracePath;
   }
 }
 
+function summarizeResizeStyles(events, scene) {
+  const start = events.find(event => event.name === `span-resize-${scene}-start`);
+  const end = events.find(event => event.name === `span-resize-${scene}-end`);
+  assert.ok(start && end && end.ts > start.ts, `Missing trace markers for ${scene}.`);
+  const selectors = new Map();
+  const invalidations = new Map();
+  let selectorEvents = 0;
+  for (const event of events) {
+    if (event.ts < start.ts || event.ts > end.ts) continue;
+    if (event.name === 'SelectorStats') {
+      selectorEvents++;
+      for (const timing of event.args.selector_stats.selector_timings) {
+        const { selector, style_sheet_id: sheet, 'elapsed (us)': matchTimeUs,
+          match_attempts: attempts, fast_reject_count: fastRejects, match_count: matches } = timing;
+        const key = JSON.stringify([sheet, selector]);
+        const record = selectors.get(key) ?? { sheet, selector, matchTimeUs: 0, attempts: 0, fastRejects: 0, matches: 0 };
+        record.matchTimeUs += matchTimeUs;
+        record.attempts += attempts;
+        record.fastRejects += fastRejects;
+        record.matches += matches;
+        selectors.set(key, record);
+      }
+    } else if (event.cat?.includes('invalidationTracking')) {
+      const reason = event.args?.data?.reason;
+      const key = reason ? `${event.name}: ${reason}` : event.name;
+      invalidations.set(key, (invalidations.get(key) ?? 0) + 1);
+    }
+  }
+  assert.ok(selectors.size > 0, `Chromium returned no selector timings for ${scene}.`);
+  const sorted = [...selectors.values()].sort((left, right) => right.matchTimeUs - left.matchTimeUs);
+  return { selectorEvents, selectorCount: selectors.size,
+    totalMatchTimeUs: sorted.reduce((sum, selector) => sum + selector.matchTimeUs, 0),
+    longestMatchingSelectors: sorted.slice(0, 20), invalidations: Object.fromEntries(invalidations) };
+}
+
 async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
-  const tracePath = reportPath.replace(/\.json$/, `-${variant}-memory-trace.json`);
+  const profileStyles = variant === styleTraceVariant;
+  const tracePath = reportPath.replace(/\.json$/, profileStyles ? `-${variant}-trace.json` : `-${variant}-memory-trace.json`);
   const stages = [];
   const capture = async stage => {
     const { renderer, dom, usedHeapBytes, terminalElements } = await snapshot(app, page, cdp, pid);
-    // The diagnostic GC happens explicitly at the end, after the normal samples.
-    const { success, dumpGuid } = await cdp.send('Tracing.requestMemoryDump', {
-      deterministic: false, levelOfDetail: 'detailed',
-    });
-    assert.ok(success && dumpGuid, `No Chromium allocator dump for ${stage}`);
-    const sample = { stage, dumpGuid, renderer, dom, usedHeapBytes, terminalElements };
+    const sample = { stage, renderer, dom, usedHeapBytes, terminalElements };
+    if (!profileStyles) {
+      const { success, dumpGuid } = await cdp.send('Tracing.requestMemoryDump', {
+        deterministic: false, levelOfDetail: 'detailed',
+      });
+      assert.ok(success && dumpGuid, `No Chromium allocator dump for ${stage}`);
+      sample.dumpGuid = dumpGuid;
+    }
     stages.push(sample);
     return sample;
   };
+  const traceConfig = profileStyles ? { includedCategories: ['blink.user_timing', 'devtools.timeline',
+    'disabled-by-default-devtools.timeline.invalidationTracking', 'disabled-by-default-blink.debug'] }
+    : { includedCategories: ['disabled-by-default-memory-infra'], memoryDumpConfig: { triggers: [] } };
   await cdp.send('Tracing.start', {
-    transferMode: 'ReturnAsStream',
-    streamFormat: 'json',
-    // Each detailed dump captures the whole browser. Use Chromium's default trace buffer.
-    traceConfig: { includedCategories: ['disabled-by-default-memory-infra'],
-      memoryDumpConfig: { triggers: [] } },
+    transferMode: 'ReturnAsStream', streamFormat: 'json', traceConfig,
   });
   let sizes;
   let trace;
@@ -925,8 +966,11 @@ async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
     assert.equal((await capture('closed')).terminalElements, 0);
     await delay(2000);
     await capture('closed-after-2-seconds');
-    await cdp.send('HeapProfiler.collectGarbage');
-    await capture('after-diagnostic-gc');
+    if (!profileStyles) {
+      // The diagnostic GC happens explicitly after the ordinary memory samples.
+      await cdp.send('HeapProfiler.collectGarbage');
+      await capture('after-diagnostic-gc');
+    }
   } finally {
     const complete = once(cdp, 'Tracing.tracingComplete', { signal: AbortSignal.timeout(15_000) });
     const [, [completion]] = await Promise.all([cdp.send('Tracing.end'), complete]);
@@ -947,14 +991,18 @@ async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
       trace = Buffer.concat(chunks);
       await writeFile(tracePath, trace);
     }
-    console.log(JSON.stringify({ memoryTrace: variant, stages: stages.map(sample => sample.stage),
+    console.log(JSON.stringify({ resizeTrace: variant, stages: stages.map(sample => sample.stage),
       bytes: trace?.length ?? 0, dataLossOccurred }));
   }
-  assert.ok(trace?.length, 'Chromium returned a memory trace stream.');
-  if (dataLossOccurred === true) throw new IncompleteMemoryTrace(tracePath);
+  assert.ok(trace?.length, 'Chromium returned the resize trace stream.');
+  if (dataLossOccurred === true) throw new IncompleteTrace(tracePath);
   assert.equal(dataLossOccurred, false, 'Chromium reported whether trace data was lost.');
-  const dumps = JSON.parse(trace).traceEvents.filter(event =>
-    event.pid === pid && Object.keys(event.args?.dumps?.allocators ?? {}).length > 0)
+  const events = JSON.parse(trace).traceEvents.filter(event => event.pid === pid);
+  if (profileStyles) {
+    const styleProfile = Object.fromEntries(Object.keys(sizes).map(scene => [scene, summarizeResizeStyles(events, scene)]));
+    return { variant, rendererPid: pid, tracePath, sizes, stages, styleProfile };
+  }
+  const dumps = events.filter(event => Object.keys(event.args?.dumps?.allocators ?? {}).length > 0)
     .sort((a, b) => a.ts - b.ts);
   assert.equal(dumps.length, stages.length, 'Each sampled stage includes an allocator dump for the workbench renderer.');
   for (const [index, dump] of dumps.entries()) {
@@ -1107,12 +1155,12 @@ for (const workload of ['idle', 'output', 'scroll', 'revisit', 'files', 'reflow-
 }
 if (linux && reflowBaseline) {
   report.reflowMemory = [];
-  for (const variant of ['changing-grid', 'fixed-grid', 'fixed-grid-width-only']) {
+  for (const variant of ['changing-grid', 'fixed-grid', 'fixed-grid-width-only', styleTraceVariant]) {
     let sample;
     try {
       sample = await trial('reflow-memory', variant, binary);
     } catch (error) {
-      if (!(error instanceof IncompleteMemoryTrace)) throw error;
+      if (!(error instanceof IncompleteTrace)) throw error;
       const incompleteTracePath = error.tracePath.replace(/\.json$/, '-incomplete.json');
       await rename(error.tracePath, incompleteTracePath);
       console.warn(`${error.message}; retained ${incompleteTracePath} and repeating the diagnostic in a fresh process.`);
