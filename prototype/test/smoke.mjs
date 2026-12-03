@@ -256,12 +256,15 @@ try {
   const y = handle.y + handle.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x + 72, y, { steps: 4 });
+  await page.mouse.move(x + 56, y, { steps: 4 });
+  await page.waitForFunction(expected =>
+    document.getElementById('workbench-sidebar').offsetWidth === expected, original + 56);
   assert.ok(await grip.evaluate(element => {
     const mark = getComputedStyle(element, '::after');
     return element.dataset.dragging === 'true' && mark.content !== 'none' &&
       parseFloat(mark.height) < element.clientHeight / 2 && mark.backgroundColor !== 'rgba(0, 0, 0, 0)';
   }));
+  await page.mouse.move(x + 72, y);
   await page.mouse.up();
   await page.waitForFunction(expected =>
     document.getElementById('workbench-sidebar').offsetWidth === expected, original + 72);
