@@ -117,6 +117,8 @@ jobs:
             startup-loading:"$STARTUP_LOADING_BASELINE" \
             markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
             terminal-reflow:"$TERMINAL_REFLOW_BASELINE" \
+            terminal-dock-inherited:fbf0571a93bd21b7dba756085ab04b605ef794d3 \
+            terminal-dock-local:fdb0e36f82f4fab3eba1acf150f5089f578921e5 \
             streaming-output:"$STREAMING_OUTPUT_BASELINE" \
             reasoning:"$REASONING_BASELINE" \
             reasoning-details:4bbac893fab99dc4af1947521f0d27eb05c2b26a \

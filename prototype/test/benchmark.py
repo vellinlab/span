@@ -1,5 +1,6 @@
 """X11 comparison on the same pinned CPU, terminal stream and conversation fixture."""
 from contextlib import ExitStack
+from hashlib import sha256
 import json
 import math
 import os
@@ -201,6 +202,25 @@ def try_until(check, timeout=3):
     return None
 
 
+def wait_for_window(app, title):
+    command = ["xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", title]
+    deadline = time.monotonic() + 20
+    while (remaining := deadline - time.monotonic()) > 0:
+        status = app.poll()
+        if status is not None:
+            raise RuntimeError(f"Process {app.pid} exited with status {status} before its window appeared")
+        result = subprocess.run(command, capture_output=True, text=True, timeout=remaining)
+        if result.returncode == 0:
+            return int(result.stdout.splitlines()[0])
+        # X can destroy a window while xdotool walks the tree left by the previous trial.
+        error = result.stderr.strip()
+        stale_window = "BadWindow" in error and "X_QueryTree" in error
+        if result.returncode != 1 or (error and not stale_window):
+            result.check_returncode()
+        time.sleep(.05)
+    raise TimeoutError(f"No visible window matching {title!r} for process {app.pid}")
+
+
 def sample(values):
     if not values:
         return None
@@ -221,6 +241,75 @@ def mouse(button, pressed):
 def process_cpu_ms(pid):
     fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
     return 1000 * (int(fields[11]) + int(fields[12])) / CLOCK_TICKS
+
+
+def trace_dock_drag(app, browser, chromium_roles, origin):
+    def grip():
+        return json.loads(subprocess.check_output([*browser, "--terminal-dock-grip"], text=True, timeout=16))
+
+    initial = grip()
+    pos = origin()
+    x = pos.x + round(initial["left"]) + 20
+    y = pos.y + round(initial["centerY"])
+    distance = 56
+    captures = 0
+
+    def pixels():
+        nonlocal captures
+        captures += 1
+        return root.get_image(pos.x + 365, y - 118, 500, 180, X.ZPixmap, 0xffffffff).data
+
+    def move(offset):
+        xtest.fake_input(screen, X.MotionNotify, x=x, y=y - offset)
+        screen.flush()
+
+    pointer(x, y)
+    mouse(1, True)
+    screen.sync()
+    try:
+        frames = {}
+        for offset in (0, distance, 0):
+            move(offset)
+            time.sleep(.18)
+            target = grip()
+            if not target["dragging"] or target["height"] != initial["height"] + offset:
+                raise RuntimeError(f"Terminal grip did not apply the expected height: {target}")
+            frame = pixels()
+            if offset in frames and frames[offset] != frame:
+                raise RuntimeError("Returning the terminal grip did not restore the original pixels.")
+            frames[offset] = frame
+        if frames[0] == frames[distance]:
+            raise RuntimeError("Both terminal heights painted the same frame.")
+
+        before = stats(app.pid, chromium_roles)
+        display_pid = int(os.environ["SPAN_TEST_DISPLAY_PID"])
+        display_before = process_cpu_ms(display_pid)
+        captures = 0
+        latencies = []
+        with ResourceSampler(app.pid) as usage:
+            for index in range(28):
+                offset = distance if index % 2 == 0 else 0
+                started = time.monotonic()
+                move(offset)
+                if not try_until(lambda: pixels() == frames[offset], .6):
+                    raise RuntimeError(f"Terminal grip did not paint its reference frame on movement {index}.")
+                elapsed = time.monotonic() - started
+                if index >= 4:
+                    latencies.append(elapsed * 1000)
+                time.sleep(max(0, .09 - elapsed))
+        display_cpu = process_cpu_ms(display_pid) - display_before
+        after = stats(app.pid, chromium_roles)
+    finally:
+        mouse(1, False)
+        screen.sync()
+    return {
+        "height_endpoints": [initial["height"], initial["height"] + distance],
+        "frame_hashes": {offset: sha256(frame).hexdigest() for offset, frame in frames.items()},
+        "paint": sample(latencies), "captures": captures, "process_tree": usage.report(),
+        "main_cpu_ms": after["main_cpu_ms"] - before["main_cpu_ms"],
+        "renderer_cpu_ms": after["by_role"]["renderer"]["cpu_ms"] - before["by_role"]["renderer"]["cpu_ms"],
+        "renderer_pss_kib": after["by_role"]["renderer"]["Pss"], "display_cpu_ms": display_cpu,
+    }
 
 
 def trace_scroll(app, browser, chromium_roles, area):
@@ -377,8 +466,8 @@ def trace_scroll(app, browser, chromium_roles, area):
             "captures": sum(entry["captures"] for entry in samples), "samples": samples, "bursts": bursts}
 
 
-def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None):
-    electron = scroll_trace or name == "prototype" or terminal_renderer is not None
+def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, dock_drag=False):
+    electron = scroll_trace or dock_drag or name == "prototype" or terminal_renderer is not None
     with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
         workspace = Path(tmp)
         wrapper = workspace / "codex"
@@ -402,15 +491,16 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                   if terminal_renderer else r"span-bench-%04d\n")
         command = ('touch "$HOME/span-terminal-ready"; n=0; while :; do '
                    f'printf \'{output}\' "$n"; n=$((n+1)); sleep .055; done')
+        if dock_drag:
+            command = ('n=1; while [ "$n" -le 24 ]; do printf \'span-dock-line %02d\\n\' "$n"; '
+                       'n=$((n+1)); done; printf \'span-dock-ready\\n\'')
         with open(workspace / "app.log", "w+") as log, subprocess.Popen(
             ["taskset", "-c", CPU, binary, *args], env=env, stdout=log, stderr=log,
         ) as app, ExitStack() as observers:
             try:
                 chromium_roles = None
                 title = "^Span" if electron else "^Span$"
-                wid = int(subprocess.check_output(
-                    ["timeout", "20", "xdotool", "search", "--sync", "--onlyvisible",
-                     "--pid", str(app.pid), "--name", title], text=True).splitlines()[0])
+                wid = wait_for_window(app, title)
                 win = screen.create_resource_object("window", wid)
                 xdo("windowactivate", "--sync", wid, "windowmove", wid, 60, 50,
                     "windowsize", wid, 1180, 800)
@@ -437,7 +527,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                         except subprocess.CalledProcessError:
                             if attempt == 1:
                                 raise
-                if not scroll_trace:
+                if not (scroll_trace or dock_drag):
                     with ResourceSampler(app.pid) as idle:
                         time.sleep(3)
                 if electron:
@@ -450,6 +540,9 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
 
                 def origin():
                     return root.translate_coords(win, 0, 0)
+
+                if dock_drag:
+                    return {"app": name, **trace_dock_drag(app, browser, chromium_roles, origin)}
 
                 def pixels():
                     pos = origin()
@@ -593,9 +686,7 @@ def catalog_benchmark(name, binary):
                 f"--user-data-dir={profile}"]
         with subprocess.Popen(["taskset", "-c", CPU, binary, *args], env=env, stdout=sys.stderr) as app:
             try:
-                wid = int(subprocess.check_output(
-                    ["timeout", "20", "xdotool", "search", "--sync", "--onlyvisible",
-                     "--pid", str(app.pid), "--name", "^Span"], text=True).splitlines()[0])
+                wid = wait_for_window(app, "^Span")
                 xdo("windowactivate", "--sync", wid, "windowmove", wid, 60, 50,
                     "windowsize", wid, 1180, 800)
                 port_file = profile / "DevToolsActivePort"
@@ -665,6 +756,22 @@ if WIDGET_SOCKET == "--scroll-trace":
              for run in report["runs"]]
     if any(abs(offset - reference) > 1 for path in paths[1:] for offset, reference in zip(path, paths[0])):
         raise SystemExit("The two scrolling modes did not traverse equivalent positions.")
+elif WIDGET_SOCKET == "--terminal-dock":
+    report["comparison"] = "Same Electron runtime with three versions of the terminal dock resize path"
+    targets = [("inherited-height", "/artifacts/terminal-dock-inherited-baseline/span-preview"),
+               ("local-height", "/artifacts/terminal-dock-local-baseline/span-preview"),
+               ("local-height-and-separator", PREVIEW)]
+    report["commits"] = {name: Path(f"/artifacts/terminal-dock-{mode}-baseline-commit.txt").read_text().strip()
+                         for (name, _), mode in zip(targets, ("inherited", "local"))}
+    report["commits"][targets[-1][0]] = os.environ["SPAN_BENCHMARK_COMMIT"]
+    os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
+    for target in [*targets, *reversed(targets)] * 2:
+        report["runs"].append(benchmark(*target, dock_drag=True))
+        Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
+    reference = report["runs"][0]
+    if any(run["frame_hashes"] != reference["frame_hashes"] or run["height_endpoints"] != reference["height_endpoints"]
+           for run in report["runs"]):
+        raise SystemExit("The terminal divider variants produced different desktop frames.")
 elif WIDGET_SOCKET == "--catalog":
     base = ("baseline", "/artifacts/catalog-baseline/span-preview")
     report["baseline_renderer"] = Path("/artifacts/catalog-baseline-commit.txt").read_text().strip()

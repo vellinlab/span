@@ -9,7 +9,18 @@ try {
   const page = browser.contexts()[0].pages()[0];
   const terminalLine = () => page.locator('.xterm-rows').evaluate(element =>
     Number([...element.textContent.matchAll(/span-bench-(\d+)/g)].at(-1)?.[1]));
-  if (command === '--trace-scroll-start') {
+  if (command === '--terminal-dock-grip') {
+    await page.locator('.xterm-rows').getByText('span-dock-ready', { exact: true }).waitFor();
+    const geometry = await page.getByRole('separator', { name: '调整终端高度', exact: true }).evaluate(async element => {
+      await document.fonts.ready;
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const { left, top, height } = element.getBoundingClientRect();
+      return { left, centerY: top + height / 2, height: element.parentElement.offsetHeight,
+        dragging: element.dataset.dragging === 'true' };
+    });
+    console.log(JSON.stringify(geometry));
+  } else if (command === '--trace-scroll-start') {
     const top = await page.getByTestId('transcript').evaluate(async timeline => {
       timeline.scrollTop = timeline.scrollHeight;
       await new Promise(requestAnimationFrame);
@@ -68,7 +79,7 @@ try {
     await page.keyboard.type(command);
     await page.keyboard.press('Enter');
   }
-  if (command.startsWith('--') && !command.startsWith('--trace-scroll-')) {
+  if (command.startsWith('--') && !command.startsWith('--trace-scroll-') && command !== '--terminal-dock-grip') {
     const system = await browser.newBrowserCDPSession();
     const renderer = await page.context().newCDPSession(page);
     if (command === '--collect-heap') await renderer.send('HeapProfiler.collectGarbage');
