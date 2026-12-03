@@ -156,9 +156,12 @@ public sealed class SpanResources : IDisposable {
 public sealed class SpanScroll : IDisposable {
     [StructLayout(LayoutKind.Sequential)]
     private struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
 
     [DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool GetClientRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
@@ -212,19 +215,29 @@ public sealed class SpanScroll : IDisposable {
         return hash.ToString("X16");
     }
 
-    public object WaitForFrame(string target, string previous, int timeoutMs) {
+    public int ClientWidth() {
+        Rect rect;
+        if (!GetClientRect(window, out rect)) throw new Win32Exception();
+        return rect.Right - rect.Left;
+    }
+
+    public object WaitForFrame(string target, string previous, int timeoutMs, int? targetWidth) {
         var clock = Stopwatch.StartNew();
         int captures = 0, changes = 0;
+        long? geometryAt = null;
         while (clock.ElapsedMilliseconds < timeoutMs) {
+            if (targetWidth.HasValue && !geometryAt.HasValue && ClientWidth() == targetWidth.Value)
+                geometryAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var frame = Frame();
             long sampledAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             captures++;
             if (frame != previous) changes++;
-            if (frame == target) return new { frame, captures, changes, shownAt = (long?)sampledAt };
+            if (frame == target && (!targetWidth.HasValue || geometryAt.HasValue))
+                return new { frame, captures, changes, geometryAt, shownAt = (long?)sampledAt };
             previous = frame;
             Thread.Sleep(5);
         }
-        return new { frame = previous, captures, changes, shownAt = (long?)null };
+        return new { frame = previous, captures, changes, geometryAt, shownAt = (long?)null };
     }
 
     public void Wheel(int direction) {
@@ -339,11 +352,13 @@ try {
         $result = switch ($command) {
             'position' { $driver.Position(); 'positioned' }
             'frame' { $driver.Frame() }
+            'client-width' { $driver.ClientWidth() }
             'wait-frame' {
                 $initial = $driver.Frame()
                 [Console]::WriteLine((ConvertTo-Json -InputObject $initial -Compress))
                 $timeoutMs = if ($direction) { [int]$direction } else { 1600 }
-                $driver.WaitForFrame($target, $initial, $timeoutMs)
+                $targetWidth = if ($count) { [int]$count } else { $null }
+                $driver.WaitForFrame($target, $initial, $timeoutMs, $targetWidth)
             }
             'cpu' { [SpanScroll]::Cpu() }
             'resources-start' { $driver.StartResources([int]$target); 'sampling' }
