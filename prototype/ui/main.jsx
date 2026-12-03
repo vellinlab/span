@@ -573,7 +573,7 @@ function App() {
     const path = previewCwd && workspaceRelativePath(previewCwd, file.path);
     const read = path
       ? previewScope => window.span.request('files.preview', { cwd: previewCwd, path, imageOnly: true, bytes: true, previewScope })
-      : () => window.span.previewImage(file.path);
+      : previewScope => window.span.previewImage(file.path, previewScope);
     return loadPreview(read, file.name, { attachment: true });
   }, [previewCwd, loadPreview]);
   const previewImage = config?.ssh || !window.span.previewImage ? undefined : openImage;

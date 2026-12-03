@@ -3444,6 +3444,20 @@ try {
     const pasted = draftFiles.getByRole('button', { name: '预览图片 · 截图 1.png', exact: true });
     await pasted.waitFor();
     assert.equal(await composer.inputValue(), retryDraft);
+    const previewPaths = [image, await pasted.getAttribute('title')];
+    const transfers = await page.evaluate(async paths => {
+      const results = [];
+      for (const path of paths) {
+        const { kind, mime, data } = await window.span.previewImage(path, -1);
+        const base64 = await window.span.previewImage(path);
+        results.push({ kind, mime, wireType: data.constructor.name, encoded: data.toBase64(), modelData: base64.data });
+      }
+      return results;
+    }, previewPaths);
+    for (const [index, transfer] of transfers.entries()) {
+      const encoded = (await readFile(previewPaths[index])).toString('base64');
+      assert.deepEqual(transfer, { kind: 'image', mime: 'image/png', wireType: 'Uint8Array', encoded, modelData: encoded });
+    }
     await app.evaluate(async ({ BrowserWindow, clipboard }) => {
       await clipboard.writeText('继续核对');
       BrowserWindow.getAllWindows()[0].webContents.paste();
