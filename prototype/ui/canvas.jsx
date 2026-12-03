@@ -223,6 +223,7 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
   const dirty = canvasDirty(tab);
   const chooseName = !tab.path || tab.copy;
   const name = tab.copy ? tab.copyName : tab.name;
+  const saveStatus = !chooseName && (tab.saving ? '正在保存…' : tab.saved ? '已保存' : '');
   const markdown = markdownPath.test(name);
   const saveDraft = () => save(tab, chooseName ? name : tab.path);
   function selectMode(mode) {
@@ -264,10 +265,9 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
           <Eye size={14} aria-hidden="true" /><span>预览</span>
         </button>
       </div>
-      {chooseName ? <input ref={filename} aria-label="文件名" value={name} title={name} placeholder="文件名或工作区相对路径"
+      {chooseName && <input ref={filename} aria-label="文件名" value={name} title={name} placeholder="文件名或工作区相对路径"
         onChange={event => update(tab.id, { [tab.copy ? 'copyName' : 'name']: event.target.value, error: null })}
-        onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) saveDraft(); }} />
-        : <span role="status">{tab.saving ? '正在保存…' : dirty ? '未保存' : tab.saved ? '已保存' : ''}</span>}
+        onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) saveDraft(); }} />}
       <div className="canvas-actions">
         {tab.path && <button type="button" className="icon-button canvas-copy" disabled={tab.saving}
           aria-label={tab.copy ? '取消另存' : '另存副本'} title={tab.copy ? '取消另存' : '另存副本'}
@@ -275,8 +275,15 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
             update(tab.id, { copy: !tab.copy, copyName: tab.path.replace(/(\.[^/.]+)?$/, ' 副本$1') });
             if (!tab.copy) requestAnimationFrame(() => filename.current?.select());
           }}>{tab.copy ? <X size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>}
-        <button type="button" className="canvas-save" aria-label="保存" title="保存 (Ctrl+S)" onClick={saveDraft}
-          disabled={tab.saving || (!chooseName && !dirty)}><Save size={14} aria-hidden="true" /><span>保存</span></button>
+        <div className="canvas-save-slot">
+          {!saveStatus && <button type="button" className="canvas-save" aria-label="保存" title="保存 (Ctrl+S)"
+            onClick={saveDraft} disabled={tab.saving || (!chooseName && !dirty)}>
+            <Save size={14} aria-hidden="true" /><span>保存</span>
+          </button>}
+          <span role="status" className="canvas-save-status">
+            {saveStatus && !tab.saving && <Check size={14} aria-hidden="true" />}{saveStatus}
+          </span>
+        </div>
       </div>
     </div>
     {tab.error && <p className="canvas-error" role="alert">{tab.error}</p>}
