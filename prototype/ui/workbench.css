@@ -35,6 +35,12 @@
   initial-value: 16px;
 }
 
+@property --preview-width {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 49%;
+}
+
 * { box-sizing: border-box; }
 body { margin: 0; }
 button, input, textarea, select { font: inherit; color: inherit; }
@@ -2540,7 +2546,7 @@ summary.extension-heading { cursor: pointer; }
 .terminal-error { color: #eed1c8; padding: 4px 9px; }
 .preview {
   position: relative;
-  flex: 0 0 clamp(var(--preview-min), var(--preview-width, 49%), calc(100% - var(--conversation-min)));
+  flex: 0 0 clamp(var(--preview-min), var(--preview-width), calc(100% - var(--conversation-min)));
   container: file-preview / inline-size;
   --preview-gutter: clamp(14px, 4cqi, 36px);
   min-width: 0;

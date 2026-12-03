@@ -292,11 +292,23 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     }
   }
   await pin.click();
+  const officeDebugger = await page.context().newCDPSession(page);
+  const officeAssets = new Map();
+  officeDebugger.on('Debugger.scriptParsed', ({ url, scriptId }) => {
+    const file = url.match(/\/dist\/assets\/((?:excel|word|office)-preview-[^/]+\.js)$/)?.[1];
+    if (file) officeAssets.set(file, scriptId);
+  });
+  await officeDebugger.send('Debugger.enable');
+  assert.equal(officeAssets.size, 0, 'Office modules load only when opening an Office file.');
   await checkPdfRasterReleased(() => open('说明.docx'));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, windowWidth);
   await preview.locator('.word-preview strong').filter({ hasText: /^画布文档验收$/ }).waitFor();
   await preview.getByRole('cell', { name: 'Word 表格', exact: true }).waitFor();
+  const wordAssets = [...officeAssets.keys()];
+  assert.ok(wordAssets.some(file => file.startsWith('word-preview-')));
+  assert.ok(wordAssets.every(file => !file.startsWith('excel-preview-')),
+    'Opening a Word document does not load the Excel parser.');
   assert.equal(await preview.getByRole('link').count(), 0);
   const wordPaneWidth = await preview.evaluate(element => element.offsetWidth);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
@@ -373,6 +385,14 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     document.querySelector('#file-preview').offsetWidth === wordPaneWidth, { windowWidth, wordPaneWidth });
   await open('数据.xlsx');
   await preview.getByRole('cell', { name: '表格验收', exact: true }).waitFor();
+  const excelAssets = [...officeAssets.keys()].filter(file => !wordAssets.includes(file));
+  assert.ok(excelAssets.some(file => file.startsWith('excel-preview-')));
+  const measuredAssets = await Promise.all([...officeAssets].map(async ([file, scriptId]) => ({
+    file, bytes: Buffer.byteLength((await officeDebugger.send('Debugger.getScriptSource', { scriptId })).scriptSource),
+  })));
+  console.log(`Office preview assets first loaded for DOCX: ${JSON.stringify(measuredAssets.filter(asset => wordAssets.includes(asset.file)))}`);
+  console.log(`Office preview assets added for XLSX: ${JSON.stringify(measuredAssets.filter(asset => excelAssets.includes(asset.file)))}`);
+  await officeDebugger.detach();
   const sheetPicker = preview.getByRole('combobox', { name: '工作表', exact: true });
   await sheetPicker.selectOption({ label: resultsSheet });
   assert.equal(await sheetPicker.getAttribute('title'), resultsSheet);
@@ -490,7 +510,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const coverage = await page.context().newCDPSession(page);
   const officeCodeRan = async () => {
     const { result } = await coverage.send('Profiler.takePreciseCoverage');
-    return result.some(script => /\/office-preview-[^/]+\.js$/.test(script.url) &&
+    return result.some(script => /\/excel-preview-[^/]+\.js$/.test(script.url) &&
       script.functions.some(fn => fn.ranges.some(range => range.count > 0)));
   };
   await coverage.send('Profiler.enable');
@@ -1067,8 +1087,18 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(await statusFits());
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  const editCommit = await preview.evaluateHandle(panel => ({ ready: new Promise(resolve => {
+    const observer = new MutationObserver(() => {
+      const input = panel.querySelector('.canvas-editor textarea');
+      if (!input) return;
+      observer.disconnect();
+      resolve(input === panel.ownerDocument.activeElement);
+    });
+    observer.observe(panel, { childList: true, subtree: true });
+  }) }));
   await editMode.press('Enter');
-  await editor.waitFor();
+  assert.ok(await editCommit.evaluate(committed => committed.ready), 'The editor receives focus as soon as edit mode mounts.');
+  await editCommit.dispose();
   await canvasTabs.getByRole('button', { name: longDraftName, exact: true }).press('Enter');
   assert.equal(await canvasFilename.inputValue(), longDraftName);
   assert.match(await editor.inputValue(), /并排编辑时保留会话/);
