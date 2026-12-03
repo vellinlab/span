@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 from select import select
 import statistics
 import subprocess
@@ -13,7 +14,7 @@ import tempfile
 import threading
 import time
 
-from Xlib import X, display, protocol
+from Xlib import X, Xatom, display, error, protocol
 from Xlib.ext import damage, xtest
 
 screen = display.Display()
@@ -203,20 +204,31 @@ def try_until(check, timeout=3):
 
 
 def wait_for_window(app, title):
-    command = ["xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", title]
+    pattern = re.compile(title)
+    client_list = screen.intern_atom("_NET_CLIENT_LIST")
+    pid_property = screen.intern_atom("_NET_WM_PID")
+    title_property = screen.intern_atom("_NET_WM_NAME")
     deadline = time.monotonic() + 20
-    while (remaining := deadline - time.monotonic()) > 0:
+    while time.monotonic() < deadline:
         status = app.poll()
         if status is not None:
             raise RuntimeError(f"Process {app.pid} exited with status {status} before its window appeared")
-        result = subprocess.run(command, capture_output=True, text=True, timeout=remaining)
-        if result.returncode == 0:
-            return int(result.stdout.splitlines()[0])
-        # X can destroy a window while xdotool walks the tree left by the previous trial.
-        error = result.stderr.strip()
-        stale_window = "BadWindow" in error and "X_QueryTree" in error
-        if result.returncode != 1 or (error and not stale_window):
-            result.check_returncode()
+        clients = root.get_full_property(client_list, Xatom.WINDOW)
+        for wid in clients.value if clients else ():
+            window = screen.create_resource_object("window", wid)
+            try:
+                owner = window.get_full_property(pid_property, Xatom.CARDINAL)
+                if not owner or app.pid not in owner.value:
+                    continue
+                utf8_title = window.get_full_property(title_property, X.AnyPropertyType)
+                name = utf8_title.value if utf8_title else window.get_wm_name()
+                if isinstance(name, bytes):
+                    name = name.decode("utf-8", errors="replace")
+                if name and pattern.search(name) and window.get_attributes().map_state == X.IsViewable:
+                    return wid
+            except error.BadWindow:
+                # A client from the previous trial can disappear after Openbox lists it.
+                continue
         time.sleep(.05)
     raise TimeoutError(f"No visible window matching {title!r} for process {app.pid}")
 
@@ -673,7 +685,7 @@ if WIDGET_SOCKET in ("--scroll-trace", "--transcript-positions"):
         report["candidate_commit"] = os.environ.get("SPAN_BENCHMARK_COMMIT")
         baseline = ("react", "/artifacts/transcript-position-baseline/span-preview", False)
         candidate = ("direct", PREVIEW, False)
-        targets = [baseline, candidate, candidate, baseline]
+        targets = [baseline, candidate, candidate, baseline, candidate, baseline, baseline, candidate]
     else:
         report["comparison"] = "Same Electron binary, EL8 default or --enable-smooth-scrolling"
         targets = [("animation-enabled" if animate else "default", PREVIEW, animate)
