@@ -138,6 +138,42 @@ async function verifyBinaryPreviewTransfer(app, page, workspace) {
   }
 }
 
+async function verifyCanvasDraftIsolation(page, editor, rename) {
+  const session = await page.context().newCDPSession(page);
+  const collect = async () => (await session.send('Profiler.takePreciseCoverage')).result;
+  await session.send('Debugger.enable');
+  await session.send('Profiler.enable');
+  await session.send('Profiler.startPreciseCoverage', { callCount: true });
+  try {
+    await rename();
+    const bundle = (await collect()).find(script => /\/assets\/index-[^/]+\.js$/.test(script.url));
+    assert.ok(bundle, 'Changing the Canvas name executes the packaged workbench.');
+    const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: bundle.scriptId });
+    const layout = /className:\s*["']workspace-area["']/.exec(scriptSource);
+    assert.ok(layout, 'Locate the workbench layout in the packaged bundle.');
+    const [render] = bundle.functions.map(fn => fn.ranges[0])
+      .filter(range => range.count > 0 && range.startOffset <= layout.index && range.endOffset > layout.index)
+      .sort((a, b) => a.endOffset - a.startOffset - (b.endOffset - b.startOffset));
+    assert.ok(render, 'Renaming the Canvas renders the workbench layout.');
+
+    const draft = await editor.inputValue();
+    await editor.press('Control+End');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await collect();
+    const suffix = ' Canvas typing';
+    await editor.pressSequentially(suffix);
+    assert.equal(await editor.inputValue(), draft + suffix);
+    const edits = (await collect()).find(script => script.scriptId === bundle.scriptId);
+    const calls = edits?.functions.find(fn => fn.ranges[0].startOffset === render.startOffset)?.ranges[0].count ?? 0;
+    assert.equal(calls, 0, 'Typing in an already dirty Canvas does not rerender the workbench layout.');
+    await editor.fill(draft);
+    console.log(`Verified ${suffix.length} Canvas input events with ${calls} workbench renders.`);
+  } finally {
+    await session.send('Profiler.stopPreciseCoverage');
+    await session.detach();
+  }
+}
+
 export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspace, screenshot) {
   await verifyBinaryPreviewTransfer(app, page, workspace);
   const captureZoomed = async suffix => {
@@ -971,7 +1007,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
         return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
       });
   }, { minWidth, singleRow });
-  await canvasFilename.fill(longDraftName);
+  await verifyCanvasDraftIsolation(page, editor, () => canvasFilename.fill(longDraftName));
   const waitForVisibleDraftTab = () => page.waitForFunction(() => {
     const list = document.querySelector('.canvas-tab-list');
     const active = list?.querySelector('[aria-pressed="true"]');
