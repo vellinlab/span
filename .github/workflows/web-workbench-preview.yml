@@ -116,6 +116,7 @@ jobs:
             hidden-timeline:6de67d5933a3c733bfad6c2988de39e29719c60c \
             startup-loading:"$STARTUP_LOADING_BASELINE" \
             markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
+            transcript-position:fdb0e36f82f4fab3eba1acf150f5089f578921e5 \
             terminal-reflow:"$TERMINAL_REFLOW_BASELINE" \
             streaming-output:"$STREAMING_OUTPUT_BASELINE" \
             reasoning:"$REASONING_BASELINE" \
@@ -192,6 +193,7 @@ jobs:
             /tmp/span-workbench-artifacts/long-reply-baseline-commit.txt
             /tmp/span-workbench-artifacts/following-reply-baseline-commit.txt
             /tmp/span-workbench-artifacts/startup-loading-baseline-commit.txt
+            /tmp/span-workbench-artifacts/transcript-position-baseline-commit.txt
             /tmp/span-workbench-artifacts/grouped-history-baseline-commit.txt
             /tmp/span-workbench-artifacts/terminal-window-baseline-commit.txt
             /tmp/span-workbench-artifacts/terminal-collapse-baseline-commit.txt
