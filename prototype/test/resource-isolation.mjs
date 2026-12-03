@@ -938,7 +938,7 @@ async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
   return { variant, rendererPid: pid, tracePath, sizes, stages };
 }
 
-async function trial(workload, variant, executable, recordEcho, saveImage, workbookDirectory) {
+async function trial(workload, variant, executable, recordEcho, saveImage, workbook) {
   const profile = await mkdtemp(join(tmpdir(), 'span-resource-'));
   let app;
   let interactionWatchdog;
@@ -983,8 +983,8 @@ async function trial(workload, variant, executable, recordEcho, saveImage, workb
     if (workload === 'reflow-memory') return await traceReflowMemory(app, page, cdp, pid, openTerminal, variant);
     const capture = () => snapshot(app, page, cdp, pid);
     if (workload === 'workbook') {
-      const screenshot = saveImage ? reportPath.replace(/\.json$/, `-${variant}.png`) : undefined;
-      return { variant, ...await measureWorkbook(app, page, workbookDirectory, capture, screenshot) };
+      const screenshot = saveImage ? reportPath.replace(/\.json$/, `-${workbook.fixture.kind}-${variant}.png`) : undefined;
+      return { variant, fixture: workbook.fixture.kind, ...await measureWorkbook(app, page, workbook, capture, screenshot) };
     }
     if (workload === 'files') {
       const screenshot = saveImage ? reportPath.replace(/\.json$/, `-${variant}-directory.png`) : undefined;
@@ -1054,18 +1054,25 @@ if (workbookOnly) {
   assert.ok(baselineBinary && baselineCommit);
   const workspace = await mkdtemp(join(tmpdir(), 'span-workbook-benchmark-'));
   try {
-    report.workbook = await createBenchmarkWorkbook(workspace);
-    for (const [index, variant] of ['baseline', 'candidate', 'candidate', 'baseline'].entries()) {
-      const sample = await trial('workbook', variant, variant === 'baseline' ? baselineBinary : binary,
-        undefined, index < 2, workspace);
-      report.trials.push(sample);
-      await publish();
-      const cellCount = report.workbook.rows * report.workbook.columns;
-      const [delivery] = sample.responses;
-      assert.equal(sample.responses.length, 1);
-      assert.equal(delivery.cells, cellCount);
-      assert.equal(delivery.packedBytes, variant === 'candidate' ? cellCount * 9 : 0);
-      console.log(`${variant} first worksheet page ${sample.firstPageMs.toFixed(1)} ms, ${delivery.packedBytes} bytes in cell buffers.`);
+    report.workbooks = [];
+    for (const kind of ['numeric', 'mixed']) {
+      const fixture = await createBenchmarkWorkbook(workspace, kind);
+      report.workbooks.push(fixture);
+      const cellCount = fixture.rows * fixture.columns;
+      for (const [index, variant] of ['baseline', 'candidate', 'candidate', 'baseline'].entries()) {
+        const sample = await trial('workbook', variant, variant === 'baseline' ? baselineBinary : binary,
+          undefined, index < 2, { workspace, fixture });
+        report.trials.push(sample);
+        await publish();
+        const [delivery] = sample.responses;
+        const packed = variant === 'candidate';
+        assert.equal(sample.responses.length, 1);
+        assert.equal(delivery.cells, cellCount);
+        assert.equal(delivery.packedBytes, packed ? cellCount * 9 : 0);
+        assert.equal(delivery.packedTextCells, packed ? fixture.textCells : 0);
+        console.log(`${kind} ${variant} first worksheet page ${sample.firstPageMs.toFixed(1)} ms, ` +
+          `${delivery.packedBytes} bytes in cell buffers and ${delivery.packedTextCells} packed text cells.`);
+      }
     }
   } finally {
     await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
