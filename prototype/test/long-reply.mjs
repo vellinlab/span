@@ -193,13 +193,57 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
   await page.evaluate(() => { delete window.spanPreviewTrace; });
   assert.ok(besidePreview.width < beforePreview.width && besidePreview.height > beforePreview.height,
     'The split preview must cause the conversation text to wrap.');
-  assert.ok(Math.abs(besidePreview.top - beforePreview.top) <= 2,
-    `The paragraph moved beside the file preview: ${JSON.stringify({ beforePreview, besidePreview })}`);
   console.error(`Split preview reflow at a fixed window width: ${beforePreview.width} → ${besidePreview.width} CSS px.`);
   if (screenshot) await page.screenshot({ path: `${screenshot}-split-preview-reading.png` });
   await closePreview();
   await settleFrame(page);
   assert.ok(Math.abs((await measure()).top - beforePreview.top) <= 2, 'Closing the preview must restore the reading width without a jump.');
+
+  const replays = [];
+  for (let repeat = 0; repeat < 8; repeat++) {
+    await placeInTimeline(passage, 8);
+    const initial = await measure();
+    await passage.evaluate((element, { width }) => {
+      const timeline = element.closest('.timeline');
+      const trace = window.spanPreviewTrace = [];
+      const frames = [];
+      let remaining = 240;
+      window.spanPreviewFrames = new Promise(resolve => {
+        function sample() {
+          const rect = element.getBoundingClientRect();
+          if (rect.width < width) {
+            const top = rect.top - timeline.getBoundingClientRect().top;
+            frames.push({ top, width: rect.width, scrollTop: timeline.scrollTop });
+            trace.push(['sample', top, timeline.scrollTop]);
+          }
+          if (frames.length === 6 || --remaining === 0) resolve(frames);
+          else schedule();
+        }
+        // Read after the animation callbacks so a correction in the same frame is included.
+        function schedule() { requestAnimationFrame(() => setTimeout(sample, 0)); }
+        schedule();
+      });
+    }, initial);
+    await openPreview();
+    await preview.getByText('Span 工作台预览', { exact: true }).waitFor();
+    const { frames, events } = await page.evaluate(async () => {
+      const frames = await window.spanPreviewFrames;
+      const events = window.spanPreviewTrace;
+      delete window.spanPreviewFrames;
+      delete window.spanPreviewTrace;
+      return { frames, events };
+    });
+    const settled = await measure();
+    const moved = frames.some(({ top }) => Math.abs(top - initial.top) > 2);
+    replays.push({ initial, frames, settled, moved });
+    console.error('Split preview frame replay:', JSON.stringify({ repeat: repeat + 1, initial, frames, settled, moved, events }));
+    await closePreview();
+    await settleFrame(page);
+  }
+  assert.ok(Math.abs(besidePreview.top - beforePreview.top) <= 2,
+    `The paragraph moved beside the file preview: ${JSON.stringify({ beforePreview, besidePreview })}`);
+  assert.ok(replays.every(({ initial, frames, settled }) => frames.length === 6 && Math.abs(settled.top - initial.top) <= 2),
+    'Each split preview replay must preserve the settled paragraph position and provide six samples.');
 
   await openPreview();
   await preview.getByText('Span 工作台预览', { exact: true }).waitFor();
