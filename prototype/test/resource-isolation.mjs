@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, release, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -594,7 +595,7 @@ async function reflow(page, app, screenshot, capture, terminalFit) {
       // Compare the same starting grid and dock layout. Suspend only future fits
       // in the control scene, with the terminal and the PTY still running.
       await terminalFit?.evaluate(fit => fit.pause());
-      const before = await capture();
+      const before = await capture(`${name}-before`);
       const start = await column.boundingBox();
       const initialGrid = await screen.evaluate(element => element.offsetWidth);
       let precedingGrid = initialGrid;
@@ -628,7 +629,7 @@ async function reflow(page, app, screenshot, capture, terminalFit) {
       const ordered = [...lastByResize.values()].map(sample => sample.viewportToGridMs).sort((a, b) => a - b);
       scenes[name] = { large, small, widthChanges: 16, activeMs, initialGrid, extraGridUpdates: samples.length - lastByResize.size,
         samples, viewportToGridP95Ms: terminalFit ? null : ordered[Math.ceil(ordered.length * 0.95) - 1],
-        before, after: await capture() };
+        before, after: await capture(`${name}-after`) };
       await terminalFit?.evaluate(fit => fit.resume());
     }
   } finally {
@@ -848,6 +849,84 @@ async function snapshot(app, page, cdp, pid) {
     ...scene };
 }
 
+async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
+  const tracePath = reportPath.replace(/\.json$/, `-${variant}-memory-trace.json`);
+  const stages = [];
+  const capture = async stage => {
+    const { renderer, dom, usedHeapBytes, terminalElements } = await snapshot(app, page, cdp, pid);
+    // The diagnostic GC happens explicitly at the end, after the normal samples.
+    const { success, dumpGuid } = await cdp.send('Tracing.requestMemoryDump', {
+      deterministic: false, levelOfDetail: 'detailed',
+    });
+    assert.ok(success && dumpGuid, `No Chromium allocator dump for ${stage}`);
+    const sample = { stage, dumpGuid, renderer, dom, usedHeapBytes, terminalElements };
+    stages.push(sample);
+    return sample;
+  };
+  await cdp.send('Tracing.start', {
+    transferMode: 'ReturnAsStream',
+    streamFormat: 'json',
+    // Each detailed dump captures the whole browser. Use Chromium's default trace buffer.
+    traceConfig: { includedCategories: ['disabled-by-default-memory-infra'],
+      memoryDumpConfig: { triggers: [] } },
+  });
+  let sizes;
+  let trace;
+  let dataLossOccurred;
+  try {
+    await capture('before-terminal');
+    const fit = variant === 'fixed-grid' ? await watchTerminalFit(page) : undefined;
+    await openTerminal();
+    await terminalLine(page, "printf '%s_%s\\n' resources ready", 'resources_ready');
+    if (fit) assert.equal(await fit.evaluate(observer => observer.restore()), 1);
+    await settle(page);
+    await capture('open-idle');
+    sizes = await reflow(page, app, undefined, capture, fit);
+    await fit?.dispose();
+    await page.getByRole('button', { name: '关闭终端' }).click();
+    await page.locator('.terminal-canvas').waitFor({ state: 'detached' });
+    await settle(page);
+    assert.equal((await capture('closed')).terminalElements, 0);
+    await delay(2000);
+    await capture('closed-after-2-seconds');
+    await cdp.send('HeapProfiler.collectGarbage');
+    await capture('after-diagnostic-gc');
+  } finally {
+    const complete = once(cdp, 'Tracing.tracingComplete', { signal: AbortSignal.timeout(15_000) });
+    const [, [completion]] = await Promise.all([cdp.send('Tracing.end'), complete]);
+    const { stream } = completion;
+    dataLossOccurred = completion.dataLossOccurred;
+    if (stream) {
+      const chunks = [];
+      try {
+        let end;
+        do {
+          const { data, base64Encoded, eof } = await cdp.send('IO.read', { handle: stream, size: 256 * 1024 });
+          chunks.push(Buffer.from(data, base64Encoded ? 'base64' : 'utf8'));
+          end = eof;
+        } while (!end);
+      } finally {
+        await cdp.send('IO.close', { handle: stream });
+      }
+      trace = Buffer.concat(chunks);
+      await writeFile(tracePath, trace);
+    }
+    console.log(JSON.stringify({ memoryTrace: variant, stages: stages.map(sample => sample.stage),
+      bytes: trace?.length ?? 0, dataLossOccurred }));
+  }
+  assert.ok(trace?.length, 'Chromium returned a memory trace stream.');
+  assert.equal(dataLossOccurred, false, 'Chromium retained the complete memory trace.');
+  const dumps = JSON.parse(trace).traceEvents.filter(event =>
+    event.pid === pid && Object.keys(event.args?.dumps?.allocators ?? {}).length > 0)
+    .sort((a, b) => a.ts - b.ts);
+  assert.equal(dumps.length, stages.length, 'Each sampled stage includes an allocator dump for the workbench renderer.');
+  for (const [index, dump] of dumps.entries()) {
+    // JSON export may assign its own trace IDs. Match the explicitly requested dumps by time.
+    stages[index].traceEvent = { id: dump.id, timestampUs: dump.ts };
+  }
+  return { variant, rendererPid: pid, tracePath, sizes, stages };
+}
+
 async function trial(workload, variant, executable, recordEcho, saveImage) {
   const profile = await mkdtemp(join(tmpdir(), 'span-resource-'));
   let app;
@@ -890,6 +969,7 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
       page.context().newCDPSession(page),
     ]);
     await cdp.send('Performance.enable');
+    if (workload === 'reflow-memory') return await traceReflowMemory(app, page, cdp, pid, openTerminal, variant);
     const capture = () => snapshot(app, page, cdp, pid);
     if (workload === 'files') {
       const screenshot = saveImage ? reportPath.replace(/\.json$/, `-${variant}-directory.png`) : undefined;
@@ -986,6 +1066,13 @@ for (const workload of ['idle', 'output', 'scroll', 'revisit', 'files', 'reflow-
     await publish();
     console.log(`${variant} ${workload} ${sample.activeMs}ms, DOM nodes ${sample.beforeWorkload.dom.nodes}` +
       ` → ${sample.active.dom.nodes} → ${sample.settled.dom.nodes} → ${sample.diagnosticGc.dom.nodes}`);
+  }
+}
+if (linux && reflowBaseline) {
+  report.reflowMemory = [];
+  for (const variant of ['changing-grid', 'fixed-grid']) {
+    report.reflowMemory.push(await trial('reflow-memory', variant, binary));
+    await publish();
   }
 }
 if (baselineBinary) {

@@ -1,6 +1,6 @@
 const { app, BrowserWindow, ClipboardItem, clipboard, dialog, ipcMain, shell } = require('electron');
 const { spawn } = require('node:child_process');
-const { mkdir, mkdtemp, readFile, realpath, rm, writeFile } = require('node:fs/promises');
+const { mkdir, mkdtemp, open, readFile, realpath, rm, writeFile } = require('node:fs/promises');
 const { release } = require('node:os');
 const { createInterface } = require('node:readline');
 const path = require('node:path');
@@ -157,9 +157,35 @@ function closeTerminal() {
   request('terminal.close', { generation }).catch(() => {});
 }
 
+async function readBinaryPreview(params) {
+  // The workspace service resolves the path and limits. Only the preview bytes reach the renderer.
+  const result = await request('files.previewBinary', params);
+  const { file, kind, mime, limit, limitError } = result;
+  if (!file) return result;
+  const handle = await open(file, 'r');
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) throw new Error('请选择一个普通文件。');
+    if (info.size > limit) throw new Error(limitError);
+    const data = new Uint8Array(info.size + 1);
+    let length = 0;
+    while (length < data.length) {
+      const { bytesRead } = await handle.read(data, length, data.length - length);
+      if (!bytesRead) break;
+      length += bytesRead;
+    }
+    if (length > limit) throw new Error(limitError);
+    if (length > info.size) throw new Error('文件在读取期间发生变化，请重新打开。');
+    return { kind, mime, data: data.subarray(0, length) };
+  } finally {
+    await handle.close();
+  }
+}
+
 ipcMain.handle('span:request', async (event, method, params) => {
   if (!trusted(event) || !allowed.has(method)) throw new Error('无效的工作台请求。');
   if (method === 'files.save') return saveWorkspaceText(params ?? {});
+  if (method === 'files.preview' && params?.bytes === true) return readBinaryPreview(params);
   if (method === 'agent.start') {
     const start = { generation: params?.generation };
     agentStart = start;
