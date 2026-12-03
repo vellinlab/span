@@ -10,7 +10,7 @@ function currentFileIndex(list) {
 
 export const WorkspaceFiles = memo(function WorkspaceFiles({
   entries, cwd, directory, directoryTitle, directoryPath, parent, parentTitle, labelRef, preview,
-  chooseWorkspace, openDirectory, openFile,
+  chooseWorkspace, openDirectory, openFile, returnFolder,
 }) {
   const rows = useMemo(() => entries.map(({ name, directory: folder }) => ({
     key: name, name, folder, path: directory ? `${directory}/${name}` : name,
@@ -29,6 +29,16 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
   else if (active >= end) visible.push(active);
 
   useLayoutEffect(() => {
+    if (returnFolder.current && rows.length) {
+      const { name, inset } = returnFolder.current;
+      returnFolder.current = null;
+      const index = indexes.get(name);
+      // The directory read can finish after the user has moved on to another control.
+      if (rows[index]?.folder && document.activeElement === labelRef.current) {
+        focusTarget.current = name;
+        ensureVisible(index, inset);
+      }
+    }
     const index = indexes.get(focusTarget.current);
     if (index === undefined) return;
     const button = scroll.current.querySelector(`[data-file-index="${index}"]`);
@@ -36,7 +46,7 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
       focusTarget.current = null;
       button.focus({ preventScroll: true });
     }
-  }, [band, focusedKey, indexes, scroll]);
+  }, [band, ensureVisible, focusedKey, indexes, labelRef, returnFolder, rows, scroll]);
 
   function onKeyDown(event) {
     if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -94,8 +104,8 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
             aria-label={name} aria-current={current || undefined} title={name}
             tabIndex={index >= band.start && index < end ? undefined : -1}
             style={{ top: offsets[index] }} onFocus={() => setFocusedKey(key)}
-            onClick={() => {
-              if (folder) openDirectory(path);
+            onClick={event => {
+              if (folder) openDirectory(path, event.currentTarget.offsetTop - scroll.current.scrollTop);
               else {
                 ensureVisible(index);
                 openFile(cwd, path);
