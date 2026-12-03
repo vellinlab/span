@@ -178,7 +178,7 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
       {entries.map(({ tab, name, path, directory, directoryLabel, selected, dirty }) => {
         const label = <>
           {directory && <span className="canvas-tab-directory" dir="auto" title={directory}>{directoryLabel}</span>}
-          <FileReferenceName name={name} path={path} preserveExtension={showPicker} />
+          <FileReferenceName name={name} path={path} preserveExtension />
           {dirty && <i title="未保存" aria-hidden="true" />}
         </>;
         return tab ? <button type="button" key={tab.id} title={path} ref={selected ? current : null}

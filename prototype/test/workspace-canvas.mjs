@@ -1168,6 +1168,20 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.waitForFunction(width => Math.abs(innerWidth - width / 1.25) <= 2, standardWidth);
   assert.deepEqual(await canvasModeLabels(), ['预览']);
   assert.ok(await statusFits());
+  const inactiveDraft = canvasTabs.getByRole('button', { name: longDraftName, exact: true });
+  await tabSwitch.waitFor({ state: 'hidden' });
+  assert.ok(await inactiveDraft.evaluate(tab => {
+    const label = tab.querySelector('.file-reference-name');
+    const prefix = label.firstElementChild;
+    const extension = document.createRange();
+    extension.selectNode(label.lastChild);
+    const bounds = extension.getBoundingClientRect();
+    const marker = tab.querySelector('i').getBoundingClientRect();
+    return tab.getAttribute('aria-pressed') === 'false' && label.lastChild.textContent === '.md' &&
+      prefix.scrollWidth > prefix.clientWidth && prefix.clientWidth >= 3 * parseFloat(getComputedStyle(prefix).fontSize) &&
+      bounds.left >= prefix.getBoundingClientRect().right - 1 && bounds.right <= label.getBoundingClientRect().right + 1 &&
+      bounds.right < marker.left && marker.right <= tab.getBoundingClientRect().right;
+  }), 'A clipped inactive tab keeps the beginning, full extension and unsaved marker even without an overflow picker.');
   await captureZoomed('-workspace-canvas-saved-toolbar-125');
   if (screenshot) {
     const iconOnly = await page.addStyleTag({ content: '.canvas-mode-switch button > span { display: none; }' });
