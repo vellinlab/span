@@ -72,6 +72,7 @@ let core;
 let closing = false;
 let sequence = 0;
 let terminalGeneration = null;
+let filePreview;
 let clipboardRevision = 0;
 let dirtyCanvas = 0;
 let confirmedClose = false;
@@ -157,35 +158,56 @@ function closeTerminal() {
   request('terminal.close', { generation }).catch(() => {});
 }
 
-async function readBinaryPreview(params) {
+const previewReadChunk = 512 * 1024;
+
+async function readBinaryPreview(params, current) {
   // The workspace service resolves the path and limits. Only the preview bytes reach the renderer.
   const result = await request('files.previewBinary', params);
+  if (!current()) return;
   const { file, kind, mime, limit, limitError } = result;
   if (!file) return result;
   const handle = await open(file, 'r');
+  let bytes;
   try {
     const info = await handle.stat();
+    if (!current()) return;
     if (!info.isFile()) throw new Error('请选择一个普通文件。');
     if (info.size > limit) throw new Error(limitError);
     const data = new Uint8Array(info.size + 1);
     let length = 0;
     while (length < data.length) {
-      const { bytesRead } = await handle.read(data, length, data.length - length);
+      if (!current()) return;
+      const { bytesRead } = await handle.read(data, length, Math.min(data.length - length, previewReadChunk));
       if (!bytesRead) break;
       length += bytesRead;
     }
     if (length > limit) throw new Error(limitError);
     if (length > info.size) throw new Error('文件在读取期间发生变化，请重新打开。');
-    return { kind, mime, data: data.subarray(0, length) };
+    bytes = data.subarray(0, length);
   } finally {
     await handle.close();
   }
+  if (current()) return { kind, mime, data: bytes };
 }
+
+ipcMain.on('span:cancel-file-preview', (event, scope) => {
+  if (trusted(event) && filePreview?.scope === scope) filePreview = undefined;
+});
 
 ipcMain.handle('span:request', async (event, method, params) => {
   if (!trusted(event) || !allowed.has(method)) throw new Error('无效的工作台请求。');
   if (method === 'files.save') return saveWorkspaceText(params ?? {});
-  if (method === 'files.preview' && params?.bytes === true) return readBinaryPreview(params);
+  if (method === 'files.preview' && params?.bytes === true) {
+    const { previewScope, ...options } = params;
+    if (!Number.isSafeInteger(previewScope)) return readBinaryPreview(options, () => true);
+    const preview = { scope: previewScope };
+    filePreview = preview;
+    try {
+      return await readBinaryPreview(options, () => filePreview === preview);
+    } finally {
+      if (filePreview === preview) filePreview = undefined;
+    }
+  }
   if (method === 'agent.start') {
     const start = { generation: params?.generation };
     agentStart = start;
@@ -387,7 +409,10 @@ app.whenReady().then(() => {
   });
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('did-start-navigation', event => {
-    if (event.isMainFrame && !event.isSameDocument) closeTerminal();
+    if (event.isMainFrame && !event.isSameDocument) {
+      filePreview = undefined;
+      closeTerminal();
+    }
   });
   const publishWindowHidden = () => {
     if (window.isDestroyed()) return;
@@ -395,7 +420,10 @@ app.whenReady().then(() => {
   };
   for (const event of ['minimize', 'restore', 'show', 'hide']) window.on(event, publishWindowHidden);
   window.webContents.on('did-finish-load', publishWindowHidden);
-  window.webContents.on('render-process-gone', closeTerminal);
+  window.webContents.on('render-process-gone', () => {
+    filePreview = undefined;
+    closeTerminal();
+  });
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
   spawnCore();
   window.loadFile(path.join(root, 'dist/index.html'));
