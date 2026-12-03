@@ -223,6 +223,7 @@ jobs:
           npm run check
           npm run build
       - name: Package and extract the Windows preview
+        id: package_preview
         run: |
           bash prototype/test/package.sh win32 prototype/core/target/release/span-workbench-core.exe preview
           powershell.exe -NoProfile -Command '
@@ -233,28 +234,40 @@ jobs:
           cmp preview/span-preview.exe verified-preview/preview/span-preview.exe
           diff -qr preview/resources/app verified-preview/preview/resources/app
       - name: Verify native Codex on Windows
+        id: native_codex
+        if: ${{ !cancelled() && steps.package_preview.outcome == 'success' }}
         run: node prototype/test/backend-windows.mjs "$PWD/verified-preview/preview/span-preview.exe"
       - name: Verify native OpenCode on Windows
+        id: native_opencode
+        if: ${{ !cancelled() && steps.package_preview.outcome == 'success' }}
         run: |
           bash prototype/test/install-acp.sh opencode windows "$PWD/opencode-test"
           node prototype/test/real-acp.mjs opencode "$PWD/verified-preview/preview/span-preview.exe" \
             "$PWD/opencode-test/opencode.exe" "$PWD/windows-workbench-opencode.png"
       - name: Verify native Kilo on Windows
+        id: native_kilo
+        if: ${{ !cancelled() && steps.package_preview.outcome == 'success' }}
         run: |
           bash prototype/test/install-acp.sh kilo windows "$PWD/kilo-test"
           node prototype/test/real-acp.mjs kilo "$PWD/verified-preview/preview/span-preview.exe" \
             "$PWD/kilo-test/kilo.exe" "$PWD/windows-workbench-kilo.png"
       - name: Verify native Claude Code on Windows
+        id: native_claude
+        if: ${{ !cancelled() && steps.package_preview.outcome == 'success' }}
         run: |
           bash prototype/test/install-acp.sh claude-agent-acp windows "$PWD/claude-test"
           node prototype/test/real-claude.mjs "$PWD/verified-preview/preview/span-preview.exe" \
             "$PWD/claude-test/claude-agent-acp.exe" "$PWD/windows-workbench-claude.png"
       - name: Verify native Pi on Windows
+        id: native_pi
+        if: ${{ !cancelled() && steps.package_preview.outcome == 'success' }}
         run: |
           bash prototype/test/install-pi.sh "$PWD/pi-test"
           SPAN_TEST_PI_TEAMS="$PWD/pi-test/team-state-fixture" node prototype/test/real-pi.mjs \
             "$PWD/verified-preview/preview/span-preview.exe" "$PWD/pi-test/node_modules/.bin/pi.cmd" "$PWD/windows-workbench-pi.png"
       - name: Prepare the baseline renderers for startup, terminal and conversation
+        id: baseline_renderers
+        if: ${{ !cancelled() && steps.package_preview.outcome == 'success' }}
         run: |
           source_root=$(mktemp -d "$PWD/prototype/.ci-renderers.XXXXXX")
           for spec in terminal:"$TERMINAL_RENDERER_BASELINE" terminal-cover:"$TERMINAL_COVER_BASELINE" \
@@ -296,6 +309,7 @@ jobs:
           done
       - name: Verify the extracted Windows preview and native ConPTY
         id: desktop_checks
+        if: ${{ !cancelled() && steps.baseline_renderers.outcome == 'success' }}
         run: |
           node prototype/test/terminal-pressure.mjs prototype/core/target/release/span-workbench-core.exe
           binary="$PWD/verified-preview/preview/span-preview.exe"
@@ -339,7 +353,11 @@ jobs:
         timeout-minutes: 3
         run: node prototype/test/scroll-windows.mjs "$PWD/verified-preview/preview/span-preview.exe" "$PWD/windows-workbench-scroll.json"
       - name: Upload the Windows portable preview
-        if: ${{ !cancelled() && steps.desktop_checks.outcome == 'success' }}
+        if: >-
+          ${{ !cancelled() && steps.desktop_checks.outcome == 'success' &&
+              steps.native_codex.outcome == 'success' && steps.native_opencode.outcome == 'success' &&
+              steps.native_kilo.outcome == 'success' && steps.native_claude.outcome == 'success' &&
+              steps.native_pi.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           path: span-web-windows-x86_64.zip
