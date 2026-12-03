@@ -31,7 +31,7 @@
 
 @property --reading-gutter {
   syntax: "<length>";
-  inherits: true;
+  inherits: false;
   initial-value: 16px;
 }
 
@@ -549,6 +549,10 @@ p { margin-block: 0 12px; }
   --jump-size: 24px;
   --jump-gap: 4px;
   --jump-slot-height: calc(var(--jump-size) + 2 * var(--jump-gap));
+}
+/* Resolve the gutter in the conversation and forward it only to the rail. */
+:where(.transcript-viewport, .transcript-viewport > .timeline, .transcript-viewport > .timeline > .reading-column) {
+  --reading-gutter: inherit;
 }
 @container conversation (min-height: 420px) {
   .transcript-area, .composer-wrap {
