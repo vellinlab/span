@@ -1060,13 +1060,12 @@ if (workbookOnly) {
         undefined, index < 2, workspace);
       report.trials.push(sample);
       await publish();
-      if (variant === 'baseline') {
-        assert.equal(sample.responses[0].cells, report.workbook.rows * report.workbook.columns);
-      } else {
-        assert.equal(sample.responses.length, 3);
-        assert.ok(sample.responses.every(response => response.cells === 800));
-      }
-      console.log(`${variant} first worksheet page ${sample.firstPageMs.toFixed(1)} ms, ${sample.responses[0].cells} cells transferred.`);
+      const cellCount = report.workbook.rows * report.workbook.columns;
+      const [delivery] = sample.responses;
+      assert.equal(sample.responses.length, 1);
+      assert.equal(delivery.cells, cellCount);
+      assert.equal(delivery.packedBytes, variant === 'candidate' ? cellCount * 9 : 0);
+      console.log(`${variant} first worksheet page ${sample.firstPageMs.toFixed(1)} ms, ${delivery.packedBytes} bytes in cell buffers.`);
     }
   } finally {
     await rm(workspace, { recursive: true, force: true, maxRetries: 3 });

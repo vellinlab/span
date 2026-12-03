@@ -235,7 +235,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   }).join('');
   const sheetData = (text, rows = '') => `<worksheet xmlns="${spreadsheet}"><sheetData><row r="1">
     <c r="A1" t="inlineStr"><is><t>${text}</t></is></c><c r="B1"><v>42</v></c>
-    ${rows && '<c r="R1"><v>1017</v></c>'}
+    ${rows ? '<c r="R1"><v>1017</v></c>' : '<c r="D1" t="b"><v>0</v></c><c r="E1" t="d"><v>2026-11-10T00:00:00Z</v></c>'}
     </row>${rows}</sheetData></worksheet>`;
   const resultsSheet = 'Windows 与 EL8 工作台发布验收和交付记录汇总';
   const sheetFile = officeFile('xl/workbook.xml', {
@@ -467,37 +467,12 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(({ windowWidth, wordPaneWidth }) => innerWidth === windowWidth &&
     document.querySelector('#file-preview').offsetWidth === wordPaneWidth, { windowWidth, wordPaneWidth });
-  const worksheetTransport = await page.evaluateHandle(() => {
-    const Original = window.Worker;
-    const responses = [];
-    window.Worker = class extends Original {
-      constructor(...args) {
-        super(...args);
-        this.addEventListener('message', ({ data }) => {
-          if (data?.names && data.page) {
-            responses.push({ cells: data.page.cells.reduce((sum, row) => sum + row.length, 0),
-              sheet: data.page.sheet, rowCount: data.page.rowCount, columnCount: data.page.columnCount });
-          }
-        });
-      }
-    };
-    return { responses, restore() { window.Worker = Original; } };
-  });
   const sheetPicker = preview.getByRole('combobox', { name: '工作表', exact: true });
-  try {
-    await open('数据.xlsx');
-    await preview.getByRole('cell', { name: '表格验收', exact: true }).waitFor();
-    await sheetPicker.selectOption({ label: resultsSheet });
-    await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
-    const transfers = await worksheetTransport.evaluate(probe => probe.responses);
-    assert.deepEqual(transfers, [
-      { cells: 2, sheet: 0, rowCount: 1, columnCount: 2 },
-      { cells: 800, sheet: 1, rowCount: 54, columnCount: 18 },
-    ]);
-  } finally {
-    await worksheetTransport.evaluate(probe => probe.restore());
-    await worksheetTransport.dispose();
-  }
+  await open('数据.xlsx');
+  await preview.getByRole('cell', { name: '表格验收', exact: true }).waitFor();
+  assert.deepEqual(await preview.locator('tbody td').allTextContents(), ['表格验收', '42', '', 'FALSE', '2026-11-10']);
+  await sheetPicker.selectOption({ label: resultsSheet });
+  await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
   const excelAssets = [...officeAssets.keys()].filter(file => !wordAssets.includes(file));
   assert.ok(excelAssets.some(file => file.startsWith('excel-preview-')));
   const measuredAssets = await Promise.all([...officeAssets].map(async ([file, scriptId]) => ({

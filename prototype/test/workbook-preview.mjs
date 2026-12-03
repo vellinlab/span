@@ -50,12 +50,12 @@ export async function measureWorkbook(app, page, workspace, capture, photograph)
       constructor(...args) {
         super(...args);
         this.addEventListener('message', ({ data }) => {
-          const workbook = data?.sheets?.[0]?.data;
-          const cells = data?.page?.cells;
-          if (workbook || cells) {
-            state.responses.push({ at: performance.now() - state.started,
-              cells: workbook ? workbook.length * workbook[0].length : cells.length * cells[0].length });
-          }
+          const sheet = data?.sheets?.[0];
+          if (!sheet) return;
+          const packed = sheet.values instanceof Float64Array && sheet.types instanceof Uint8Array;
+          state.responses.push({ at: performance.now() - state.started,
+            cells: packed ? sheet.values.length : sheet.data.length * sheet.data[0].length,
+            packedBytes: packed ? sheet.values.byteLength + sheet.types.byteLength : 0 });
         });
       }
       terminate() {
@@ -71,11 +71,12 @@ export async function measureWorkbook(app, page, workspace, capture, photograph)
   try {
     await file.click();
     await preview.getByRole('cell', { name: '100', exact: true }).waitFor();
-    const firstPageMs = await probe.evaluate(async ({ state }) => {
+    const { firstPageMs, released } = await probe.evaluate(async ({ state }) => {
       await new Promise(requestAnimationFrame);
       await new Promise(requestAnimationFrame);
-      return performance.now() - state.started;
+      return { firstPageMs: performance.now() - state.started, released: state.ended === 1 };
     });
+    assert.ok(released, 'The parser worker must be terminated before the first page is ready.');
     const firstPage = await capture();
     if (photograph) await page.screenshot({ path: photograph });
     await preview.getByRole('button', { name: '下一组行', exact: true }).click();

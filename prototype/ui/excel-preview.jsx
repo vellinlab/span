@@ -1,53 +1,8 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { worksheetPageColumns, worksheetPageRows } from './excel-page.js';
+import { worksheetPage, worksheetPageColumns, worksheetPageRows } from './excel-page.js';
 import ExcelWorker from './excel-worker.js?worker&inline';
-import { OfficeStatus } from './office-preview.jsx';
-
-function useWorksheet(data, sheet, row, column) {
-  const worker = useRef(null);
-  const latest = useRef(0);
-  const [result, setResult] = useState(null);
-
-  useEffect(() => {
-    let parser;
-    let timeout;
-    function fail(error) {
-      clearTimeout(timeout);
-      parser?.terminate();
-      worker.current = null;
-      setResult({ error });
-    }
-    try {
-      parser = new ExcelWorker();
-      worker.current = parser;
-      parser.onmessage = ({ data: response }) => {
-        if (worker.current !== parser || response.id !== latest.current) return;
-        clearTimeout(timeout);
-        if (response.error) fail(response.error);
-        else setResult(response);
-      };
-      parser.onerror = () => {
-        if (worker.current === parser) fail('无法解析此文档。');
-      };
-      const bytes = data.slice();
-      parser.postMessage({ bytes }, [bytes.buffer]);
-      timeout = setTimeout(() => fail('文档超出预览处理时间。'), 20_000);
-    } catch {
-      fail('无法启动文档预览。');
-    }
-    return () => {
-      clearTimeout(timeout);
-      parser?.terminate();
-      worker.current = null;
-    };
-  }, [data]);
-
-  useEffect(() => {
-    worker.current?.postMessage({ id: ++latest.current, sheet, row, column });
-  }, [data, sheet, row, column]);
-  return result;
-}
+import { OfficeStatus, useOfficeDocument } from './office-preview.jsx';
 
 function columnName(index) {
   let name = '';
@@ -78,18 +33,19 @@ function GridNavigation({ label, range, offset, length, step, change }) {
   </div>;
 }
 
-function ExcelWorkbook({ names, page, update, scroll, onScroll, onReady }) {
-  useLayoutEffect(() => { onReady?.(); }, [onReady, page]);
-  const { sheet, row, rowCount, column, columnCount, cells } = page;
-  if (sheet < 0) return <p role="status">工作簿没有可显示的工作表。</p>;
-  const name = names[sheet];
+function ExcelWorkbook({ sheets, view, update, scroll, onScroll, onReady }) {
+  useLayoutEffect(() => { onReady?.(); }, [onReady]);
+  const current = worksheetPage(sheets, { sheet: view.sheet ?? 0, row: view.row ?? 0, column: view.column ?? 0 });
+  if (!current) return <p role="status">工作簿没有可显示的工作表。</p>;
+  const { sheet: index, row, rowCount, column, columnCount, cells } = current;
+  const { sheet: name } = sheets[index];
   const width = Math.min(worksheetPageColumns, columnCount - column);
   const visible = Array.from({ length: width }, (_, index) => column + index);
   return <div className="excel-preview">
     <div className="document-toolbar excel-toolbar">
-      <select aria-label="工作表" title={name} value={sheet}
+      <select aria-label="工作表" title={name} value={index}
         onChange={event => update({ sheet: Number(event.target.value), row: 0, column: 0 })}>
-        {names.map((name, index) => <option key={index} value={index}>{name}</option>)}
+        {sheets.map(({ sheet }, index) => <option key={index} value={index}>{sheet}</option>)}
       </select>
       {(rowCount > worksheetPageRows || columnCount > worksheetPageColumns) && <div className="excel-pagination">
         {rowCount > worksheetPageRows && <GridNavigation label="行" range={`${row + 1}–${row + cells.length} 行`}
@@ -99,7 +55,7 @@ function ExcelWorkbook({ names, page, update, scroll, onScroll, onReady }) {
       </div>}
     </div>
     {width > 0 ? <div className="excel-scroll" ref={scroll} onScroll={onScroll}
-      tabIndex={0} role="region" aria-label="工作表单元格" key={`${sheet}:${row}:${column}`}>
+      tabIndex={0} role="region" aria-label="工作表单元格" key={`${index}:${row}:${column}`}>
       <table aria-label={name}>
         <thead><tr><td />{visible.map(index => <th key={index} scope="col">{columnName(index)}</th>)}</tr></thead>
         <tbody>{cells.map((values, index) => <tr key={index}>
@@ -116,7 +72,7 @@ function ExcelWorkbook({ names, page, update, scroll, onScroll, onReady }) {
 }
 
 export default memo(function ExcelPreview({ data, view, update, scroll, onScroll, onReady }) {
-  const result = useWorksheet(data, view.sheet ?? 0, view.row ?? 0, view.column ?? 0);
+  const result = useOfficeDocument(ExcelWorker, data);
   if (!result || result.error) return <OfficeStatus result={result} />;
-  return <ExcelWorkbook names={result.names} page={result.page} update={update} scroll={scroll} onScroll={onScroll} onReady={onReady} />;
+  return <ExcelWorkbook sheets={result.sheets} view={view} update={update} scroll={scroll} onScroll={onScroll} onReady={onReady} />;
 });

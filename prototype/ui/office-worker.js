@@ -15,17 +15,18 @@ function boundedArchive(data) {
   } });
 }
 
-export function officeArchive(data, validate) {
+function officeArchive(data, validate) {
   const files = boundedArchive(data);
   validate?.(files);
   // Hand the parser only the entries whose actual decompressed sizes were bounded.
   return zipSync(files, { level: 0 });
 }
 
-export function serveOfficeDocument(parse, validate) {
+export function serveOfficeDocument(parse, validate, transfer) {
   self.onmessage = async ({ data: bytes }) => {
     try {
-      postMessage(await parse(officeArchive(bytes, validate)));
+      const result = await parse(officeArchive(bytes, validate));
+      postMessage(result, transfer?.(result) ?? []);
     } catch (error) {
       postMessage({ error: String(error.message || error) });
     }

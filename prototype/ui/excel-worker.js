@@ -1,8 +1,8 @@
 import { strFromU8 } from 'fflate';
 import readExcel from 'read-excel-file/web-worker';
 import { Parser } from 'saxen';
-import { worksheetPage } from './excel-page.js';
-import { officeArchive } from './office-worker.js';
+import { packWorksheet } from './excel-page.js';
+import { serveOfficeDocument } from './office-worker.js';
 
 function checkSpreadsheet(files) {
   let total = 0;
@@ -38,14 +38,5 @@ function checkSpreadsheet(files) {
   }
 }
 
-let workbook;
-self.onmessage = async ({ data: request }) => {
-  if (request.bytes) {
-    workbook = Promise.resolve().then(() => readExcel(officeArchive(request.bytes, checkSpreadsheet)))
-      .then(sheets => ({ sheets, names: sheets.map(sheet => sheet.sheet) }),
-        error => ({ error: String(error.message || error) }));
-    return;
-  }
-  const { sheets, names, error } = await workbook;
-  postMessage(error ? { id: request.id, error } : { id: request.id, names, page: worksheetPage(sheets, request) });
-};
+serveOfficeDocument(async archive => ({ sheets: (await readExcel(archive)).map(packWorksheet) }),
+  checkSpreadsheet, ({ sheets }) => sheets.flatMap(({ values, types }) => [values.buffer, types.buffer]));
