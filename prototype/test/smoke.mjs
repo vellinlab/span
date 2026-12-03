@@ -2562,8 +2562,7 @@ try {
     assert.equal(await canvasAction.count(), 0);
     assert.ok(await approval.evaluate(element => document.activeElement === element));
   }
-  await mountedTerminal.evaluate((element, height) =>
-    element.style.setProperty('--terminal-height', `${height}px`), expandedDockHeight);
+  await mountedTerminal.evaluate((element, height) => { element.style.height = `${height}px`; }, expandedDockHeight);
   assert.equal(await dockHeight(), defaultDockHeight, 'An approval leaves room for the full interaction in a narrow window.');
   await composer.fill(Array(20).fill('处理审批后请继续，保留本次检查的结果。').join('\n'));
   assert.ok(await composer.evaluate(element => element.scrollHeight > element.clientHeight));
