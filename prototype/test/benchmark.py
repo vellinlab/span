@@ -201,6 +201,25 @@ def try_until(check, timeout=3):
     return None
 
 
+def wait_for_window(app, title):
+    command = ["xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", title]
+    deadline = time.monotonic() + 20
+    while (remaining := deadline - time.monotonic()) > 0:
+        status = app.poll()
+        if status is not None:
+            raise RuntimeError(f"Process {app.pid} exited with status {status} before its window appeared")
+        result = subprocess.run(command, capture_output=True, text=True, timeout=remaining)
+        if result.returncode == 0:
+            return int(result.stdout.splitlines()[0])
+        # X can destroy a window while xdotool walks the tree left by the previous trial.
+        error = result.stderr.strip()
+        stale_window = "BadWindow" in error and "X_QueryTree" in error
+        if result.returncode != 1 or (error and not stale_window):
+            result.check_returncode()
+        time.sleep(.05)
+    raise TimeoutError(f"No visible window matching {title!r} for process {app.pid}")
+
+
 def sample(values):
     if not values:
         return None
@@ -408,9 +427,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
             try:
                 chromium_roles = None
                 title = "^Span" if electron else "^Span$"
-                wid = int(subprocess.check_output(
-                    ["timeout", "20", "xdotool", "search", "--sync", "--onlyvisible",
-                     "--pid", str(app.pid), "--name", title], text=True).splitlines()[0])
+                wid = wait_for_window(app, title)
                 win = screen.create_resource_object("window", wid)
                 xdo("windowactivate", "--sync", wid, "windowmove", wid, 60, 50,
                     "windowsize", wid, 1180, 800)
@@ -593,9 +610,7 @@ def catalog_benchmark(name, binary):
                 f"--user-data-dir={profile}"]
         with subprocess.Popen(["taskset", "-c", CPU, binary, *args], env=env, stdout=sys.stderr) as app:
             try:
-                wid = int(subprocess.check_output(
-                    ["timeout", "20", "xdotool", "search", "--sync", "--onlyvisible",
-                     "--pid", str(app.pid), "--name", "^Span"], text=True).splitlines()[0])
+                wid = wait_for_window(app, "^Span")
                 xdo("windowactivate", "--sync", wid, "windowmove", wid, 60, 50,
                     "windowsize", wid, 1180, 800)
                 port_file = profile / "DevToolsActivePort"

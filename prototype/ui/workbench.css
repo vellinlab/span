@@ -2092,6 +2092,25 @@ button.transcript-jump:is(:hover, :focus-visible) {
     --panel-height: clamp(106px, 100% - 90px, 320px);
     & .agent-panel-content { padding-block: 8px; }
   }
+  .reasoning-strip[aria-expanded="true"] { display: none; }
+  .reasoning-panel-progress {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    margin-inline: 10px 8px;
+    color: var(--muted);
+    font-size: var(--text-meta);
+  }
+  .reasoning-panel-progress > svg { display: none; }
+  .agent-panel[data-kind="reasoning"] > header strong { flex: none; }
+  .composer-wrap:has(#reasoning-panel) .composer-input {
+    & > textarea { max-height: 46px; }
+    & > textarea:not(:focus) { min-height: 24px; max-height: 24px; }
+    & > textarea:not(:focus):has(+ .composer-draft-preview) { opacity: 0; }
+    & > textarea:not(:focus) + .composer-draft-preview { display: block; }
+  }
   .agent-panel[data-kind="goal"] {
     & > header, & .goal-actions, & .agent-panel-content { padding-block: 2px; }
     & :is(header, .goal-actions) button:focus-visible { outline-offset: -2px; }
@@ -2115,25 +2134,8 @@ button.transcript-jump:is(:hover, :focus-visible) {
   .agent-panel[data-kind="reasoning"] {
     --panel-height: clamp(92px, 100% - 90px, 320px);
   }
-  .reasoning-strip[aria-expanded="true"] { display: none; }
-  .composer-wrap:has(#reasoning-panel) .composer textarea {
-    max-height: 46px;
-    &:not(:focus) { min-height: 24px; max-height: 24px; }
-  }
-  .reasoning-panel-progress {
-    display: flex;
-    flex: 1;
-    min-width: 0;
-    align-items: center;
-    gap: 8px;
-    margin-inline: 10px 8px;
-    color: var(--muted);
-    font-size: var(--text-meta);
-  }
-  .reasoning-panel-progress > svg { display: none; }
-  .agent-panel[data-kind="reasoning"] > header strong { flex: none; }
 }
-@container (max-height: 350px) and (max-width: 440px) {
+@container (max-height: 400px) and (max-width: 440px) {
   #reasoning-panel > header:has(.reasoning-panel-progress) > strong { display: none; }
   .reasoning-panel-progress { margin-inline-start: 0; }
   .reasoning-panel-progress > svg { display: block; }

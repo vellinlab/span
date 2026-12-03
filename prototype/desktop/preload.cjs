@@ -19,6 +19,7 @@ ipcRenderer.on('span:event', (_event, packet) => {
 
 contextBridge.exposeInMainWorld('span', {
   request: (method, params = {}) => ipcRenderer.invoke('span:request', method, params),
+  cancelFilePreview: scope => ipcRenderer.send('span:cancel-file-preview', scope),
   workspace: (choose = false) => ipcRenderer.invoke('span:workspace', choose),
   workspaceIdentity: directory => ipcRenderer.invoke('span:workspace-identity', directory),
   canvasDrafts: count => ipcRenderer.send('span:canvas-drafts', count),
