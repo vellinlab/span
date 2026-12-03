@@ -255,6 +255,23 @@ def process_cpu_ms(pid):
     return 1000 * (int(fields[11]) + int(fields[12])) / CLOCK_TICKS
 
 
+def wait_for_desktop_frame(pixels, frame, bounds, deadline):
+    left, top, width, height = bounds
+    while (remaining := deadline - time.monotonic()) > 0:
+        if not screen.pending_events():
+            select([screen], [], [], remaining)
+            continue
+        event = screen.next_event()
+        if event.type != screen.extension_event.DamageNotify:
+            continue
+        rect = event.area
+        if rect.x >= left + width or rect.x + rect.width <= left or rect.y >= top + height or rect.y + rect.height <= top:
+            continue
+        if pixels() == frame:
+            return time.monotonic()
+    return None
+
+
 def trace_sidebar_drag(app, browser, chromium_roles, origin):
     def grip():
         return json.loads(subprocess.check_output([*browser, "--sidebar-grip"], text=True, timeout=16))
@@ -275,21 +292,6 @@ def trace_sidebar_drag(app, browser, chromium_roles, origin):
     def move(offset):
         xtest.fake_input(screen, X.MotionNotify, x=x + offset, y=y)
         screen.flush()
-
-    def wait_for_paint(frame, deadline):
-        while (remaining := deadline - time.monotonic()) > 0:
-            if not screen.pending_events():
-                select([screen], [], [], remaining)
-                continue
-            event = screen.next_event()
-            if event.type != screen.extension_event.DamageNotify:
-                continue
-            rect = event.area
-            if rect.x >= left + width or rect.x + rect.width <= left or rect.y >= top + height or rect.y + rect.height <= top:
-                continue
-            if pixels() == frame:
-                return time.monotonic()
-        return None
 
     pointer(x, y)
     mouse(1, True)
@@ -330,7 +332,7 @@ def trace_sidebar_drag(app, browser, chromium_roles, origin):
                     offset = distance if index % 2 == 0 else 0
                     started = time.monotonic()
                     move(offset)
-                    painted = wait_for_paint(frames[offset], started + .6)
+                    painted = wait_for_desktop_frame(pixels, frames[offset], (left, top, width, height), started + .6)
                     if painted is None:
                         raise RuntimeError(f"Sidebar grip did not paint its reference frame on movement {index}.")
                     if index >= 4:
@@ -512,8 +514,108 @@ def trace_scroll(app, browser, chromium_roles, area):
             "captures": sum(entry["captures"] for entry in samples), "samples": samples, "bursts": bursts}
 
 
-def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, sidebar_drag=False):
-    electron = scroll_trace or sidebar_drag or name == "prototype" or terminal_renderer is not None
+def trace_reading_resize(app, browser, chromium_roles, win, origin, widths):
+    wide, narrow = widths
+    pos = origin()
+    left, top, height = pos.x, pos.y + 52, 675
+    x, y = pos.x + wide - 20, pos.y + 395
+    captures = 0
+
+    def pixels():
+        nonlocal captures
+        captures += 1
+        return root.get_image(left, top, win.get_geometry().width, height, X.ZPixmap, 0xffffffff).data
+
+    pointer(x, y)
+    frames, layouts = {}, {}
+    for width in (wide, narrow, wide):
+        xdo("windowsize", win.id, width, 800)
+        layout = json.loads(subprocess.check_output(
+            [*browser, "--reading-geometry", str(width)], text=True, timeout=24))
+        time.sleep(.16)
+        frame = pixels()
+        if width in frames and frames[width] != frame:
+            raise RuntimeError(f"Returning to {width}px did not restore the reference frame: {layouts[width]} → {layout}")
+        frames[width], layouts[width] = frame, layout
+    assert frames[wide] != frames[narrow]
+    if wide == 1266:
+        assert layouts[wide]["width"] == layouts[narrow]["width"] == 736
+        assert layouts[wide]["left"] - layouts[narrow]["left"] > 30
+    else:
+        assert layouts[wide]["width"] - layouts[narrow]["width"] >= 120
+        assert [layouts[width]["bubbleWidth"] for width in widths] == ["74%", "87%"], layouts
+        assert [layouts[width]["cellPadding"] for width in widths] == ["14px", "9px"], layouts
+
+    with subprocess.Popen([*browser, "--reading-performance"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as renderer:
+        if not select([renderer.stdout], [], [], 15)[0] or renderer.stdout.readline().strip() != "ready":
+            renderer.kill()
+            raise RuntimeError("The renderer performance probe did not start.")
+        screen.damage_query_version()
+        watched = root.damage_create(damage.DamageReportRawRectangles)
+        try:
+            # Openbox handles the right-edge resize through the same pointer path as a border drag.
+            root.send_event(protocol.event.ClientMessage(
+                window=win, client_type=screen.intern_atom("_NET_WM_MOVERESIZE"),
+                data=(32, [x, y, 3, 1, 2]),
+            ), event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+            screen.sync()
+            time.sleep(.12)
+            mouse(1, True)
+            screen.sync()
+            before = stats(app.pid, chromium_roles)
+            display_pid = int(os.environ["SPAN_TEST_DISPLAY_PID"])
+            display_before = process_cpu_ms(display_pid)
+            captures = 0
+            movements = []
+            with ResourceSampler(app.pid) as usage:
+                previous_start = time.monotonic()
+                for index in range(28):
+                    interval = .06 if 4 <= index < 16 else .12
+                    time.sleep(max(0, previous_start + interval - time.monotonic()))
+                    while screen.pending_events():
+                        screen.next_event()
+                    target = narrow if index % 2 == 0 else wide
+                    started = time.monotonic()
+                    xtest.fake_input(screen, X.MotionNotify, x=x + target - wide, y=y)
+                    screen.flush()
+                    resized = try_until(lambda: win.get_geometry().width == target, .6)
+                    geometry_at = time.monotonic() if resized else None
+                    painted_at = wait_for_desktop_frame(pixels, frames[target], (left, top, target, height), started + .65)
+                    if geometry_at is None or painted_at is None:
+                        raise RuntimeError(f"Resize movement {index} missed the {target}px reference: width {win.get_geometry().width}")
+                    if index >= 4:
+                        movements.append({"width": target, "interval_ms": interval * 1000,
+                                          "dispatch_gap_ms": (started - previous_start) * 1000,
+                                          "geometry_ms": (geometry_at - started) * 1000,
+                                          "paint_ms": (painted_at - started) * 1000})
+                    previous_start = started
+            display_cpu = process_cpu_ms(display_pid) - display_before
+            after = stats(app.pid, chromium_roles)
+            metrics, _ = renderer.communicate(timeout=15)
+            if renderer.returncode != 0:
+                raise RuntimeError("The renderer performance probe failed.")
+        except BaseException:
+            renderer.kill()
+            raise
+        finally:
+            mouse(1, False)
+            screen.sync()
+            screen.damage_destroy(watched)
+    performance = json.loads(metrics)
+    assert performance["layout_count"] > 0, "The renderer did not lay out the resized page."
+    return {"layout": layouts, "frame_hashes": {width: sha256(frame).hexdigest() for width, frame in frames.items()},
+            "paint": sample([movement["paint_ms"] for movement in movements]),
+            "geometry": sample([movement["geometry_ms"] for movement in movements]),
+            "movements": movements, "captures": captures, "process_tree": usage.report(),
+            "memory_kib": {phase: {key: measurement[key] for key in ("Pss", "Rss", "Private_Dirty", "by_role")}
+                           for phase, measurement in (("before", before), ("after", after))},
+            "renderer_performance": performance, "xvfb_cpu_ms": display_cpu}
+
+
+def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, sidebar_drag=False,
+              reading_widths=None):
+    electron = scroll_trace or sidebar_drag or name == "prototype" or terminal_renderer is not None or reading_widths is not None
     with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
         workspace = Path(tmp)
         wrapper = workspace / "codex"
@@ -523,6 +625,8 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                    GTK_THEME="Adwaita:dark", GDK_BACKEND="x11",
                    SPAN_PREVIEW_PROFILE=str(workspace / "profile"),
                    PATH=f"{tmp}:{os.environ['PATH']}")
+        if reading_widths:
+            env["SPAN_PREVIEW_MARKDOWN_REVISIT"] = "1"
         args = ["--demo", "--no-sandbox", "--remote-debugging-port=0",
                 f"--user-data-dir={workspace / 'profile'}"] if electron else []
         if terminal_renderer is not None:
@@ -545,7 +649,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 title = "^Span" if electron else "^Span$"
                 wid = wait_for_window(app, title)
                 win = screen.create_resource_object("window", wid)
-                width = 880 if sidebar_drag else 1180
+                width = reading_widths[0] if reading_widths else (880 if sidebar_drag else 1180)
                 xdo("windowactivate", "--sync", wid, "windowmove", wid, 60, 50,
                     "windowsize", wid, width, 800)
                 time.sleep(.6)
@@ -576,6 +680,8 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
 
                 if sidebar_drag:
                     return {"app": name, **trace_sidebar_drag(app, browser, chromium_roles, origin)}
+                if reading_widths:
+                    return {"app": name, **trace_reading_resize(app, browser, chromium_roles, win, origin, reading_widths)}
                 if not scroll_trace:
                     with ResourceSampler(app.pid) as idle:
                         time.sleep(3)
@@ -816,6 +922,27 @@ elif WIDGET_SOCKET == "--sidebar":
            run["size_endpoints"] != reference["size_endpoints"]
            for run in report["runs"]):
         raise SystemExit("The sidebar divider variants produced different desktop frames.")
+elif WIDGET_SOCKET == "--reading-breakpoints":
+    report["comparison"] = "Same Electron runtime, container queries evaluated for message and cell styles or their parents"
+    report["commits"] = {
+        "baseline": Path("/artifacts/reading-breakpoints-baseline-commit.txt").read_text().strip(),
+        "candidate": os.environ["SPAN_BENCHMARK_COMMIT"],
+    }
+    baseline = ("baseline", "/artifacts/reading-breakpoints-baseline/span-preview")
+    candidate = ("candidate", PREVIEW)
+    os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
+    for scene, widths, order in (
+        ("rewrap", (960, 792), (baseline, candidate, candidate, baseline)),
+        ("centered", (1266, 1098), (candidate, baseline, baseline, candidate)),
+    ):
+        references = []
+        for target in order:
+            run = benchmark(*target, reading_widths=widths)
+            report["runs"].append({"scene": scene, **run})
+            Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
+            references.append((run["frame_hashes"], run["layout"]))
+        if any(reference != references[0] for reference in references[1:]):
+            raise SystemExit(f"The {scene} resize trials produced different desktop frames or layout.")
 elif WIDGET_SOCKET == "--catalog":
     base = ("baseline", "/artifacts/catalog-baseline/span-preview")
     report["baseline_renderer"] = Path("/artifacts/catalog-baseline-commit.txt").read_text().strip()

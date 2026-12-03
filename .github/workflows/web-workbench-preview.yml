@@ -118,6 +118,7 @@ jobs:
             markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
             terminal-reflow:"$TERMINAL_REFLOW_BASELINE" \
             sidebar-drag:e6001b4ff1acc901cca13292f974884b48f5c56a \
+            reading-breakpoints:05f54acbdc4dda817e9b90d84f10b220fd1f97e7 \
             streaming-output:"$STREAMING_OUTPUT_BASELINE" \
             reasoning:"$REASONING_BASELINE" \
             reasoning-details:4bbac893fab99dc4af1947521f0d27eb05c2b26a \
