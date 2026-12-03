@@ -889,6 +889,12 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const keyword = preview.locator('.code-file .hljs-keyword').filter({ hasText: /^const$/ });
   await keyword.waitFor();
   assert.ok(await keyword.evaluate(node => getComputedStyle(node).color !== getComputedStyle(node.parentElement).color));
+  assert.deepEqual(await codeReader.evaluate(reader => ({
+    width: getComputedStyle(reader).scrollbarWidth,
+    height: getComputedStyle(reader, '::-webkit-scrollbar').height,
+    endButtons: getComputedStyle(reader, '::-webkit-scrollbar-button').display,
+  })), { width: 'auto', height: '8px', endButtons: 'none' },
+    'Code previews use the same scrollbar as code in the conversation.');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-code-highlight.png') });
   const lineNumbers = preview.locator('.code-line-numbers');
   assert.equal(await lineNumbers.getAttribute('data-line-numbers'), '1\n2\n3\n4');
