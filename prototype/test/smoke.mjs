@@ -1607,7 +1607,7 @@ try {
     return { titlebar: bar.height, native: win.visible ? win.getTitlebarAreaRect().bottom : 0, history: log.clientHeight };
   });
   const shorterBar = await compactFrameGeometry();
-  const previousBar = await page.addStyleTag({ content: ':root { --titlebar-height: max(44px, env(titlebar-area-height, 44px)); }' });
+  const previousBar = await page.addStyleTag({ content: ':where(.workbench, .terminal-panel) { --titlebar-height: max(44px, env(titlebar-area-height, 44px)); }' });
   try {
     const tallerBar = await compactFrameGeometry();
     assert.ok(shorterBar.titlebar >= shorterBar.native &&

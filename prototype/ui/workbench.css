@@ -24,9 +24,14 @@
   --activity-line: #ffffff20;
   --failure: #efb8ad;
   --mono: Consolas, "Cascadia Mono", "Liberation Mono", monospace;
-  --titlebar-height: max(44px, env(titlebar-area-height, 44px));
   --reading-width: 736px;
   --scrollbar-width: 8px;
+}
+
+@property --titlebar-height {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 44px;
 }
 
 @property --reading-gutter {
@@ -69,6 +74,9 @@ a { color: var(--link); text-underline-offset: .2em; }
 pre, code { font-family: var(--mono); }
 p { margin-block: 0 12px; }
 
+:where(.workbench, .terminal-panel) {
+  --titlebar-height: max(44px, env(titlebar-area-height, 44px));
+}
 .workbench {
   height: 100vh;
   display: grid;
@@ -281,7 +289,7 @@ p { margin-block: 0 12px; }
   .sidebar .workspaces { margin-inline: -2px; }
 }
 @media (max-width: 420px) and (max-height: 300px) {
-  :root { --titlebar-height: max(32px, env(titlebar-area-height, 32px)); }
+  :where(.workbench, .terminal-panel) { --titlebar-height: max(32px, env(titlebar-area-height, 32px)); }
 }
 .section-heading {
   container: sidebar-heading / inline-size;
