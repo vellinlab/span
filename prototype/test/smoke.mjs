@@ -531,6 +531,11 @@ try {
   await page.mouse.down();
   assert.deepEqual(await dockDragBurst.evaluate(run => run()), { writes: 1, height: keyboardDockHeight + 32 },
     'Pointer updates in one frame write only the final dock height.');
+  await page.waitForFunction(height => {
+    const grip = document.querySelector('.terminal-grip');
+    return grip.dataset.dragging === 'true' && grip.getAttribute('aria-valuenow') === String(height) &&
+      grip.getAttribute('aria-valuetext') === `${height} 像素`;
+  }, keyboardDockHeight + 32);
   await dockDragBurst.dispose();
   await page.mouse.up();
   assert.equal(await dockHeight(), keyboardDockHeight, 'Releasing at the pointer origin restores the dock height.');
@@ -553,6 +558,14 @@ try {
   await reportReady.waitFor();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
+  await page.waitForFunction(() => {
+    const grip = document.querySelector('.terminal-grip');
+    const dock = grip.parentElement;
+    const { minHeight, maxHeight } = getComputedStyle(dock);
+    return grip.getAttribute('aria-valuenow') === String(dock.offsetHeight) &&
+      grip.getAttribute('aria-valuemin') === String(parseFloat(minHeight)) &&
+      grip.getAttribute('aria-valuemax') === String(Math.round(parseFloat(maxHeight)));
+  });
   assert.ok(await mountedTerminal.evaluate(element => {
     const dock = element.getBoundingClientRect();
     const main = element.parentElement.getBoundingClientRect();
