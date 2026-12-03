@@ -3980,7 +3980,71 @@ try {
   await wideScroll.scrollIntoViewIfNeeded();
   assert.ok(await wideScroll.evaluate(element => element.scrollWidth > element.clientWidth &&
     element.getBoundingClientRect().right <= element.closest('.prose').getBoundingClientRect().right));
+  const readingRow = await reply.evaluate(element => element.closest('.message').dataset.index);
+  const readingCss = await page.context().newCDPSession(page);
+  try {
+    await readingCss.send('DOM.enable');
+    await readingCss.send('CSS.enable');
+    const { root } = await readingCss.send('DOM.getDocument');
+    const fonts = {};
+    for (const [language, selector] of [['Chinese', 'tbody td:first-child'], ['Latin', 'tbody td:nth-child(3)']]) {
+      const { nodeId } = await readingCss.send('DOM.querySelector', { nodeId: root.nodeId,
+        selector: `.timeline .message[data-index="${readingRow}"] .table-scroll:has(thead th:nth-child(4)) ${selector}` });
+      assert.ok(nodeId, `The ${language} reading sample is mounted.`);
+      const result = await readingCss.send('CSS.getPlatformFontsForNode', { nodeId });
+      fonts[language] = result.fonts.filter(font => font.glyphCount).map(font => font.familyName);
+    }
+    assert.ok(fonts.Chinese.some(name => linux ? name === 'Noto Sans CJK SC' : name.startsWith('Microsoft YaHei')),
+      `Use the platform CJK font in the 125% answer: ${JSON.stringify(fonts)}`);
+    if (!linux) assert.ok(fonts.Latin.some(name => name.startsWith('Segoe UI')),
+      `Use Segoe UI for Latin text in the 125% answer: ${JSON.stringify(fonts)}`);
+    console.log(`125% answer fonts: ${JSON.stringify(fonts)}`);
+  } finally {
+    await readingCss.detach();
+  }
   await captureZoomedWindow(page, '-reading-table-125');
+  if (screenshot) {
+    const nativeBars = await page.addStyleTag({ content: `
+      .agent-reply > .prose :is(.table-scroll, .code-card pre) {
+        scrollbar-width: thin; scrollbar-color: #697477 transparent;
+      }
+    ` });
+    try { await captureZoomedWindow(page, '-reading-table-native-scrollbar-125'); }
+    finally { await nativeBars.evaluate(element => element.remove()); }
+  }
+  const scrollHandle = await wideScroll.evaluate(element => {
+    element.scrollLeft = 0;
+    const bounds = element.getBoundingClientRect();
+    const height = element.offsetHeight - element.clientHeight;
+    return { height, x: bounds.left + 24, y: bounds.bottom - height / 2 };
+  });
+  assert.ok(scrollHandle.height >= 7 && scrollHandle.height <= 9, 'Keep an eight-pixel target for horizontal scrolling.');
+  await page.mouse.move(scrollHandle.x, scrollHandle.y);
+  await page.mouse.down();
+  try { await page.mouse.move(scrollHandle.x + 52, scrollHandle.y, { steps: 6 }); }
+  finally { await page.mouse.up(); }
+  assert.ok(await wideScroll.evaluate(element => element.scrollLeft > 0), 'The scrollbar thumb can be dragged at 125%.');
+  await wideScroll.evaluate(element => { element.scrollLeft = 0; });
+  await page.emulateMedia({ forcedColors: 'active' });
+  try {
+    assert.equal(await wideScroll.evaluate(element => getComputedStyle(element).scrollbarWidth), 'thin');
+    await wideScroll.press('ArrowRight');
+    const target = await wideScroll.elementHandle();
+    try { await page.waitForFunction(element => element.scrollLeft > 0, target); }
+    finally { await target.dispose(); }
+  } finally {
+    await page.emulateMedia({ forcedColors: null });
+    await wideScroll.evaluate(element => {
+      element.scrollTo({ left: 0, behavior: 'instant' });
+      element.blur();
+    });
+  }
+  const resetTable = await wideScroll.elementHandle();
+  try {
+    // The keyboard scroll and the CSS scroll-state snapshot settle on separate frames.
+    await page.waitForFunction(element => element.scrollLeft === 0 &&
+      getComputedStyle(element.querySelector('thead th')).boxShadow === 'none', resetTable, { timeout: 3000 });
+  } finally { await resetTable.dispose(); }
   const scrollTable = progress => wideScroll.evaluate(async (element, progress) => {
     const cells = [...element.querySelectorAll('tr > :first-child')];
     const leftEdges = () => cells.map(cell => cell.getBoundingClientRect().left);
