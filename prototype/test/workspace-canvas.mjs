@@ -467,8 +467,37 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(({ windowWidth, wordPaneWidth }) => innerWidth === windowWidth &&
     document.querySelector('#file-preview').offsetWidth === wordPaneWidth, { windowWidth, wordPaneWidth });
-  await open('数据.xlsx');
-  await preview.getByRole('cell', { name: '表格验收', exact: true }).waitFor();
+  const worksheetTransport = await page.evaluateHandle(() => {
+    const Original = window.Worker;
+    const responses = [];
+    window.Worker = class extends Original {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message', ({ data }) => {
+          if (data?.names && data.page) {
+            responses.push({ cells: data.page.cells.reduce((sum, row) => sum + row.length, 0),
+              sheet: data.page.sheet, rowCount: data.page.rowCount, columnCount: data.page.columnCount });
+          }
+        });
+      }
+    };
+    return { responses, restore() { window.Worker = Original; } };
+  });
+  const sheetPicker = preview.getByRole('combobox', { name: '工作表', exact: true });
+  try {
+    await open('数据.xlsx');
+    await preview.getByRole('cell', { name: '表格验收', exact: true }).waitFor();
+    await sheetPicker.selectOption({ label: resultsSheet });
+    await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
+    const transfers = await worksheetTransport.evaluate(probe => probe.responses);
+    assert.deepEqual(transfers, [
+      { cells: 2, sheet: 0, rowCount: 1, columnCount: 2 },
+      { cells: 800, sheet: 1, rowCount: 54, columnCount: 18 },
+    ]);
+  } finally {
+    await worksheetTransport.evaluate(probe => probe.restore());
+    await worksheetTransport.dispose();
+  }
   const excelAssets = [...officeAssets.keys()].filter(file => !wordAssets.includes(file));
   assert.ok(excelAssets.some(file => file.startsWith('excel-preview-')));
   const measuredAssets = await Promise.all([...officeAssets].map(async ([file, scriptId]) => ({
@@ -477,10 +506,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   console.log(`Office preview assets first loaded for DOCX: ${JSON.stringify(measuredAssets.filter(asset => wordAssets.includes(asset.file)))}`);
   console.log(`Office preview assets added for XLSX: ${JSON.stringify(measuredAssets.filter(asset => excelAssets.includes(asset.file)))}`);
   await officeDebugger.detach();
-  const sheetPicker = preview.getByRole('combobox', { name: '工作表', exact: true });
-  await sheetPicker.selectOption({ label: resultsSheet });
   assert.equal(await sheetPicker.getAttribute('title'), resultsSheet);
-  await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
   await preview.getByRole('cell', { name: '42', exact: true }).waitFor();
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-excel-preview.png') });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
@@ -581,9 +607,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await grid.getByRole('rowheader', { name: '51', exact: true }).waitFor();
   assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [0, 0]);
   await preview.getByRole('button', { name: '上一组行', exact: true }).click();
+  await grid.getByRole('rowheader', { name: '1', exact: true }).waitFor();
   await preview.getByRole('button', { name: '下一组列', exact: true }).click();
   await grid.getByRole('columnheader', { name: 'Q', exact: true }).waitFor();
   await preview.getByRole('button', { name: '上一组列', exact: true }).click();
+  await grid.getByRole('columnheader', { name: 'A', exact: true }).waitFor();
   await grip.dblclick();
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, sheetPaneWidth);
   assert.deepEqual(await toolbarLayout(), wideToolbar, 'Restoring the wider pane returns the toolbar to a single row.');
