@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
 
-const following = process.argv.includes('--following');
+const composerDraft = process.argv.includes('--composer-draft');
+const following = composerDraft || process.argv.includes('--following');
 const processHistory = process.argv.includes('--process-history');
 const grouped = processHistory || process.argv.includes('--grouped-history');
 const toolOutput = process.argv.includes('--tool-output');
@@ -1172,6 +1173,14 @@ async function check(binary, label, trial) {
       await settleFrame(page);
       afterGcMemory = { ...await rendererMemory(app, rendererPid), usedHeapBytes: (await metrics()).JSHeapUsedSize };
     }
+    if (composerDraft) {
+      await composer.fill('验证连续编辑。');
+      await composer.press('End');
+      await page.keyboard.type('发送最新草稿。');
+      await composer.press('Enter');
+      await transcript.getByText('验证连续编辑。发送最新草稿。', { exact: true }).waitFor();
+      await page.waitForFunction(() => document.querySelector('.composer textarea').value === '');
+    }
     return { label, following, grouped, mutationBatches, maxBatchGapMs, typing, windowResize,
       startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
       startMemory: { ...startMemory, usedHeapBytes: start.JSHeapUsedSize },
@@ -1197,5 +1206,5 @@ for (let trial = 0; trial < (baseline ? 2 : 1); trial++) {
 }
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   reasoningIndex ? 'reasoning-index' : reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
-  processHistory ? 'process-history' : undefined;
+  processHistory ? 'process-history' : composerDraft ? 'composer-draft' : undefined;
 console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, trials }, null, 2));

@@ -26,7 +26,7 @@ import { TextFile } from './text-file.jsx';
 import { DeferredTranscript, LatestMessageButton, prepareTranscript, transcriptIsAtEnd } from './transcript-navigation.jsx';
 import { turnReasoning, turnReasoningRows } from './timeline.js';
 import { useAgent } from './use-agent.js';
-import { draftKey, useDrafts } from './use-drafts.js';
+import { draftKey, useDrafts, useDraftValue } from './use-drafts.js';
 import { WorkspaceFiles } from './workspace-files.jsx';
 import { directoryName, windowsPath } from './workspace-path.js';
 import './workbench.css';
@@ -52,8 +52,18 @@ function workspaceRelativePath(cwd, filename) {
   return compare(path).startsWith(compare(root)) ? path.slice(root.length) : null;
 }
 
-const ComposerInput = memo(function ComposerInput({ input, value, placeholder, suggest, change, keyDown, paste, commandsId, activeCommandId }) {
+const emptyDraftFiles = [];
+const draftFiles = entry => entry?.files ?? emptyDraftFiles;
+const draftText = entry => entry?.text ?? '';
+function draftControls(entry) {
+  const text = draftText(entry);
+  return text.startsWith('/') && !text.includes('\n') ? text : Boolean(text.trim());
+}
+
+const ComposerInput = memo(function ComposerInput({ input, drafts, composerKey, dispatchedDraft,
+  placeholder, suggest, change, keyDown, paste, commandsId, activeCommandId }) {
   const preview = useRef(null);
+  const value = useDraftValue(drafts, composerKey, dispatchedDraft, draftText);
   const draft = value.trim();
   const firstLine = draft.match(/^[^\r\n]{1,160}/u)?.[0];
   return <div className="composer-input">
@@ -168,7 +178,8 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [showLatest, setShowLatest] = useState(false);
-  const { drafts, edit, move, clearSent } = useDrafts();
+  const drafts = useDrafts();
+  const { edit, move, clearSent } = drafts;
   const [dispatchedDraft, setDispatchedDraft] = useState();
   const [pasting, setPasting] = useState(null);
   const [suggesting, setSuggesting] = useState(false);
@@ -269,11 +280,10 @@ function App() {
   const catalogSearch = useCatalogSearch(api, catalogQuery, work.archived, connection === 'ready', work.catalogRevision);
   const refKey = sessionKey(session?.ref);
   const composerKey = draftKey(config, session?.ref);
-  const activeDraft = drafts.get(composerKey);
-  const visibleDraft = activeDraft === dispatchedDraft ? undefined : activeDraft;
-  const draft = visibleDraft?.text ?? '';
-  const files = visibleDraft?.files ?? [];
-  const setDraft = text => edit(composerKey, text, files);
+  const readDraft = () => drafts.read(composerKey, dispatchedDraft);
+  const files = useDraftValue(drafts, composerKey, dispatchedDraft, draftFiles);
+  const draftControl = useDraftValue(drafts, composerKey, dispatchedDraft, draftControls);
+  const setDraft = text => edit(composerKey, text, draftFiles(readDraft()));
   const rememberedReading = readingViews.current.get(refKey);
   const running = run?.status === 'running';
   const interaction = work.requests[0];
@@ -297,14 +307,14 @@ function App() {
   const canSendImages = Boolean(localFiles && api.localImageInputs && !running && selectedModel()?.inputs.includes('image'));
   const canAttach = localFiles && connection === 'ready' && !loading && !interaction && (!running || canSteer || canQueue);
   const pastingScreenshot = pasting === composerKey;
-  const canSendDraft = Boolean(draft.trim() || files.length);
+  const canSendDraft = Boolean(draftControl || files.length);
   const commands = useMemo(() => agentCommands(api, work.models, work.options), [api, work.models, work.options]);
   const { used: contextUsed, limit: contextLimit, usedPercent: contextUsedPercent } = contextWindow(work.usage.tokens);
   const contextPercent = contextUsedPercent === undefined ? undefined : Math.round(contextUsedPercent);
   const accountPanel = panel?.usageScope === 'account';
   const model = selectedModel();
-  const suggestions = suggesting && !files.length && !panel && !interaction && draft.startsWith('/') && !draft.includes('\n')
-    ? commandSuggestions(commands, draft, {
+  const suggestions = suggesting && !files.length && !panel && !interaction && typeof draftControl === 'string'
+    ? commandSuggestions(commands, draftControl, {
       '/model': model?.label,
       '/reasoning': model?.efforts.find(effort => effort.id === (work.options.effort ?? model.defaultEffort))?.label,
       '/fast': work.options.tier === 'priority' || work.options.tier === 'fast' ? '已开启' : undefined,
@@ -700,7 +710,7 @@ function App() {
 
   const latestWork = useRef();
   latestWork.current = { newSession, openSearch, openSession, openMemberTrace, chooseWorkspace, list: work.list, archived: work.archived, catalogSearch,
-    composerKey, draft, visibleDraft, files, canAttach, canSendImages };
+    composerKey, readDraft, canAttach, canSendImages };
   // Keep memoized controls bound to the conversation represented by the committed DOM.
   useLayoutEffect(() => {
     composerActions.current = { setDraft, textareaKey, pasteScreenshot, toggleReasoningPanel, toggleGoalPanel,
@@ -1064,7 +1074,7 @@ function App() {
         return true;
       }
       default: {
-        const resultTrigger = () => input.current === document.activeElement && latestWork.current.visibleDraft === submitted
+        const resultTrigger = () => input.current === document.activeElement && latestWork.current.readDraft() === submitted
           ? input.current : null;
         const kind = extensionCommands[command];
         if (kind && api.extensions?.kinds.includes(kind)) {
@@ -1085,10 +1095,14 @@ function App() {
     }
   }
 
-  async function submit(raw = draft, delivery = running && !canSteer && canQueue ? 'followUp' : 'steer') {
+  async function submit(raw, delivery = running && !canSteer && canQueue ? 'followUp' : 'steer') {
+    const entry = readDraft();
+    const draft = draftText(entry);
+    const files = draftFiles(entry);
+    raw ??= draft;
     const text = raw.trim();
     if ((!text && !files.length) || connection !== 'ready' || loading || pastingScreenshot) return;
-    const submitted = raw === draft ? visibleDraft : setDraft(raw);
+    const submitted = raw === draft ? entry : edit(composerKey, raw, files);
     const scope = work.timelineScope();
     const followLatest = !running || transcriptIsAtEnd(scroll.current);
     setSuggesting(false);
@@ -1132,7 +1146,8 @@ function App() {
   }
 
   function appendFiles(current, picked) {
-    const selected = new Map(current.files.map(file => [file.path, file]));
+    const entry = current.readDraft();
+    const selected = new Map(draftFiles(entry).map(file => [file.path, file]));
     for (const file of picked) {
       if (!selected.has(file.path)) selected.set(file.path, {
         ...file, kind: current.canSendImages && imageFileName(file.name) ? 'image' : 'file',
@@ -1140,7 +1155,7 @@ function App() {
       if (selected.size > maxFileReferences) throw new Error(`最多附加 ${maxFileReferences} 个文件。`);
     }
     const attachments = [...selected.values()];
-    edit(current.composerKey, current.draft, [
+    edit(current.composerKey, draftText(entry), [
       ...attachments.filter(file => file.kind !== 'image'),
       ...attachments.filter(file => file.kind === 'image'),
     ]);
@@ -1233,10 +1248,10 @@ function App() {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       if (event.altKey && canQueue) {
-        submit(draft, 'followUp');
+        submit(undefined, 'followUp');
         return;
       }
-      if (activeCommand >= 0 && (activeCommand || !suggestions.some(({ name }) => name === draft))) {
+      if (activeCommand >= 0 && (activeCommand || !suggestions.some(({ name }) => name === draftControl))) {
         submit(suggestions[activeCommand].name);
       } else {
         submit();
@@ -1489,13 +1504,14 @@ function App() {
                       <FileText size={14} aria-hidden="true" /><FileReferenceName name={file.name} path={file.path} />
                     </>}
                     <button type="button" className="attachment-remove" aria-label={'移除附件 · ' + file.name} onClick={() => {
-                      edit(composerKey, draft, files.filter(other => other.path !== file.path));
+                      const entry = readDraft();
+                      edit(composerKey, draftText(entry), draftFiles(entry).filter(other => other.path !== file.path));
                       if (file.screenshot) window.span.discardScreenshot(file.path).catch(report);
                       input.current?.focus();
                     }}><X size={13} /></button>
                   </li>)}
                 </ul>}
-                <ComposerInput input={input} value={draft}
+                <ComposerInput input={input} drafts={drafts} composerKey={composerKey} dispatchedDraft={dispatchedDraft}
                   placeholder={canSteer ? '追加指令…' : canQueue ? '排队跟进…' : session ? '继续这个会话…' : '描述要完成的任务…'}
                   commandsId={activeCommand >= 0 ? commandListId : undefined}
                   activeCommandId={activeCommand >= 0 ? `${commandListId}-${activeCommand}` : undefined}
