@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, release, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -849,6 +849,13 @@ async function snapshot(app, page, cdp, pid) {
     ...scene };
 }
 
+class IncompleteMemoryTrace extends Error {
+  constructor(tracePath) {
+    super(`Chromium reported lost trace packets in ${tracePath}`);
+    this.tracePath = tracePath;
+  }
+}
+
 async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
   const tracePath = reportPath.replace(/\.json$/, `-${variant}-memory-trace.json`);
   const stages = [];
@@ -915,7 +922,8 @@ async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
       bytes: trace?.length ?? 0, dataLossOccurred }));
   }
   assert.ok(trace?.length, 'Chromium returned a memory trace stream.');
-  assert.equal(dataLossOccurred, false, 'Chromium retained the complete memory trace.');
+  if (dataLossOccurred === true) throw new IncompleteMemoryTrace(tracePath);
+  assert.equal(dataLossOccurred, false, 'Chromium reported whether trace data was lost.');
   const dumps = JSON.parse(trace).traceEvents.filter(event =>
     event.pid === pid && Object.keys(event.args?.dumps?.allocators ?? {}).length > 0)
     .sort((a, b) => a.ts - b.ts);
@@ -1071,7 +1079,18 @@ for (const workload of ['idle', 'output', 'scroll', 'revisit', 'files', 'reflow-
 if (linux && reflowBaseline) {
   report.reflowMemory = [];
   for (const variant of ['changing-grid', 'fixed-grid']) {
-    report.reflowMemory.push(await trial('reflow-memory', variant, binary));
+    let sample;
+    try {
+      sample = await trial('reflow-memory', variant, binary);
+    } catch (error) {
+      if (!(error instanceof IncompleteMemoryTrace)) throw error;
+      const incompleteTracePath = error.tracePath.replace(/\.json$/, '-incomplete.json');
+      await rename(error.tracePath, incompleteTracePath);
+      console.warn(`${error.message}; retained ${incompleteTracePath} and repeating the diagnostic in a fresh process.`);
+      sample = await trial('reflow-memory', variant, binary);
+      sample.incompleteTracePath = incompleteTracePath;
+    }
+    report.reflowMemory.push(sample);
     await publish();
   }
 }

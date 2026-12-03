@@ -218,6 +218,7 @@ function App() {
   const searchScroll = useRef({ scope: '', top: 0 });
   const readingViews = useRef(new Map());
   const previewScope = useRef(0);
+  const pendingPreview = useRef();
   const previewRegion = useRef(null);
   const previewReader = useRef(null);
   const imageZoomAnchor = useRef(null);
@@ -497,11 +498,20 @@ function App() {
     }
   }, [hasSession, parkPreview, preview, previewBlocked, readingOverlay]);
 
+  const nextPreviewScope = useCallback(() => {
+    if (pendingPreview.current !== undefined) {
+      window.span.cancelFilePreview(pendingPreview.current);
+      pendingPreview.current = undefined;
+    }
+    return ++previewScope.current;
+  }, []);
+
   const loadPreview = useCallback(async (read, path, { attachment = false, root, focus = false, pinned } = {}) => {
-    const scope = ++previewScope.current;
+    const scope = nextPreviewScope();
+    pendingPreview.current = scope;
     const trigger = document.activeElement === document.body ? null : document.activeElement;
     try {
-      const result = await read();
+      const result = await read(scope);
       if (result && scope === previewScope.current) {
         const { kind, data, mime } = result;
         const binary = kind === 'image' || documentKinds.has(kind);
@@ -517,22 +527,25 @@ function App() {
       }
     } catch (error) {
       if (scope === previewScope.current) report(error);
+    } finally {
+      if (pendingPreview.current === scope) pendingPreview.current = undefined;
     }
-  }, [report, tabPosition]);
+  }, [nextPreviewScope, report, tabPosition]);
 
   const showCanvas = useCallback(tab => {
     const trigger = document.activeElement;
     if (trigger !== document.body && !previewRegion.current?.contains(trigger)) previewTrigger.current = trigger;
     previewFocus.current = 'canvas';
     if (!previewRegion.current || previewRegion.current.hidden) rememberBeforePreviewResize.current?.();
-    setPreview({ kind: 'canvas', canvasId: tab.id, scope: ++previewScope.current });
-  }, []);
+    setPreview({ kind: 'canvas', canvasId: tab.id, scope: nextPreviewScope() });
+  }, [nextPreviewScope]);
 
   const lookupCanvas = canvas.lookup;
   const readPreview = useCallback((cwd, path, focus = false) => {
     const tab = lookupCanvas(cwd, path);
     if (tab && !tab.readOnly) showCanvas(tab);
-    else loadPreview(() => window.span.request('files.preview', { cwd, path, bytes: true }), path, { root: cwd, focus, pinned: tab?.id });
+    else loadPreview(previewScope => window.span.request('files.preview', { cwd, path, bytes: true, previewScope }),
+      path, { root: cwd, focus, pinned: tab?.id });
   }, [lookupCanvas, showCanvas, loadPreview]);
   const selectCanvasTab = useCallback(tab => {
     if (tab.id === previewTabId && !preview?.parked) return;
@@ -557,22 +570,22 @@ function App() {
   const openImage = useCallback(file => {
     const path = previewCwd && workspaceRelativePath(previewCwd, file.path);
     const read = path
-      ? () => window.span.request('files.preview', { cwd: previewCwd, path, imageOnly: true, bytes: true })
+      ? previewScope => window.span.request('files.preview', { cwd: previewCwd, path, imageOnly: true, bytes: true, previewScope })
       : () => window.span.previewImage(file.path);
     return loadPreview(read, file.name, { attachment: true });
   }, [previewCwd, loadPreview]);
   const previewImage = config?.ssh || !window.span.previewImage ? undefined : openImage;
 
   const openDirectory = useCallback(path => {
-    previewScope.current++;
+    nextPreviewScope();
     directoryFocus.current = true;
     setEntries([]);
     setDirectory(path);
-  }, []);
+  }, [nextPreviewScope]);
 
   function selectSidebarTab(next) {
     if (next === tab) return;
-    previewScope.current++;
+    nextPreviewScope();
     setTab(next);
   }
 
@@ -650,7 +663,7 @@ function App() {
     setTab('sessions');
     if (readingOverlay || preview?.attachment) dismissPreview('composer');
     else {
-      previewScope.current++;
+      nextPreviewScope();
       input.current?.focus();
     }
     return true;
@@ -661,7 +674,7 @@ function App() {
     if (loading || running || connection !== 'ready' || key === refKey) return;
     closePanel({ restoreFocus: false });
     if (readingOverlay || preview?.attachment) dismissPreview();
-    else previewScope.current++;
+    else nextPreviewScope();
     work.open(entry, readingViews.current.get(key));
   }
 
@@ -679,7 +692,7 @@ function App() {
     closePanel({ restoreFocus: false });
     if (readingOverlay || preview?.attachment) dismissPreview('composer');
     else {
-      previewScope.current++;
+      nextPreviewScope();
       input.current?.focus({ preventScroll: true });
     }
     return true;
@@ -784,7 +797,7 @@ function App() {
   }
 
   function dismissPreview(focus = null) {
-    previewScope.current++;
+    nextPreviewScope();
     previewFocus.current = focus;
     if (focus !== 'trigger') previewTrigger.current = null;
     if (previewRegion.current && !previewRegion.current.hidden) rememberBeforePreviewResize.current?.();

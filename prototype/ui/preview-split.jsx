@@ -13,7 +13,6 @@ export function PreviewGrip() {
   const grip = useRef(null);
   const drag = useRef(null);
   const [dragging, setDragging] = useState(false);
-  const [geometry, setGeometry] = useState({ width: previewMinimum, maximum: previewMinimum });
 
   function split() {
     const pane = grip.current.parentElement;
@@ -21,13 +20,25 @@ export function PreviewGrip() {
   }
 
   useLayoutEffect(() => {
+    const handle = grip.current;
     const { pane, workspace } = split();
     const ratio = Number(localStorage.getItem(storageKey));
     if (ratio > 0 && ratio < 1) pane.style.setProperty('--preview-width', `${ratio * 100}%`);
+    let width;
+    let maximum;
+    // Geometry is already committed by CSS. Publish it directly to the separator.
     const measure = () => {
-      const width = Math.round(pane.getBoundingClientRect().width);
-      const maximum = Math.max(previewMinimum, workspace.clientWidth - conversationMinimum);
-      setGeometry(previous => previous.width === width && previous.maximum === maximum ? previous : { width, maximum });
+      const nextWidth = pane.offsetWidth;
+      const nextMaximum = Math.max(previewMinimum, workspace.clientWidth - conversationMinimum);
+      if (width !== nextWidth) {
+        width = nextWidth;
+        handle.setAttribute('aria-valuenow', String(width));
+        handle.setAttribute('aria-valuetext', `${width} 像素`);
+      }
+      if (maximum !== nextMaximum) {
+        maximum = nextMaximum;
+        handle.setAttribute('aria-valuemax', String(maximum));
+      }
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -64,7 +75,6 @@ export function PreviewGrip() {
 
   return <div ref={grip} className="preview-grip" role="separator" tabIndex={0} aria-label="调整预览宽度"
     aria-controls="file-preview" aria-orientation="vertical" aria-valuemin={previewMinimum}
-    aria-valuemax={geometry.maximum} aria-valuenow={geometry.width} aria-valuetext={`${geometry.width} 像素`}
     data-dragging={dragging} title="拖动调整宽度，双击恢复默认"
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0 || drag.current) return;
@@ -96,9 +106,11 @@ export function PreviewGrip() {
     }}
     onDoubleClick={() => apply(null)}
     onKeyDown={event => {
-      const width = split().pane.getBoundingClientRect().width;
-      const sizes = { ArrowLeft: width + 24, ArrowRight: width - 24, Home: previewMinimum, End: geometry.maximum };
-      if (!Object.hasOwn(sizes, event.key)) return;
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      const { pane, workspace } = split();
+      const width = pane.getBoundingClientRect().width;
+      const sizes = { ArrowLeft: width + 24, ArrowRight: width - 24, Home: previewMinimum,
+        End: workspace.clientWidth - conversationMinimum };
       event.preventDefault();
       apply(sizes[event.key], true);
     }} />;
