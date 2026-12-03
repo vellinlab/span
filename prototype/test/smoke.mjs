@@ -4396,6 +4396,8 @@ try {
   console.log('Verified the wider preview, pointer and keyboard resizing, and draft preservation across expanded and split layouts.');
 
   const notesPath = 'workbench-guides/interface-review/' + notesName;
+  const openingFile = sidebar.locator('.file-list button[aria-busy="true"]');
+  const delayedText = '延迟返回的预览内容';
   const holdNotesPreview = async () => {
     await app.evaluate(({ BrowserWindow, ipcMain }, { cwd, path }) => {
       const { ipc } = BrowserWindow.getAllWindows()[0].webContents;
@@ -4423,20 +4425,27 @@ try {
       new Promise(resolve => setTimeout(resolve, 5000).unref()),
     ]));
     assert.deepEqual(request, { method: 'files.preview', path: notesPath });
+    await openingFile.waitFor();
+    assert.equal(await openingFile.getAttribute('aria-label'), notesName);
+    assert.equal(await reviewFile.getAttribute('aria-current'), 'true');
+    assert.equal(await previewTitle.textContent(), reviewName);
   };
-  const releaseNotesPreview = async () => {
-    await app.evaluate(() => {
-      globalThis.spanNotesPreview.release({ kind: 'text', data: '旧目录的预览回包' });
+  const releaseNotesPreview = async (accepted = false) => {
+    await app.evaluate((_electron, data) => {
+      globalThis.spanNotesPreview.release({ kind: 'text', data });
       delete globalThis.spanNotesPreview;
-    });
+    }, delayedText);
     // A subsequent renderer request and frame let the earlier preview reply reach its caller.
     await page.evaluate(async cwd => {
       await window.span.request('files.list', { cwd, path: '' });
       await new Promise(requestAnimationFrame);
     }, reviewWorkspace);
-    assert.equal(await previewTitle.textContent(), reviewName);
+    await openingFile.waitFor({ state: 'detached' });
+    if (accepted) await preview.getByText(delayedText, { exact: true }).waitFor();
+    assert.equal(await previewTitle.textContent(), accepted ? notesName : reviewName);
   };
   await holdNotesPreview();
+  await captureZoomedWindow(page, '-file-preview-pending');
   await upDirectory.press('Enter');
   const interfaceDirectory = sidebar.getByRole('button', { name: 'interface-review', exact: true });
   await interfaceDirectory.waitFor();
@@ -4447,13 +4456,17 @@ try {
   await sidebar.getByRole('button', { name: '会话', exact: true }).click();
   await releaseNotesPreview();
   await sidebar.getByRole('button', { name: '文件', exact: true }).click();
+  await holdNotesPreview();
+  await releaseNotesPreview(true);
+  await reviewFile.press('Enter');
+  await preview.getByRole('heading', { name: '窗口布局复核' }).waitFor();
   await upDirectory.press('Enter');
   await upDirectory.press('Enter');
   await reviewFile.waitFor();
   assert.equal(await location.textContent(), 'review-workspace');
   assert.equal(await reviewFile.getAttribute('aria-current'), null);
   assert.equal(await previewTitle.textContent(), reviewName);
-  console.log('Verified changing directory or leaving the files tab discards a pending preview without replacing the open file.');
+  console.log('Verified delayed-preview feedback clears when a read succeeds, the directory changes, or the file list closes.');
   console.log('Verified folder context, current-file styling, filename suffix, scroll reset, and keyboard navigation in the file preview.');
 
   await previewContent.press('Escape');

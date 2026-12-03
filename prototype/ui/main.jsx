@@ -35,6 +35,7 @@ const TerminalPanel = lazy(() => import('./terminal.jsx').then(module => ({ defa
 const PdfPreview = lazy(() => import('./pdf-preview.jsx'));
 const WordPreview = lazy(() => import('./word-preview.jsx'));
 const ExcelPreview = lazy(() => import('./excel-preview.jsx'));
+const filePreviewFeedbackDelay = 180;
 const documentKinds = new Set(['pdf', 'docx', 'xlsx']);
 const initialDocumentView = {};
 const imageScales = [25, 50, 75, 100, 125, 150, 200];
@@ -179,6 +180,7 @@ function App() {
   const [directory, setDirectory] = useState('');
   const [entries, setEntries] = useState([]);
   const [preview, setPreview] = useState(null);
+  const [openingFile, setOpeningFile] = useState(null);
   const [directoryRevision, setDirectoryRevision] = useState(0);
   const refreshDirectory = useCallback(() => setDirectoryRevision(value => value + 1), []);
   const canvas = useCanvas(refreshDirectory);
@@ -498,17 +500,32 @@ function App() {
     }
   }, [hasSession, parkPreview, preview, previewBlocked, readingOverlay]);
 
+  const finishPreviewRead = useCallback(request => {
+    if (pendingPreview.current !== request) return;
+    pendingPreview.current = undefined;
+    clearTimeout(request.feedbackTimer);
+    if (request.showingFeedback) setOpeningFile(null);
+  }, []);
+
   const nextPreviewScope = useCallback(() => {
-    if (pendingPreview.current !== undefined) {
-      window.span.cancelFilePreview(pendingPreview.current);
-      pendingPreview.current = undefined;
+    const pending = pendingPreview.current;
+    if (pending) {
+      window.span.cancelFilePreview(pending.scope);
+      finishPreviewRead(pending);
     }
     return ++previewScope.current;
-  }, []);
+  }, [finishPreviewRead]);
 
   const loadPreview = useCallback(async (read, path, { attachment = false, root, focus = false, pinned } = {}) => {
     const scope = nextPreviewScope();
-    pendingPreview.current = scope;
+    const request = { scope };
+    pendingPreview.current = request;
+    if (root && tab === 'files') {
+      request.feedbackTimer = setTimeout(() => {
+        request.showingFeedback = true;
+        setOpeningFile({ root, path });
+      }, filePreviewFeedbackDelay);
+    }
     const trigger = document.activeElement === document.body ? null : document.activeElement;
     try {
       const result = await read(scope);
@@ -528,9 +545,9 @@ function App() {
     } catch (error) {
       if (scope === previewScope.current) report(error);
     } finally {
-      if (pendingPreview.current === scope) pendingPreview.current = undefined;
+      finishPreviewRead(request);
     }
-  }, [nextPreviewScope, report, tabPosition]);
+  }, [finishPreviewRead, nextPreviewScope, report, tab, tabPosition]);
 
   const showCanvas = useCallback(tab => {
     const trigger = document.activeElement;
@@ -1401,6 +1418,7 @@ function App() {
             directoryTitle={directoryTitle} directoryPath={directoryPath} parentTitle={parentDirectoryTitle} labelRef={directoryLabel}
             preview={activeCanvas ? { ...preview, root: activeCanvas.root, path: activeCanvas.path } : preview}
             chooseWorkspace={running || !config ? undefined : openWorkspacePicker}
+            openingFile={openingFile}
             openDirectory={openDirectory} openFile={readPreview} />)}
         <div className="sidebar-footer">
           <nav className="sidebar-tools" aria-label="工作台面板">
