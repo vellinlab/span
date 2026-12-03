@@ -260,6 +260,32 @@ async function observeDesktopDraft(app, area) {
   };
 }
 
+async function observeProcessResources(pid) {
+  const observerCpu = process.env.SPAN_INPUT_OBSERVER_CPU;
+  assert.ok(observerCpu, 'Set the observer CPU independently from the measured application.');
+  const script = fileURLToPath(new URL('./process_resources.py', import.meta.url));
+  const observer = spawn('python3.9', [script, String(pid), observerCpu], { stdio: ['pipe', 'pipe', 'inherit'] });
+  await once(observer, 'spawn');
+  const lines = createInterface({ input: observer.stdout });
+  const replies = lines[Symbol.asyncIterator]();
+  const close = () => { lines.close(); observer.kill(); };
+  try {
+    assert.equal((await replies.next()).value, 'ready', 'The process-tree sampler must take its first sample.');
+    return {
+      async finish() {
+        observer.stdin.end();
+        const { value, done } = await replies.next();
+        assert.ok(!done, 'The process-tree sampler exited without reporting the workload.');
+        return JSON.parse(value);
+      },
+      close,
+    };
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+
 async function prepareInputSampling(app, page, composer, area, desktop) {
   await composer.evaluate(element => { element.style.caretColor = 'transparent'; });
   const pixels = async value => {
@@ -870,6 +896,7 @@ async function check(binary, label, trial) {
   const profile = await mkdtemp(join(tmpdir(), 'span-long-reply-'));
   let app;
   let desktop;
+  let resourceProbe;
   try {
     if (following) await writeFile(join(profile, 'fast'), '');
     if (grouped || reasoningIndex) await writeFile(join(profile, 'grouped-history'), '');
@@ -1060,8 +1087,9 @@ async function check(binary, label, trial) {
     const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics
       .map(({ name, value }) => [name, value]));
     const startMemory = await rendererMemory(app, rendererPid);
-    const start = await metrics();
     const fragment = transcript.getByText(lastFragment, { exact: true });
+    if (composerDraft && linux) resourceProbe = await observeProcessResources(app.process().pid);
+    const start = await metrics();
     await writeFile(join(profile, 'append'), '');
     const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
     if (following) {
@@ -1069,7 +1097,7 @@ async function check(binary, label, trial) {
       await tailInView();
     }
     await settleFrame(page);
-    const end = await metrics();
+    const [end, processTree] = await Promise.all([metrics(), resourceProbe?.finish()]);
     const endMemory = await rendererMemory(app, rendererPid);
     const { mutationBatches, maxBatchGapMs } = await observation.evaluate(read => read());
     await observation.dispose();
@@ -1181,7 +1209,7 @@ async function check(binary, label, trial) {
       await transcript.getByText('验证连续编辑。发送最新草稿。', { exact: true }).waitFor();
       await page.waitForFunction(() => document.querySelector('.composer textarea').value === '');
     }
-    return { label, following, grouped, mutationBatches, maxBatchGapMs, typing, windowResize,
+    return { label, following, grouped, mutationBatches, maxBatchGapMs, typing, windowResize, processTree,
       startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
       startMemory: { ...startMemory, usedHeapBytes: start.JSHeapUsedSize },
       endMemory: { ...endMemory, usedHeapBytes: end.JSHeapUsedSize },
@@ -1191,6 +1219,7 @@ async function check(binary, label, trial) {
       scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000,
       layouts: end.LayoutCount - start.LayoutCount };
   } finally {
+    resourceProbe?.close();
     desktop?.close();
     await app?.close();
     await rm(profile, { recursive: true, force: true, maxRetries: 3 });
