@@ -124,7 +124,8 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
   const hasMatchingNames = entries.some(entry => entry.directory);
   useLayoutEffect(() => {
     const strip = list.current;
-    const workspace = strip.closest('.workspace-area');
+    const pane = strip.closest('.preview');
+    const workspace = pane?.parentElement;
     const reveal = tab => {
       if (!tab || !strip.clientWidth) return;
       const viewport = strip.getBoundingClientRect();
@@ -159,7 +160,8 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
     for (const tab of strip.children) resize.observe(tab);
     // Returning to the same width within a frame can reset scrollLeft without emitting a resize.
     const split = new MutationObserver(scheduleReveal);
-    if (workspace) split.observe(workspace, { attributeFilter: ['style', 'data-preview-overlay'] });
+    if (pane) split.observe(pane, { attributeFilter: ['style'] });
+    if (workspace) split.observe(workspace, { attributeFilter: ['data-preview-overlay'] });
     return () => {
       resize.disconnect();
       split.disconnect();
@@ -212,6 +214,7 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
 export function CanvasEditor({ tab, position, update, save, closing, cancelClose, discard }) {
   const editor = useRef(null);
   const filename = useRef(null);
+  const editFocusFrom = useRef(null);
   const edit = tab.mode === 'edit';
   const dirty = canvasDirty(tab);
   const chooseName = !tab.path || tab.copy;
@@ -220,13 +223,18 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
   const saveDraft = () => save(tab, chooseName ? name : tab.path);
   function selectMode(mode) {
     if (tab.mode === mode) return;
+    if (mode === 'edit') editFocusFrom.current = document.activeElement;
     update(tab.id, { mode });
-    if (mode === 'edit') requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
   }
   useLayoutEffect(() => {
     const textarea = editor.current;
+    if (!textarea) return;
+    const from = editFocusFrom.current;
+    editFocusFrom.current = null;
+    // Focus the editor as part of the mode change, before another control can receive input.
+    if (from && textarea.ownerDocument.activeElement === from) textarea.focus({ preventScroll: true });
     const { start, end, direction, top, left } = position;
-    if (!textarea || start === undefined) return;
+    if (start === undefined) return;
     textarea.setSelectionRange(start, end, direction);
     textarea.scrollTo({ top, left });
   }, [edit, position]);
