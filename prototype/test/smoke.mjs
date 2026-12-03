@@ -3980,6 +3980,28 @@ try {
   await wideScroll.scrollIntoViewIfNeeded();
   assert.ok(await wideScroll.evaluate(element => element.scrollWidth > element.clientWidth &&
     element.getBoundingClientRect().right <= element.closest('.prose').getBoundingClientRect().right));
+  const readingRow = await reply.evaluate(element => element.closest('.message').dataset.index);
+  const readingCss = await page.context().newCDPSession(page);
+  try {
+    await readingCss.send('DOM.enable');
+    await readingCss.send('CSS.enable');
+    const { root } = await readingCss.send('DOM.getDocument');
+    const fonts = {};
+    for (const [language, selector] of [['Chinese', 'tbody td:first-child'], ['Latin', 'tbody td:nth-child(3)']]) {
+      const { nodeId } = await readingCss.send('DOM.querySelector', { nodeId: root.nodeId,
+        selector: `.timeline .message[data-index="${readingRow}"] .table-scroll:has(thead th:nth-child(4)) ${selector}` });
+      assert.ok(nodeId, `The ${language} reading sample is mounted.`);
+      const result = await readingCss.send('CSS.getPlatformFontsForNode', { nodeId });
+      fonts[language] = result.fonts.filter(font => font.glyphCount).map(font => font.familyName);
+    }
+    assert.ok(fonts.Chinese.some(name => linux ? name === 'Noto Sans CJK SC' : name.startsWith('Microsoft YaHei')),
+      `Use the platform CJK font in the 125% answer: ${JSON.stringify(fonts)}`);
+    if (!linux) assert.ok(fonts.Latin.some(name => name.startsWith('Segoe UI')),
+      `Use Segoe UI for Latin text in the 125% answer: ${JSON.stringify(fonts)}`);
+    console.log(`125% answer fonts: ${JSON.stringify(fonts)}`);
+  } finally {
+    await readingCss.detach();
+  }
   await captureZoomedWindow(page, '-reading-table-125');
   const scrollTable = progress => wideScroll.evaluate(async (element, progress) => {
     const cells = [...element.querySelectorAll('tr > :first-child')];
