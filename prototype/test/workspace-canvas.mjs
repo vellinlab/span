@@ -347,6 +347,29 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   } finally {
     await fittedPage.dispose();
   }
+  const display = await page.context().newCDPSession(page);
+  const originalRaster = await firstPage.elementHandle();
+  const originalDensity = await page.evaluate(() => devicePixelRatio);
+  const originalWidth = await originalRaster.evaluate(canvas => canvas.width);
+  const layoutWidth = await originalRaster.evaluate(canvas => parseFloat(canvas.style.width));
+  try {
+    // Change display density without changing the viewport's CSS dimensions.
+    await display.send('Emulation.setDeviceMetricsOverride', { width: 0, height: 0, mobile: false, deviceScaleFactor: 2 });
+    await page.waitForFunction(density => devicePixelRatio > density, originalDensity);
+    await page.waitForFunction(previous => !previous.isConnected && previous.width === 0, originalRaster);
+    assert.deepEqual(await pdfReader.evaluate(reader => [reader.clientWidth, reader.clientHeight]), [fitWidth, fitHeight]);
+    const raster = await firstPage.evaluate(canvas => ({ width: canvas.width, layoutWidth: parseFloat(canvas.style.width) }));
+    assert.equal(raster.layoutWidth, layoutWidth, 'A denser display preserves the fitted page width.');
+    assert.equal(raster.width, Math.ceil(layoutWidth * 2), 'The PDF is repainted at the new display density.');
+    assert.deepEqual(await pixel(firstPage), first, 'The denser raster still shows the same PDF page.');
+  } finally {
+    await display.send('Emulation.clearDeviceMetricsOverride');
+    await display.detach();
+    await originalRaster.dispose();
+  }
+  await page.waitForFunction(({ width, density }) => devicePixelRatio === density &&
+    document.querySelector('.pdf-paper canvas')?.width === width, { width: originalWidth, density: originalDensity });
+  console.log('Verified that the PDF follows display density without changing the fitted layout.');
   await nextPage.click();
   const secondPage = preview.locator('canvas[aria-label="PDF 第 2 页"]');
   await secondPage.waitFor();
