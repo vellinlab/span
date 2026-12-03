@@ -324,6 +324,7 @@ try {
         $result = switch ($command) {
             'position' { $driver.Position(); 'positioned' }
             'frame' { $driver.Frame() }
+            'timestamped-frame' { [pscustomobject]@{ frame = $driver.Frame(); shownAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() } }
             'cpu' { [SpanScroll]::Cpu() }
             'resources-start' { $driver.StartResources([int]$target); 'sampling' }
             'resources-stop' { [pscustomobject]@{ samples = $driver.StopResources() } }
