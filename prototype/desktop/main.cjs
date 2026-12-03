@@ -11,6 +11,7 @@ const { saveWorkspaceText } = require('./workspace-save.cjs');
 const root = path.resolve(__dirname, '..');
 const binary = process.platform === 'win32' ? 'span-workbench-core.exe' : 'span-workbench-core';
 const demo = process.argv.includes('--demo');
+const requestedTerminalRenderer = app.commandLine.getSwitchValue('terminal-renderer');
 const allowed = new Set([
   'agent.start', 'agent.send', 'agent.close', 'agent.kiloGoal', 'agent.acpChildHistory',
   'terminal.start', 'terminal.write', 'terminal.resize', 'terminal.ack', 'terminal.close',
@@ -254,10 +255,23 @@ ipcMain.handle('span:workspace', (event, choose) => {
     windowsPty: process.platform === 'win32'
       ? { backend: 'conpty', buildNumber: Number(release().split('.')[2]) || undefined }
       : undefined,
-    terminalRenderer: app.commandLine.getSwitchValue('terminal-renderer') === 'dom' ? 'dom' : 'auto',
+    terminalRenderer: ['dom', 'webgl'].includes(requestedTerminalRenderer) ? requestedTerminalRenderer : 'auto',
   };
   return dialog.showOpenDialog(window, { properties: ['openDirectory'] })
     .then(result => result.filePaths[0] ?? null);
+});
+
+ipcMain.handle('span:terminal-uses-webgl', async event => {
+  if (!trusted(event)) throw new Error('无效的工作台请求。');
+  try {
+    const { auxAttributes } = await app.getGPUInfo('complete');
+    // Chromium can report WebGL as enabled even when ANGLE is using SwiftShader.
+    const renderer = auxAttributes?.glRenderer ?? '';
+    return !auxAttributes?.softwareRendering &&
+      !/swiftshader|llvmpipe|softpipe|software rasterizer|microsoft basic render driver/i.test(renderer);
+  } catch {
+    return false;
+  }
 });
 
 ipcMain.handle('span:workspace-identity', async (event, directory) => {

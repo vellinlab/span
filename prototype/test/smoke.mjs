@@ -19,7 +19,7 @@ const app = await electron.launch({
   args: [
     '--demo',
     ...(linux && !verifySandbox ? ['--no-sandbox'] : []),
-    ...(exerciseWebgl ? ['--use-gl=angle', '--use-angle=swiftshader']
+    ...(exerciseWebgl ? ['--use-gl=angle', '--use-angle=swiftshader', '--terminal-renderer=webgl']
       : [linux ? '--disable-webgl' : '--terminal-renderer=dom']),
   ],
   env: { ...process.env, SPAN_PREVIEW_PROFILE: profile, SPAN_PREVIEW_STREAM_GATE: profile },

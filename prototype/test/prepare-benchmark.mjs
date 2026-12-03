@@ -88,8 +88,9 @@ try {
       }) : undefined;
     const graphics = /^--open-terminal-(?:dom|webgl)$/.test(command)
       ? (await system.send('SystemInfo.getInfo')).gpu : undefined;
+    const automaticWebgl = graphics ? await page.evaluate(() => window.span.terminalUsesWebgl()) : undefined;
     console.log(JSON.stringify({ processes: processes.processInfo.map(({ id, type }) => ({ id, type })),
-      heap, dom, mounted, terminal, graphics }));
+      heap, dom, mounted, terminal, graphics, automaticWebgl }));
   }
 } finally {
   await browser.close();
