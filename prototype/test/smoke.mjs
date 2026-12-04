@@ -2474,21 +2474,38 @@ try {
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-usage-compact.png') });
   await specificQuota.press('Enter');
   await weekly.waitFor();
-  assert.ok(await weekly.evaluate(meter => {
+  const quotaDetailFits = () => weekly.evaluate(meter => {
     const quota = meter.closest('.quota');
-    const name = quota.querySelector('.quota-name');
-    const period = quota.querySelector('.quota-period');
+    const name = quota.querySelector('.quota-label');
+    const period = quota.querySelector('.quota-meta span');
+    const reset = quota.querySelector('.quota-meta time');
     const percent = quota.querySelector('.usage-value');
     const outer = quota.closest('.agent-panel-content');
+    const textRange = document.createRange();
+    textRange.selectNodeContents(name);
+    const lines = [...textRange.getClientRects()];
     const nameBox = name.getBoundingClientRect();
-    const periodBox = period.getBoundingClientRect();
     const valueBox = percent.getBoundingClientRect();
-    return quota.dataset.nearLimit === 'true' && name.scrollWidth > name.clientWidth
-      && name.closest('.quota-label').title === meter.getAttribute('aria-label')
-      && periodBox.left > nameBox.right && valueBox.left > periodBox.right && nameBox.height === valueBox.height
+    const meterBottom = meter.getBoundingClientRect().bottom;
+    return quota.dataset.nearLimit === 'true' && lines.length > 1
+      && lines.every(line => line.left >= nameBox.left - 1 && line.right <= nameBox.right + 1)
+      && name.title === meter.getAttribute('aria-label') && name.textContent.endsWith('连续交付窗口')
+      && valueBox.left > nameBox.right && Math.abs(valueBox.top - nameBox.top) <= 1
+      && period.getBoundingClientRect().top >= meterBottom && reset.getBoundingClientRect().top >= meterBottom
       && outer.scrollWidth === outer.clientWidth && meter.value === 8;
-  }), 'A long quota name truncates without clipping its period or remaining percentage');
+  });
+  assert.ok(await quotaDetailFits(), 'A long quota title wraps within the detail, with the amount aligned and timing below.');
   assert.equal(await weekly.locator('..').locator('time').getAttribute('datetime'), new Date(1795670400000).toISOString());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  try {
+    await page.waitForFunction(() => Math.abs(innerWidth - 592) <= 2);
+    assert.ok(await quotaDetailFits(), 'The complete quota title and timing also fit at 125%.');
+    await weekly.locator('..').scrollIntoViewIfNeeded();
+    await captureZoomedWindow(page, '-usage-specific-expanded-125');
+  } finally {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+    await page.waitForFunction(() => Math.abs(innerWidth - 740) <= 2);
+  }
   const closeUsage = usage.getByRole('button', { name: '关闭面板' });
   const refreshUsage = usage.getByRole('button', { name: '刷新用量' });
   const usageDetails = usage.getByRole('group', { name: '用量明细' });
