@@ -21,8 +21,10 @@ try {
       const { left, width } = rail.getBoundingClientRect();
       const bubble = [...rail.querySelectorAll('.user-message')].at(-1);
       const cell = [...rail.querySelectorAll('.agent-reply .table-scroll td:first-child')].at(-1);
+      const message = cell.closest('.message');
       return { left, width, bubbleWidth: getComputedStyle(bubble).maxWidth,
-        cellPadding: getComputedStyle(cell).paddingInlineEnd, containment: getComputedStyle(rail).contain };
+        cellPadding: getComputedStyle(cell).paddingInlineEnd, railContainment: getComputedStyle(rail).contain,
+        containment: getComputedStyle(message).contain };
     });
     console.log(JSON.stringify(geometry));
   } else if (command === '--reading-performance') {

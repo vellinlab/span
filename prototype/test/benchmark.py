@@ -532,6 +532,7 @@ def trace_reading_resize(app, browser, chromium_roles, win, origin, widths, expe
         xdo("windowsize", win.id, width, 800)
         layout = json.loads(subprocess.check_output(
             [*browser, "--reading-geometry", str(width)], text=True, timeout=24))
+        assert layout["railContainment"] == "none", "Containment must leave the virtual scroll rail open."
         containment = layout.pop("containment")
         assert containment == expected_containment, f"Expected layout containment {expected_containment}, got {containment}."
         time.sleep(.16)
@@ -927,7 +928,7 @@ elif WIDGET_SOCKET == "--sidebar":
            for run in report["runs"]):
         raise SystemExit("The sidebar divider variants produced different desktop frames.")
 elif WIDGET_SOCKET == "--transcript-layout":
-    report["comparison"] = "Same Electron runtime, with and without layout containment on the reading column"
+    report["comparison"] = "Same Electron runtime, with and without layout containment on message rows"
     report["commits"] = {
         "baseline": Path("/artifacts/transcript-layout-baseline-commit.txt").read_text().strip(),
         "candidate": os.environ["SPAN_BENCHMARK_COMMIT"],
