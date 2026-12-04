@@ -225,8 +225,10 @@ export const TerminalPanel = memo(function TerminalPanel({
     let closed = false;
     host.dataset.renderer = 'dom';
     if (renderer !== 'dom') {
-      import('@xterm/addon-webgl').then(({ WebglAddon }) => {
-        if (closed) return;
+      const useWebgl = renderer === 'webgl' ? Promise.resolve(true) : window.span.terminalUsesWebgl();
+      useWebgl.then(enabled => enabled && !closed && import('@xterm/addon-webgl')).then(module => {
+        if (!module || closed) return;
+        const { WebglAddon } = module;
         const webgl = new WebglAddon();
         try {
           terminal.loadAddon(webgl);

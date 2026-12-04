@@ -206,6 +206,7 @@ def terminal_memory(pid, browser, phase):
     return roles, {key: measurement[key] for key in ("Pss", "Rss", "Private_Dirty", "by_role")} | {
         "js_heap_bytes": snapshot["heap"], "dom": snapshot["dom"],
         "terminal": snapshot.get("terminal"), "graphics": snapshot.get("graphics"),
+        "automatic_webgl": snapshot.get("automaticWebgl"),
     }
 
 
@@ -545,7 +546,9 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
             args.extend(["--use-gl=angle", "--use-angle=swiftshader"])
         elif electron:
             args.append("--disable-gpu")
-        if electron and terminal_renderer != "webgl":
+        if terminal_renderer == "webgl":
+            args.append("--terminal-renderer=webgl")
+        elif electron and terminal_renderer is None:
             args.append("--terminal-renderer=dom")
         if animate_scroll:
             args.append("--enable-smooth-scrolling")
@@ -623,6 +626,10 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                     raise RuntimeError(f"{name}: the terminal stream did not start")
                 if terminal_renderer and not try_until(lambda: terminal_marker(quiet_terminal["terminal"]) > 100, 5):
                     raise RuntimeError(f"{name}: the terminal stream did not paint its marker")
+                if terminal_renderer and "SwiftShader" not in quiet_terminal["graphics"]["auxAttributes"]["glRenderer"]:
+                    raise RuntimeError(f"{name}: expected the same software GPU in both terminal trials")
+                if terminal_renderer and quiet_terminal["automatic_webgl"] is not False:
+                    raise RuntimeError(f"{name}: the default terminal must choose DOM with SwiftShader")
                 time.sleep(.35)
                 if scroll_trace:
                     pos = origin()
@@ -847,7 +854,7 @@ elif WIDGET_SOCKET == "--catalog":
 else:
     terminal_comparison = WIDGET_SOCKET == "--terminal-renderers"
     if terminal_comparison:
-        report["comparison"] = "Same Electron binary and SwiftShader backend, DOM or xterm WebGL"
+        report["comparison"] = "Same Electron and SwiftShader, automatic terminal selection or explicit xterm WebGL"
         targets = [(renderer, PREVIEW, renderer) for renderer in ("dom", "webgl", "webgl", "dom")]
     else:
         report["baseline"] = "Span 0.1.0 EL8 x86_64"
