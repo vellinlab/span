@@ -528,7 +528,8 @@ def trace_scroll(app, browser, chromium_roles, area):
             "captures": sum(entry["captures"] for entry in samples), "samples": samples, "bursts": bursts}
 
 
-def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, sidebar_drag=False):
+def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, sidebar_drag=False,
+              natural_reclaim=False):
     electron = scroll_trace or sidebar_drag or name == "prototype" or terminal_renderer is not None
     with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
         workspace = Path(tmp)
@@ -708,7 +709,22 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                             raise RuntimeError(f"{name}: expected renderer and output after the interaction")
                         record["terminal_marker_pixels"] = marker
                     _, after_close = terminal_memory(app.pid, browser, "--close-terminal")
-                    time.sleep(2)
+                    if natural_reclaim:
+                        closed_at = time.monotonic()
+                        checkpoints = []
+                        # Read kernel counters during the idle interval without asking Chromium to do work.
+                        with ResourceSampler(app.pid, chromium_roles) as reclaim:
+                            for second in (2, 10, 30, 60):
+                                time.sleep(max(0, closed_at + second - time.monotonic()))
+                                checkpoints.append({
+                                    "elapsed_ms": round((time.monotonic() - closed_at) * 1000, 2),
+                                    **stats(app.pid, chromium_roles),
+                                })
+                        record["natural_terminal_reclaim"] = {
+                            "checkpoints": checkpoints, "resource_usage": reclaim.report(),
+                        }
+                    else:
+                        time.sleep(2)
                     _, after_settle = terminal_memory(app.pid, browser, "--snapshot")
                     _, after_diagnostic_gc = terminal_memory(app.pid, browser, "--collect-heap")
                     record["terminal_memory_kib"] = {
@@ -716,13 +732,15 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                         "open_idle": quiet_terminal,
                         "active": active_terminal,
                         "closed": after_close,
-                        "settled_2s": after_settle,
+                        "settled_60s" if natural_reclaim else "settled_2s": after_settle,
                         "after_diagnostic_gc": after_diagnostic_gc,
                     }
-                print(json.dumps({**record, "resource_usage": {
+                summary = {key: value for key, value in record.items() if key != "natural_terminal_reclaim"}
+                summary["resource_usage"] = {
                     name: {key: value for key, value in phase.items() if key != "samples"}
                     for name, phase in record["resource_usage"].items()
-                }}), flush=True)
+                }
+                print(json.dumps(summary), flush=True)
                 return record
             except Exception:
                 log.seek(0)
@@ -849,6 +867,9 @@ else:
     if terminal_comparison:
         report["comparison"] = "Same Electron binary and SwiftShader backend, DOM or xterm WebGL"
         targets = [(renderer, PREVIEW, renderer) for renderer in ("dom", "webgl", "webgl", "dom")]
+    elif WIDGET_SOCKET == "--terminal-reclaim":
+        report["comparison"] = "Two fresh profiles, inactive renderer for 60 seconds after terminal close"
+        targets = [(*NEXT, None)] * 2
     else:
         report["baseline"] = "Span 0.1.0 EL8 x86_64"
         targets = [(name, binary, None) for name, binary in (BASE, NEXT, NEXT, BASE)]
@@ -860,7 +881,8 @@ else:
         "cpu": "Process-tree CPU time including reaped children divided by wall-clock phase duration",
     }
     for name, binary, renderer in targets:
-        report["runs"].append(benchmark(name, binary, terminal_renderer=renderer))
+        report["runs"].append(benchmark(name, binary, terminal_renderer=renderer,
+                                        natural_reclaim=WIDGET_SOCKET == "--terminal-reclaim"))
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
     if any(run["resize_error"] or not run["resize_visible"] or not run["scroll"] for run in report["runs"]):
         raise SystemExit("One or more interactive runs did not reach their expected resize or paint.")
