@@ -1398,9 +1398,9 @@ function App() {
             openDirectory={openDirectory} openFile={readPreview} />)}
         <div className="sidebar-footer">
           <nav className="sidebar-tools" aria-label="工作台面板">
-            <button aria-label="会话" aria-pressed={tab === 'sessions'} onClick={() => selectSidebarTab('sessions')}>
+            <button aria-label="会话" title="会话" aria-pressed={tab === 'sessions'} onClick={() => selectSidebarTab('sessions')}>
               <SquarePen size={16} aria-hidden="true" /><span className="sidebar-tool-label">会话</span></button>
-            <button aria-label="文件" aria-pressed={tab === 'files'} onClick={() => selectSidebarTab('files')}>
+            <button aria-label="文件" title="文件" aria-pressed={tab === 'files'} onClick={() => selectSidebarTab('files')}>
               <Folder size={16} aria-hidden="true" /><span className="sidebar-tool-label">文件</span></button>
             {connection === 'ready' && api?.accountQuota && <SidebarQuota provider={backendName} account={work.usage.account}
               refreshing={work.usageRefreshing} expanded={accountPanel} onSelect={onAgentMenuSelect} />}

@@ -422,8 +422,12 @@ p { margin-block: 0 12px; }
   .sidebar-quota-value { display: none; }
 }
 @container sidebar-footer (max-width: 154px) {
+  .sidebar nav.sidebar-tools button:not(.sidebar-quota) { padding-inline: 4px; }
+}
+@container sidebar-footer (max-width: 144px) {
   .sidebar-tools:has(.sidebar-quota) .sidebar-tool-label { display: none; }
 }
+.sidebar-tool-label { white-space: nowrap; }
 .sidebar-tools button[aria-pressed="true"] { background: var(--selected); color: var(--foreground); }
 .archive-toggle { margin-inline-start: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .archive-toggle > svg { display: none; }

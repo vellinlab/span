@@ -3671,6 +3671,19 @@ try {
       preview: pane.offsetWidth,
     }));
     const compactColumns = await splitColumns();
+    const narrowSidebarTools = sidebar.getByRole('navigation', { name: '工作台面板' });
+    for (const label of ['会话', '文件']) {
+      await narrowSidebarTools.getByRole('button', { name: label, exact: true }).getByText(label).waitFor();
+    }
+    assert.ok(await narrowSidebarTools.evaluate(tools => {
+      const footer = tools.getBoundingClientRect();
+      return [...tools.querySelectorAll('button')].every(button => {
+        const bounds = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+        return bounds.left >= footer.left && bounds.right <= footer.right + 1
+          && bounds.width >= 24 && bounds.height >= 24 && button.contains(hit);
+      });
+    }), 'Sidebar navigation and the subscription ring remain separate and reachable at 125%.');
     const oldSidebar = await page.addStyleTag({ content:
       '.workbench[data-side-preview] .sidebar { width: 205px; min-width: 190px; }' });
     try {
