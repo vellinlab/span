@@ -51,10 +51,17 @@ export function restorePreviewPosition(reader, { top, left, anchor }) {
         : wrap ? code.children[anchor.index] : code;
       if (block) {
         const rect = block.getBoundingClientRect();
-        const lineHeight = parseFloat(getComputedStyle(block).lineHeight);
+        const lineHeight = wrap === false ? parseFloat(getComputedStyle(block).lineHeight) : 0;
         const lineOffset = wrap === false ? anchor.index * lineHeight : 0;
-        const offset = wrap === undefined ? anchor.offset
-          : Math.max(anchor.offset, 1 - (wrap ? rect.height : lineHeight));
+        const height = wrap === false ? lineHeight : rect.height;
+        let offset = anchor.offset;
+        if (wrap !== undefined) {
+          offset = Math.max(offset, 1 - height);
+        } else if (offset <= -height) {
+          // Keep the last visual line readable when the former offset no longer fits in the block.
+          const leading = parseFloat(getComputedStyle(block).lineHeight);
+          offset = Math.min(leading > 0 ? leading : 1, height) - height;
+        }
         top = reader.scrollTop + rect.top + lineOffset - reader.getBoundingClientRect().top - offset;
       }
     }
