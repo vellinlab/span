@@ -18,9 +18,7 @@ function UsageMeter({ label, heading = label, period, resetTime, amount, valueTe
   const fullLabel = period ? `${label} · ${period}` : label;
   return <div className="quota" data-near-limit={nearLimit ?? (showMeter && value >= max * 0.9)}>
     <div className="quota-heading">
-      <span className="quota-label" title={fullLabel}>
-        <span className="quota-name">{heading}</span>{period && <span className="quota-period">· {period}</span>}
-      </span>
+      <span className="quota-label" title={fullLabel}>{heading}</span>
       <span className="usage-value">{amount}</span>
       {resetTime}
     </div>
@@ -50,11 +48,15 @@ function AccountQuotaMeter({ limit, compact }) {
   const percentage = `${number.format(remaining)}%`;
   const period = quotaPeriod(limit.windowMinutes);
   const specific = limit.scope === 'specific';
+  const detail = specific && period ? <div className="quota-meta">
+    <span>{period}</span>
+    {resetTime}
+  </div> : resetTime;
   return <UsageMeter label={specific ? limit.label : period || limit.label}
     period={specific ? period : undefined} resetTime={compact ? resetTime : undefined}
     amount={compact ? percentage : `剩余 ${percentage}`} valueText={`剩余 ${percentage}`}
     value={remaining} max={100} nearLimit={remaining <= 10}>
-    {!compact && resetTime}
+    {!compact && detail}
   </UsageMeter>;
 }
 
