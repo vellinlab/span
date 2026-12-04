@@ -261,6 +261,7 @@ try {
     const grip = document.querySelector('.sidebar-grip');
     return grip.parentElement.offsetWidth === expected && Number(grip.getAttribute('aria-valuenow')) === expected;
   }, original + 56);
+  await checkAlignment(page);
   assert.ok(await grip.evaluate(element => {
     const mark = getComputedStyle(element, '::after');
     return element.dataset.dragging === 'true' && mark.content !== 'none' &&
@@ -301,6 +302,7 @@ try {
   }
   await grip.dblclick();
   assert.equal(Math.round((await sidebar.boundingBox()).width), original);
+  await checkAlignment(page);
   console.log('Verified sidebar drag, rollback on lost capture, and double-click reset.');
   if (verifySandbox) {
     const rendererPid = await app.evaluate(({ app, BrowserWindow }) => {
