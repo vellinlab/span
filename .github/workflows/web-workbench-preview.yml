@@ -125,6 +125,7 @@ jobs:
             reasoning-following:fec399648c3366d3b5d0c54ff8bb988b94edab96 \
             reasoning-index:21265c804bf11dc827c957c83e0717568e432a89 \
             reasoning-refresh:18d61e43868b6fb7a55941ef9d4933ad7c53a799 \
+            markdown-preview-parking:9b326a7e0593554229319c80e3346c6e9619a6a8 \
             grouped-history:61fd4ff8aa9a25663864f9191c40c60090533e96 \
             terminal:"$TERMINAL_RENDERER_BASELINE" \
             terminal-cover:"$TERMINAL_COVER_BASELINE" \

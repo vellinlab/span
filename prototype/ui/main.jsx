@@ -1608,8 +1608,7 @@ function App() {
               }} onError={() => {
                 setPreview(current => current?.scope === preview.scope ? { ...current, blob: undefined, imageError: true } : current);
               }} />
-              : preview.kind === 'markdown' ? <FileMarkdown text={preview.data} parked={Boolean(preview.parked)}
-                preserveSelection={preview.preserveSelection} onBodyReady={restoreTextPosition} />
+              : preview.kind === 'markdown' ? <FileMarkdown text={preview.data} onBodyReady={restoreTextPosition} />
               : documentKinds.has(preview.kind) ? !preview.parked && <Suspense fallback={<p role="status">正在打开文档…</p>}>
                 {preview.kind === 'pdf' ? <PdfPreview data={preview.data} view={preview.view ?? initialDocumentView} update={updateDocumentView}
                   scroll={previewReader} onScroll={rememberPreviewScroll} onReady={restoreDocumentPosition} />

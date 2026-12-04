@@ -108,6 +108,11 @@ taskset -c "$pressure_cpu" /artifacts/node prototype/test/startup-loading.mjs \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/terminal-pressure.mjs /artifacts/linux/resources/app/bin/span-workbench-core \
     /artifacts/span-workbench-pty-baseline | tee /artifacts/terminal-pressure.json
 resource_result=0
+SPAN_RESOURCE_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
+taskset -c "$pressure_cpu" /artifacts/node prototype/test/resource-isolation.mjs \
+    /artifacts/linux/span-preview /artifacts/markdown-preview-parking.json \
+    /artifacts/markdown-preview-parking-baseline/span-preview "$(cat /artifacts/markdown-preview-parking-baseline-commit.txt)" \
+    --compare-parked-markdown-preview || resource_result=$?
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/resource-isolation.mjs \
     /artifacts/linux/span-preview /artifacts/resource-isolation.json \
     /artifacts/terminal-baseline/span-preview "$(cat /artifacts/terminal-baseline-commit.txt)" \
