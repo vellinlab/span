@@ -127,6 +127,7 @@ jobs:
             reasoning-refresh:18d61e43868b6fb7a55941ef9d4933ad7c53a799 \
             grouped-history:61fd4ff8aa9a25663864f9191c40c60090533e96 \
             terminal:"$TERMINAL_RENDERER_BASELINE" \
+            terminal-park:60460bc4315041acbb7f080b9411a12f71f8c6f3 \
             terminal-cover:"$TERMINAL_COVER_BASELINE" \
             terminal-window:"$TERMINAL_WINDOW_BASELINE" \
             terminal-collapse:"$TERMINAL_COLLAPSE_BASELINE"
@@ -200,6 +201,7 @@ jobs:
             /tmp/span-workbench-artifacts/startup-loading-baseline-commit.txt
             /tmp/span-workbench-artifacts/grouped-history-baseline-commit.txt
             /tmp/span-workbench-artifacts/terminal-window-baseline-commit.txt
+            /tmp/span-workbench-artifacts/terminal-park-baseline-commit.txt
             /tmp/span-workbench-artifacts/terminal-collapse-baseline-commit.txt
             /tmp/span-workbench-artifacts/streaming-output-baseline-commit.txt
             /tmp/span-workbench-artifacts/reasoning-baseline-commit.txt
