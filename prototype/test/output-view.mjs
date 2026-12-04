@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright';
 
-const [candidate, screenshot, baseline] = process.argv.slice(2);
+const [candidate, screenshot, baseline, mode] = process.argv.slice(2);
 const lastLine = 'warning: 已核对全部命令输出。';
 const shortResult = '  发现一项配置异常。\n' + '  保留后续检查记录。\n'.repeat(18);
 const fullCommand = [
@@ -13,9 +13,9 @@ const fullCommand = [
   '    --include-summary',
 ].join('\n');
 
-async function check(binary, legacy, screenshot) {
+async function check(binary, legacy, screenshot, comparison) {
   const profile = await mkdtemp(join(tmpdir(), 'span-output-'));
-  let app;
+  let app, monitor;
   try {
     app = await electron.launch({
       executablePath: binary,
@@ -39,6 +39,8 @@ async function check(binary, legacy, screenshot) {
     await timeline.getByText('检查已结束。', { exact: true }).waitFor();
     assert.equal(await command.locator('pre').count(), 0);
     assert.equal(await summary.locator('.card-failure-preview').count(), 0);
+    if (comparison) monitor = await comparison.monitor(app, page);
+    const beforeOpen = await monitor?.snapshot();
     await summary.click();
     const viewport = command.locator('pre');
     await viewport.waitFor();
@@ -97,6 +99,14 @@ async function check(binary, legacy, screenshot) {
     await lines.getByText('feature_08191.rs', { exact: false }).waitFor();
     assert.equal(await timeline.evaluate(element => element.scrollTop), outerPosition);
     const next = navigation.getByRole('button', { name: '下一段' });
+    if (comparison) {
+      await viewport.evaluate(element => element.scrollTo({ top: 0, left: 0 }));
+      await lines.getByText('prepare', { exact: false }).waitFor();
+      const paging = await comparison.pageOutput(page, viewport, navigation, monitor);
+      await summary.press('Enter');
+      await viewport.waitFor({ state: 'detached' });
+      return { beforeOpen, ...paging, afterClose: await monitor.snapshot() };
+    }
     await next.click();
     await lines.getByText('feature_08192.rs', { exact: false }).waitFor();
     await navigation.getByText('8193–16384 行', { exact: true }).waitFor();
@@ -247,11 +257,20 @@ async function check(binary, legacy, screenshot) {
     return { mountedAtStart, mountedAtEnd, restoredPage: saved.page + 1,
       restoredScroll: { top: saved.top, left: saved.left }, rawLines: 20_001, rawCharacters: raw.length };
   } finally {
-    await app?.close();
-    await rm(profile, { recursive: true, force: true, maxRetries: 3 });
+    try {
+      await monitor?.close();
+    } finally {
+      await app?.close();
+      await rm(profile, { recursive: true, force: true, maxRetries: 3 });
+    }
   }
 }
 
-const prior = baseline ? await check(baseline, true, screenshot?.replace(/\.png$/, '-before.png')) : undefined;
-const current = await check(candidate, false, screenshot);
-console.log(JSON.stringify({ platform: process.platform, prior, current }, null, 2));
+if (mode === '--compare-line-offsets') {
+  const comparison = await import('./output-line-offsets.mjs');
+  await comparison.compare(baseline, candidate, check);
+} else {
+  const prior = baseline ? await check(baseline, true, screenshot?.replace(/\.png$/, '-before.png')) : undefined;
+  const current = await check(candidate, false, screenshot);
+  console.log(JSON.stringify({ platform: process.platform, prior, current }, null, 2));
+}
