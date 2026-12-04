@@ -175,6 +175,34 @@ async function verifyCanvasDraftIsolation(page, editor, rename) {
   }
 }
 
+async function verifyWrappedCodeReuse(page, show, resume) {
+  const session = await page.context().newCDPSession(page);
+  const collect = async () => (await session.send('Profiler.takePreciseCoverage')).result;
+  await session.send('Debugger.enable');
+  await session.send('Profiler.enable');
+  await session.send('Profiler.startPreciseCoverage', { callCount: true });
+  try {
+    await show();
+    const chunk = (await collect()).find(script => /\/assets\/code-file-[^/]+\.js$/.test(script.url));
+    assert.ok(chunk, 'Opening the Canvas reader executes the packaged code preview.');
+    const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: chunk.scriptId });
+    const line = /className:\s*["']code-line["']/.exec(scriptSource);
+    assert.ok(line, 'Locate the wrapped line renderer in the packaged code preview.');
+    const [renderLine] = chunk.functions.map(fn => fn.ranges[0])
+      .filter(range => range.count >= 240 && range.startOffset <= line.index && range.endOffset > line.index);
+    assert.ok(renderLine, 'The initial render builds the wrapped source lines.');
+
+    await resume();
+    const resumed = (await collect()).find(script => script.scriptId === chunk.scriptId);
+    const calls = resumed?.functions.find(fn => fn.ranges[0].startOffset === renderLine.startOffset)?.ranges[0].count ?? 0;
+    assert.equal(calls, 0, 'Parking and restoring the Canvas keeps the existing wrapped layout.');
+    console.log(`Verified Canvas park and restore reuse ${renderLine.count} wrapped lines.`);
+  } finally {
+    await session.send('Profiler.stopPreciseCoverage');
+    await session.detach();
+  }
+}
+
 export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspace, screenshot) {
   await verifyBinaryPreviewTransfer(app, page, workspace);
   const captureZoomed = async suffix => {
@@ -1777,10 +1805,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await positionSourceLine();
   assert.equal(await readingLine(), 240, 'Start the Canvas conversion at the chosen source line in the narrow preview.');
   await editInCanvas.press('Enter');
-  await showCanvasReader.press('Enter');
-  await highlightedLine.waitFor();
-  assert.equal(await readingLine(), 240);
-  await resumeCanvas(highlightedLine);
+  await verifyWrappedCodeReuse(page, async () => {
+    await showCanvasReader.press('Enter');
+    await highlightedLine.waitFor();
+    assert.equal(await readingLine(), 240);
+  }, () => resumeCanvas(highlightedLine));
   assert.equal(await readingLine(), 240, 'Resuming a Canvas preview preserves its first visible source line.');
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
 
