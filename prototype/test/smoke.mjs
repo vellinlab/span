@@ -337,7 +337,8 @@ try {
 
   await page.getByRole('button', { name: '文件', exact: true }).click();
   await page.getByRole('button', { name: 'README.md' }).click();
-  await page.locator('.preview .prose').waitFor();
+  const previewHeading = page.locator('.preview').getByRole('heading', { name: 'Span 工作台预览', exact: true });
+  await previewHeading.waitFor();
   await checkAlignment(page);
   const splitWindow = await app.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows()[0];
@@ -389,14 +390,35 @@ try {
     return pane.style.getPropertyValue(property) && read(pane) !== '49%' &&
       read(pane.querySelector('.preview-content')) === '49%' && read(grip.closest('.workspace-area')) === '49%';
   }), 'The dragged width applies only to the preview pane.');
-  await captureZoomedWindow(page, '-conversation-gutters-125');
+  const verifyPreviewFrame = async png => {
+    const area = await previewHeading.evaluate(heading => {
+      const { left, top, right, bottom } = heading.getBoundingClientRect();
+      return { left, top, right, bottom, viewportWidth: innerWidth };
+    });
+    const visibleTextPixels = await app.evaluate(({ nativeImage }, { png, area }) => {
+      const image = nativeImage.createFromBuffer(Buffer.from(png, 'base64'));
+      const scale = image.getSize().width / area.viewportWidth;
+      const x = Math.ceil(area.left * scale);
+      const y = Math.ceil(area.top * scale);
+      const width = Math.floor(area.right * scale) - x;
+      const height = Math.floor(area.bottom * scale) - y;
+      const pixels = image.crop({ x, y, width, height }).toBitmap();
+      let bright = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] > 140 && pixels[i + 1] > 140 && pixels[i + 2] > 140) bright++;
+      }
+      return bright;
+    }, { png, area });
+    assert.ok(visibleTextPixels >= 30, 'The resized frame must contain the rendered Markdown heading.');
+  };
+  await captureZoomedWindow(page, '-conversation-gutters-125', verifyPreviewFrame);
   if (screenshot) {
     const previous = await page.addStyleTag({ content:
       '.reading-column { --reading-gutter: clamp(16px, 4vw, 40px); }' });
     try {
       const previousWidth = await transcript.locator('.reading-column').evaluate(element => element.getBoundingClientRect().width);
       assert.ok(wideSplit.reading - previousWidth >= 35, 'The same split gives the conversation more reading space.');
-      await captureZoomedWindow(page, '-conversation-gutters-125-before');
+      await captureZoomedWindow(page, '-conversation-gutters-125-before', verifyPreviewFrame);
     } finally {
       await previous.evaluate(element => element.remove());
     }
