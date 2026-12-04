@@ -9,7 +9,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
-import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
+import { captureWindowDesktop, dragWindowEdge, windowsFullWindowDrag } from './window-edge.mjs';
 import { windowsDesktopDriver } from './windows-desktop.mjs';
 
 const following = process.argv.includes('--following');
@@ -23,6 +23,7 @@ const streamedReasoning = reasoningDetails || process.argv.includes('--reasoning
 const [candidate, baseline, screenshot] = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
 const linux = process.platform === 'linux';
 const windows = process.platform === 'win32';
+const compareFullWindowDrag = process.argv.includes('--compare-full-window-drag');
 const deviceScaleFactor = Number(process.env.SPAN_TEST_DEVICE_SCALE ?? 1);
 const lastFragment = `追加记录 ${following ? '160' : '040'}。继续核对正在生成的结果。`;
 
@@ -155,10 +156,11 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
       await delay(60);
       const expected = await driver.request('frame');
       const nativeWidth = await driver.request('client-width');
+      const fullWindowDrag = await windowsFullWindowDrag();
+      const alternateMode = fullWindowDrag === 'On' ? 'Off' : 'On';
       const samples = [];
-      for (let index = 0; index < 24; index++) {
-        // Keep the button held at the final position in every sixth run.
-        const holdMs = index % 6 === 5 ? 250 : 45;
+      const alternateSamples = [];
+      const sampleDrag = async holdMs => {
         await setWidth(startWidth);
         await placeInTimeline(passage, 8);
         await settleFrame(page);
@@ -170,14 +172,27 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
         assert.equal(timing.width, finalWidth, 'The repeated drag must reach the calibrated width.');
         assert.ok(Number.isFinite(paint.shownAt) && Number.isFinite(paint.geometryAt) &&
           paint.frame === expected && paint.changes > 0,
-          `Drag ${index + 1} did not paint the calibrated transcript: ${JSON.stringify({ expected, initial, ...paint })}`);
+          `Drag did not paint the calibrated transcript: ${JSON.stringify({ expected, initial, ...paint })}`);
         assert.ok(paint.geometryAt >= timing.finalMoveAt && timing.geometryAt >= timing.finalMoveAt,
           'The native width and target viewport must follow the final mouse move.');
-        samples.push({ holdMs, finalMoveAt: timing.finalMoveAt, releaseAt: timing.releaseAt,
+        return { holdMs, finalMoveAt: timing.finalMoveAt, releaseAt: timing.releaseAt,
           nativeWidthAt: paint.geometryAt, viewportAt: timing.geometryAt, desktopAt: paint.shownAt,
           nativeWidthMs: paint.geometryAt - timing.finalMoveAt,
           viewportMs: timing.geometryAt - timing.finalMoveAt, desktopMs: paint.shownAt - timing.finalMoveAt,
-          captures: paint.captures, changes: paint.changes, initial });
+          captures: paint.captures, changes: paint.changes, initial };
+      };
+      for (let index = 0; index < 24; index++) {
+        // Every sixth run keeps the button held at the final position.
+        const holdMs = index % 6 === 5 ? 250 : 45;
+        samples.push(await sampleDrag(holdMs));
+        if (holdMs === 250 && compareFullWindowDrag) {
+          try {
+            await windowsFullWindowDrag(alternateMode);
+            alternateSamples.push(await sampleDrag(holdMs));
+          } finally {
+            await windowsFullWindowDrag(fullWindowDrag);
+          }
+        }
       }
       const ordinary = samples.filter(sample => sample.holdMs === 45);
       const extended = samples.filter(sample => sample.holdMs === 250);
@@ -191,9 +206,12 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
         viewport: group.filter(sample => sample.viewportAt < sample.releaseAt).length,
         desktop: group.filter(sample => sample.desktopAt < sample.releaseAt).length,
       });
-      return { nativeWidth, expected, samples, nativeWidthMs: summarize('nativeWidthMs'),
+      return { nativeWidth, expected, fullWindowDrag, samples, nativeWidthMs: summarize('nativeWidthMs'),
         viewportMs: summarize('viewportMs'), desktopMs: summarize('desktopMs'),
-        beforeRelease: { ordinary: beforeRelease(ordinary), extended: beforeRelease(extended) } };
+        beforeRelease: { ordinary: beforeRelease(ordinary), extended: beforeRelease(extended) },
+        alternateFullWindowDrag: compareFullWindowDrag ? {
+          mode: alternateMode, samples: alternateSamples, beforeRelease: beforeRelease(alternateSamples),
+        } : undefined };
     } finally {
       driver.close();
     }

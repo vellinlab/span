@@ -5,6 +5,15 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const winDriver = fileURLToPath(new URL('./window-edge-win.ps1', import.meta.url));
 
+export async function windowsFullWindowDrag(mode = 'Read') {
+  const { stdout } = await run('powershell.exe', ['-NoProfile', '-File', winDriver, '-FullWindowDrag', mode], { timeout: 15_000 });
+  const state = stdout.trim();
+  if (!['On', 'Off'].includes(state) || (mode !== 'Read' && state !== mode)) {
+    throw new Error(`Unexpected desktop full-window drag setting after ${mode}: ${state}`);
+  }
+  return state;
+}
+
 async function windowGeometry(app) {
   return app.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows()[0];
