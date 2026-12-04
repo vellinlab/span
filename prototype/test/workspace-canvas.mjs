@@ -1806,6 +1806,43 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await readingLine(), 240, 'Resuming at a different width preserves the first visible source line.');
   console.log(`Reused ${elements} highlighted preview elements and restored the source line at a different pane width.`);
 
+  const codeReadingOffset = () => highlightedLine.evaluate(mark => {
+    const row = mark.closest('[data-line]');
+    const reader = row.closest('.canvas-rendered, .preview-content');
+    return row.getBoundingClientRect().top - reader.getBoundingClientRect().top;
+  });
+  async function expectCodeReadingPosition(expectedOffset) {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await readingLine(), 240, 'Resizing the preview keeps the first visible source line.');
+    const offset = await codeReadingOffset();
+    assert.ok(Math.abs(offset - expectedOffset) <= 1, `Resizing keeps the line offset: ${expectedOffset} → ${offset}`);
+  }
+  async function narrowCodePane(expectedOffset) {
+    await grip.press('Home');
+    const reached = await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+    await reached.dispose();
+    await expectCodeReadingPosition(expectedOffset);
+  }
+  const readOnlyOffset = await codeReadingOffset();
+  await narrowCodePane(readOnlyOffset);
+  const bounds = await grip.boundingBox();
+  const dividerX = bounds.x + bounds.width / 2;
+  const dividerY = bounds.y + bounds.height / 2;
+  await page.mouse.move(dividerX, dividerY);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(dividerX - 150, dividerY, { steps: 6 });
+    const reached = await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 402);
+    await reached.dispose();
+    await expectCodeReadingPosition(readOnlyOffset);
+  } finally {
+    await page.mouse.up();
+  }
+  await expectCodeReadingPosition(readOnlyOffset);
+  await captureZoomed('-code-divider-reading');
+  await grip.dblclick();
+  await expectCodeReadingPosition(readOnlyOffset);
+
   const setCanvasViewport = async narrow => {
     await app.evaluate(({ BrowserWindow }, { narrow, wideSize }) => {
       const window = BrowserWindow.getAllWindows()[0];
@@ -1845,6 +1882,10 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     assert.equal(await readingLine(), 240);
   }, () => resumeCanvas(highlightedLine));
   assert.equal(await readingLine(), 240, 'Resuming a Canvas preview preserves its first visible source line.');
+  const canvasOffset = await codeReadingOffset();
+  await narrowCodePane(canvasOffset);
+  await grip.dblclick();
+  await expectCodeReadingPosition(canvasOffset);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
 
   const historyFile = 'workspace-history.md';
