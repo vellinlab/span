@@ -1283,7 +1283,8 @@ function App() {
     else if (!readingOverlay && !preview?.attachment) input.current?.focus();
   }
 
-  return <div className={`workbench${sidebarOpen ? '' : ' sidebar-collapsed'}`}>
+  return <div className={`workbench${sidebarOpen ? '' : ' sidebar-collapsed'}`}
+    data-side-preview={Boolean(preview && !preview.parked && !previewExpanded) || undefined}>
     <header className="topbar">
       <div className="brand">
         <img src="./span.svg" alt="" /><strong>Span</strong>
