@@ -1138,7 +1138,8 @@ if (compareParkedCanvas) {
   for (const format of ['code', 'markdown']) {
     for (const variant of ['baseline', 'candidate', 'candidate', 'baseline']) {
       trials.push(await trial(`canvas-${format}`, variant, variant === 'baseline' ? baselineBinary : binary));
-      await writeFile(reportPath, JSON.stringify({ platform: process.platform, baselineCommit, trials }, null, 2));
+      await writeFile(reportPath, JSON.stringify({ platform: process.platform, baselineCommit,
+        candidateCommit: process.env.SPAN_BENCHMARK_COMMIT, trials }, null, 2));
     }
   }
   process.exit(0);

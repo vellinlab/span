@@ -124,6 +124,7 @@ jobs:
             reasoning-details:4bbac893fab99dc4af1947521f0d27eb05c2b26a \
             reasoning-following:fec399648c3366d3b5d0c54ff8bb988b94edab96 \
             reasoning-index:21265c804bf11dc827c957c83e0717568e432a89 \
+            canvas-parking:5dd16ac82d83c51a287b5bc7e0c6b89bc254920a \
             grouped-history:61fd4ff8aa9a25663864f9191c40c60090533e96 \
             terminal:"$TERMINAL_RENDERER_BASELINE" \
             terminal-cover:"$TERMINAL_COVER_BASELINE" \
