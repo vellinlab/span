@@ -560,7 +560,9 @@ async function watchTerminalFit(page) {
 async function reflow(page, app, screenshot, capture, terminalFit) {
   const column = page.locator('.timeline .reading-column');
   const screen = page.locator('.terminal-canvas .xterm-screen');
-  const observation = await screen.evaluateHandle((element, staticGrid) => {
+  const terminalVisible = await screen.count() > 0;
+  const gridWidth = () => terminalVisible ? screen.evaluate(element => element.offsetWidth) : null;
+  const observation = terminalVisible ? await screen.evaluateHandle((element, staticGrid) => {
     const samples = [];
     let resizedAt;
     let sequence = 0;
@@ -579,7 +581,7 @@ async function reflow(page, app, screenshot, capture, terminalFit) {
     window.addEventListener('resize', remember);
     observer.observe(element);
     return { samples, stop() { observer.disconnect(); window.removeEventListener('resize', remember); } };
-  }, Boolean(terminalFit));
+  }, Boolean(terminalFit)) : null;
   const scenes = {};
   try {
     for (const [name, large, small] of [
@@ -597,19 +599,21 @@ async function reflow(page, app, screenshot, capture, terminalFit) {
       await terminalFit?.evaluate(fit => fit.pause());
       const before = await capture(`${name}-before`);
       const start = await column.boundingBox();
-      const initialGrid = await screen.evaluate(element => element.offsetWidth);
+      const initialGrid = await gridWidth();
       let precedingGrid = initialGrid;
-      await observation.evaluate(probe => { probe.samples.length = 0; });
+      await observation?.evaluate(probe => { probe.samples.length = 0; });
       const startedAt = performance.now();
       for (let index = 0; index < 16; index++) {
         await resize(app, page, index % 2 === 0 ? small : large);
-        const grid = await page.waitForFunction(({ before, fits }) => {
-          const width = document.querySelector('.terminal-canvas .xterm-screen').offsetWidth;
-          return (width !== before) === fits;
-        }, { before: precedingGrid, fits: !terminalFit });
-        await grid.dispose();
+        if (terminalVisible) {
+          const grid = await page.waitForFunction(({ before, fits }) => {
+            const width = document.querySelector('.terminal-canvas .xterm-screen').offsetWidth;
+            return (width !== before) === fits;
+          }, { before: precedingGrid, fits: !terminalFit });
+          await grid.dispose();
+        }
         await settle(page);
-        precedingGrid = await screen.evaluate(element => element.offsetWidth);
+        precedingGrid = await gridWidth();
         if (index === 0) {
           const next = await column.boundingBox();
           if (name === 'rewrap') assert.ok(start.width - next.width >= 80);
@@ -622,19 +626,19 @@ async function reflow(page, app, screenshot, capture, terminalFit) {
       const activeMs = Math.round(performance.now() - startedAt);
       assert.equal(precedingGrid, initialGrid);
       assert.ok(Math.abs(start.width - (await column.boundingBox()).width) <= 2);
-      const samples = await observation.evaluate(probe => probe.samples);
+      const samples = await observation?.evaluate(probe => probe.samples) ?? [];
       const lastByResize = new Map(samples.map(sample => [sample.sequence, sample]));
       if (terminalFit) assert.equal(samples.length, 0, 'The control dock must keep the initial terminal grid.');
-      else assert.ok(lastByResize.size >= 14, 'Observe both the window size and the terminal grid at most target widths.');
+      else if (terminalVisible) assert.ok(lastByResize.size >= 14, 'Observe the grid at most target widths.');
       const ordered = [...lastByResize.values()].map(sample => sample.viewportToGridMs).sort((a, b) => a - b);
       scenes[name] = { large, small, widthChanges: 16, activeMs, initialGrid, extraGridUpdates: samples.length - lastByResize.size,
-        samples, viewportToGridP95Ms: terminalFit ? null : ordered[Math.ceil(ordered.length * 0.95) - 1],
+        samples, viewportToGridP95Ms: ordered.length ? ordered[Math.ceil(ordered.length * 0.95) - 1] : null,
         before, after: await capture(`${name}-after`) };
       await terminalFit?.evaluate(fit => fit.resume());
     }
   } finally {
-    await observation.evaluate(probe => probe.stop());
-    await observation.dispose();
+    await observation?.evaluate(probe => probe.stop());
+    await observation?.dispose();
   }
   await resize(app, page, initialSize);
   await settle(page);
@@ -856,6 +860,36 @@ class IncompleteMemoryTrace extends Error {
   }
 }
 
+async function measureReflowRecovery(app, page, cdp, openTerminal, capture, variant) {
+  const terminal = page.locator('.terminal-canvas');
+  const beforeOpen = await capture();
+  if (variant === 'with-terminal') {
+    await openTerminal();
+    await terminalLine(page, "printf '%s_%s\\n' resources ready", 'resources_ready');
+    await settle(page);
+    await terminal.waitFor();
+  }
+  const scenes = await reflow(page, app, undefined, capture);
+  if (variant === 'with-terminal') await page.getByRole('button', { name: '关闭终端' }).click();
+  await terminal.waitFor({ state: 'detached' });
+  await settle(page);
+  const startedAt = performance.now();
+  const recovery = [];
+  for (const targetMs of [0, 2000, 10000, 30000]) {
+    await delay(Math.max(0, startedAt + targetMs - performance.now()));
+    const elapsedMs = Math.round(performance.now() - startedAt);
+    recovery.push({ targetMs, elapsedMs, ...await capture() });
+  }
+  await cdp.send('HeapProfiler.collectGarbage');
+  const afterDiagnosticGc = await capture();
+  const composer = page.getByRole('textbox', { name: '消息' });
+  await composer.focus();
+  await page.keyboard.type('recovery check');
+  assert.equal(await composer.inputValue(), 'recovery check');
+  await page.getByTestId('transcript').getByText('第 160 项', { exact: false }).waitFor();
+  return { variant, beforeOpen, scenes, recovery, afterDiagnosticGc };
+}
+
 async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
   const tracePath = reportPath.replace(/\.json$/, `-${variant}-memory-trace.json`);
   const stages = [];
@@ -979,6 +1013,7 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     await cdp.send('Performance.enable');
     if (workload === 'reflow-memory') return await traceReflowMemory(app, page, cdp, pid, openTerminal, variant);
     const capture = () => snapshot(app, page, cdp, pid);
+    if (workload === 'reflow-recovery') return await measureReflowRecovery(app, page, cdp, openTerminal, capture, variant);
     if (workload === 'files') {
       const screenshot = saveImage ? reportPath.replace(/\.json$/, `-${variant}-directory.png`) : undefined;
       const sample = await directoryList(app, page, capture, variant, screenshot);
@@ -1043,6 +1078,14 @@ const report = {
   trials: [], interaction: [], palettes: [], covered: [], minimized: [], collapsed: [],
 };
 const publish = () => writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
+if (linux && process.env.SPAN_REFLOW_RECOVERY === '1') {
+  report.candidateCommit = process.env.SPAN_BENCHMARK_COMMIT;
+  report.reflowRecovery = [];
+  for (const variant of ['transcript-only', 'with-terminal', 'with-terminal', 'transcript-only']) {
+    report.reflowRecovery.push(await trial('reflow-recovery', variant, binary));
+    await publish();
+  }
+}
 for (const [workload, hiddenBaseline] of [['covered', coveredBaseline], ['minimized', minimizedBaseline], ['collapsed', collapsedBaseline]]) {
   if (!hiddenBaseline) continue;
   for (const [index, variant] of ['baseline', 'candidate', 'candidate', 'baseline'].entries()) {
