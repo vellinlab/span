@@ -625,6 +625,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .reading-column { width: min(var(--reading-width), 100% - 2 * var(--reading-gutter)); margin-inline: auto; }
 .timeline .reading-column {
   width: min(var(--reading-width), 100% - 2 * (var(--reading-gutter) - var(--scrollbar-width)));
+  contain: layout;
 }
 .rail {
   position: relative;
