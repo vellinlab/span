@@ -2464,8 +2464,10 @@ try {
   await accountUsage.getByText('剩余 76%', { exact: true }).waitFor();
   const weekly = accountUsage.getByRole('progressbar', { name: /项目共享额度与连续交付窗口 · 每周$/ });
   const specificQuota = accountUsage.locator('.quota-disclosure > summary');
+  const specificAmount = specificQuota.locator('.quota-disclosure-remaining');
   await specificQuota.getByText('专项额度', { exact: true }).waitFor();
-  assert.equal(await specificQuota.locator('.quota-disclosure-remaining').textContent(), '剩余 8%');
+  await specificAmount.waitFor();
+  assert.equal(await specificAmount.textContent(), '剩余 8%');
   assert.equal(await weekly.count(), 0, 'The full quota name stays behind its disclosure.');
   const usageSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
@@ -2474,6 +2476,8 @@ try {
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-usage-compact.png') });
   await specificQuota.press('Enter');
   await weekly.waitFor();
+  await specificAmount.waitFor({ state: 'hidden' });
+  await weekly.locator('..').getByText('剩余 8%', { exact: true }).waitFor();
   const quotaDetailFits = () => weekly.evaluate(meter => {
     const quota = meter.closest('.quota');
     const name = quota.querySelector('.quota-label');
@@ -2500,6 +2504,7 @@ try {
   try {
     await page.waitForFunction(() => Math.abs(innerWidth - 592) <= 2);
     assert.ok(await quotaDetailFits(), 'The complete quota title and timing also fit at 125%.');
+    assert.ok(!await specificAmount.isVisible(), 'The expanded quota shows the amount only in the meter.');
     await weekly.locator('..').scrollIntoViewIfNeeded();
     await captureZoomedWindow(page, '-usage-specific-expanded-125');
   } finally {
@@ -2536,6 +2541,7 @@ try {
   assert.ok(Math.abs(await usageDetails.evaluate(element => element.scrollTop) - usageScroll) <= 2);
   await specificQuota.press('Space');
   await weekly.waitFor({ state: 'detached' });
+  await specificAmount.waitFor();
   await Promise.all([rm(join(profile, 'usage-live-update')), rm(join(profile, 'usage-reply'))]);
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), usageSize);
   await page.waitForFunction(([width, height]) => Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2, usageSize);

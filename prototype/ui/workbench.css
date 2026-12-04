@@ -2349,9 +2349,10 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .quota-disclosure > summary::-webkit-details-marker { display: none; }
 .quota-disclosure > summary:hover { color: var(--foreground); }
 .quota-disclosure > summary svg { flex: none; color: var(--muted); }
-.quota-disclosure[open] > summary svg { rotate: 180deg; }
+.quota-disclosure[open] > summary svg { margin-inline-start: auto; rotate: 180deg; }
 .quota-disclosure-remaining { margin-inline-start: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
 .quota-disclosure-remaining[data-near-limit="true"] { color: #e0c78c; }
+.quota-disclosure[open] > summary .quota-disclosure-remaining { display: none; }
 .quota-disclosure-content { display: grid; gap: 8px; padding-block-start: 4px; }
 .quota-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px;
   color: var(--muted); font-size: 11px; line-height: 17px; }
