@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 
-export function useOfficeDocument(WorkerClass, data) {
-  const [result, setResult] = useState(null);
+export function useOfficeDocument(WorkerClass, data, cache) {
+  const [parsed, setParsed] = useState(null);
+  const cached = cache?.results.get(data);
   useEffect(() => {
+    if (cache?.results.has(data)) return;
     let worker;
     let timer;
     function finish(value) {
       clearTimeout(timer);
       worker?.terminate();
-      setResult(value);
+      if (cache?.accepts(value)) cache.results.set(data, value);
+      setParsed({ data, value });
     }
     try {
       worker = new WorkerClass();
@@ -24,8 +27,8 @@ export function useOfficeDocument(WorkerClass, data) {
       clearTimeout(timer);
       worker?.terminate();
     };
-  }, [WorkerClass, data]);
-  return result;
+  }, [WorkerClass, data, cache]);
+  return cached ?? (parsed && parsed.data === data ? parsed.value : null);
 }
 
 export function OfficeStatus({ result }) {
