@@ -455,19 +455,38 @@ function readAnchor(element, rows, layout) {
   }
 }
 
-function readTextAnchor(element) {
+function readReflowAnchor(element) {
   const viewport = element.getBoundingClientRect();
-  const prose = firstVisibleMessage(element, viewport)?.querySelector('.prose');
+  const item = firstVisibleMessage(element, viewport);
+  if (!item) return;
+  const remember = (node, bounds, range) => ({ node, range, top: bounds.top - viewport.top, scrollTop: element.scrollTop });
+  const content = item.firstElementChild;
+  const prose = item.querySelector('.prose');
   const bounds = prose?.getBoundingClientRect();
-  if (!bounds || bounds.top >= viewport.top || bounds.bottom <= viewport.top) return;
+  if (!bounds || bounds.top >= viewport.top || bounds.bottom <= viewport.top) {
+    return remember(content, content.getBoundingClientRect());
+  }
   for (const offset of [1, 13, 25]) {
     const range = element.ownerDocument.caretRangeFromPoint(bounds.left + 2, viewport.top + offset);
     if (range?.startContainer.nodeType !== Node.TEXT_NODE || !prose.contains(range.startContainer)) continue;
     const line = range.getBoundingClientRect();
     if (line.height && line.bottom > viewport.top && line.top < viewport.bottom) {
-      return { range, top: line.top - viewport.top, scrollTop: element.scrollTop };
+      return remember(range.startContainer, line, range);
     }
   }
+  // In a gap or over non-text content, anchor the next visible Markdown block.
+  const blocks = prose.children;
+  let start = 0;
+  let end = blocks.length;
+  while (start < end) {
+    const middle = Math.floor((start + end) / 2);
+    if (blocks[middle].getBoundingClientRect().bottom <= viewport.top) start = middle + 1;
+    else end = middle;
+  }
+  const block = blocks[start];
+  const blockBounds = block?.getBoundingClientRect();
+  return blockBounds?.height && blockBounds.top < viewport.bottom
+    ? remember(block, blockBounds) : remember(content, content.getBoundingClientRect());
 }
 
 function anchorIndex(rows, layout, anchor, reasoningItem) {
@@ -520,7 +539,7 @@ export const Transcript = memo(function Transcript({
   const positioningAtEnd = useRef(false);
   const followAfterFold = useRef(false);
   const viewportSize = useRef(null);
-  const textAnchor = useRef(null);
+  const reflowAnchor = useRef(null);
   const reflowFrame = useRef(undefined);
   const [, updateExpansion] = useReducer(version => version + 1, 0);
   const inspect = useCallback((key, open) => {
@@ -592,7 +611,7 @@ export const Transcript = memo(function Transcript({
     jumpToLatest.current = false;
     following.current = true;
     positioningAtEnd.current = true;
-    textAnchor.current = undefined;
+    reflowAnchor.current = undefined;
     releaseGroupAnchor();
     setInspectedCard(null);
     virtual.scrollToEnd();
@@ -712,10 +731,11 @@ export const Transcript = memo(function Transcript({
       const size = viewportSize.current;
       return element.clientHeight === size.height && element.clientWidth === size.width;
     };
-    const rememberTextPosition = () => {
-      const anchor = textAnchor.current;
-      if (anchor?.scrollTop === element.scrollTop && element.contains(anchor.range.startContainer)) return;
-      textAnchor.current = readTextAnchor(element);
+    const rememberReadingPosition = () => {
+      const anchor = reflowAnchor.current;
+      if (anchor?.scrollTop === element.scrollTop && element.contains(anchor.node) &&
+        (!anchor.range || anchor.range.startContainer === anchor.node)) return;
+      reflowAnchor.current = readReflowAnchor(element);
     };
     const rememberPosition = () => {
       if (!viewportIsSettled()) return;
@@ -725,15 +745,15 @@ export const Transcript = memo(function Transcript({
       const atBottom = transcriptIsAtEnd(element);
       following.current = atBottom;
       onScrollPosition(!atBottom);
-      if (atBottom) textAnchor.current = undefined;
-      else rememberTextPosition();
+      if (atBottom) reflowAnchor.current = undefined;
+      else rememberReadingPosition();
     };
     if (rememberBeforePreviewResize) rememberBeforePreviewResize.current = () => {
       if (!viewportIsSettled() || element.closest('[inert]')) return;
-      if (transcriptIsAtEnd(element)) textAnchor.current = undefined;
+      if (transcriptIsAtEnd(element)) reflowAnchor.current = undefined;
       else {
         following.current = false;
-        rememberTextPosition();
+        rememberReadingPosition();
       }
     };
     element.addEventListener('scrollend', rememberPosition);
@@ -744,7 +764,7 @@ export const Transcript = memo(function Transcript({
       const width = columnWidth();
       const rewrap = width !== readingWidth;
       readingWidth = width;
-      const anchor = textAnchor.current;
+      const anchor = reflowAnchor.current;
       const followEnd = following.current && virtual.options.count && (height !== previous.height || rewrap);
       if ((!followEnd && (!rewrap || !anchor || latest.current?.restore)) || reflowFrame.current !== undefined) return;
       // Let the virtualizer finish measuring resized rows before using their new positions.
@@ -755,9 +775,9 @@ export const Transcript = memo(function Transcript({
           virtual.scrollToEnd();
           return;
         }
-        if (!anchor || textAnchor.current !== anchor ||
-          anchor.range.startContainer.nodeType !== Node.TEXT_NODE || !element.contains(anchor.range.startContainer)) return;
-        const line = anchor.range.getBoundingClientRect();
+        if (!anchor || reflowAnchor.current !== anchor || !element.contains(anchor.node) ||
+          (anchor.range && anchor.range.startContainer !== anchor.node)) return;
+        const line = (anchor.range ?? anchor.node).getBoundingClientRect();
         if (!line.height) return;
         const delta = line.top - element.getBoundingClientRect().top - anchor.top;
         if (Math.abs(delta) > 1) element.scrollTop += delta;
@@ -786,7 +806,7 @@ export const Transcript = memo(function Transcript({
     // A resize can scroll the list before its observer has restored the viewport.
     const size = viewportSize.current;
     if (element.clientHeight !== size?.height || element.clientWidth !== size.width) return;
-    if (textAnchor.current && textAnchor.current.scrollTop !== element.scrollTop) textAnchor.current = undefined;
+    if (reflowAnchor.current && reflowAnchor.current.scrollTop !== element.scrollTop) reflowAnchor.current = undefined;
     const atBottom = transcriptIsAtEnd(element);
     following.current = atBottom;
     if (atBottom && inspectedCard) setInspectedCard(null);
@@ -803,7 +823,7 @@ export const Transcript = memo(function Transcript({
       if (event.deltaY && reflowFrame.current !== undefined) {
         cancelAnimationFrame(reflowFrame.current);
         reflowFrame.current = undefined;
-        textAnchor.current = undefined;
+        reflowAnchor.current = undefined;
       }
       if (event.deltaY >= 0 || scroll.current.scrollTop >= 160) return;
       const reader = event.target.closest('.diff-scroll, .output-scroll, .command-text, .plan-list');

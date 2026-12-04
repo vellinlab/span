@@ -280,9 +280,30 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
   await settleFrame(page);
   assert.ok(Math.abs((await measure()).top - beforePreview.top) <= 2, 'Closing the preview must restore the reading width without a jump.');
 
-  await openPreview();
-  await preview.getByText('Span 工作台预览', { exact: true }).waitFor();
-  await settleFrame(page);
+  const previousMargin = await passage.evaluate(element => {
+    const margin = element.style.marginBlockStart;
+    element.style.marginBlockStart = '88px';
+    return margin;
+  });
+  try {
+    await placeInTimeline(passage, 56);
+    const beforeGap = await measure();
+    assert.ok(await passage.evaluate(element => {
+      const viewport = element.closest('.timeline').getBoundingClientRect();
+      return element.previousElementSibling.getBoundingClientRect().bottom < viewport.top &&
+        element.getBoundingClientRect().top > viewport.top + 25;
+    }), 'The viewport starts in the margin between paragraphs.');
+    await openPreview();
+    await preview.getByText('Span 工作台预览', { exact: true }).waitFor();
+    await settleFrame(page);
+    const besideGap = await measure();
+    assert.ok(besideGap.width < beforeGap.width && besideGap.height > beforeGap.height);
+    assert.ok(Math.abs(besideGap.top - beforeGap.top) <= 2 && besideGap.scrollTop !== beforeGap.scrollTop,
+      `Opening the preview while the viewport starts in a gap moved the next paragraph: ${JSON.stringify({ beforeGap, besideGap })}`);
+  } finally {
+    await passage.evaluate((element, margin) => { element.style.marginBlockStart = margin; }, previousMargin);
+  }
+  await placeInTimeline(passage, 8);
   const nextPassage = transcript.getByText('第 084 项。', { exact: true }).locator('..');
   const beforeRapidClose = await nextPassage.evaluate(element => {
     const timeline = element.closest('.timeline');
