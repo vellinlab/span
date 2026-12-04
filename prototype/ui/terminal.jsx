@@ -24,14 +24,20 @@ function dockGeometry(panel) {
 function TerminalGrip({ reserveConversation }) {
   const grip = useRef(null);
   const drag = useRef(null);
-  const [geometry, setGeometry] = useState(null);
-  const [dragging, setDragging] = useState(false);
   useLayoutEffect(() => {
-    const dock = grip.current.parentElement;
+    const handle = grip.current;
+    const dock = handle.parentElement;
+    let previous;
     const measure = () => {
       const next = dockGeometry(dock);
-      setGeometry(previous => previous?.height === next.height && previous.minimum === next.minimum &&
-        previous.maximum === next.maximum ? previous : next);
+      // The dock has already resized. Update the description without rendering the grip again.
+      if (previous?.height !== next.height) {
+        handle.setAttribute('aria-valuenow', String(next.height));
+        handle.setAttribute('aria-valuetext', `${next.height} 像素`);
+      }
+      if (previous?.minimum !== next.minimum) handle.setAttribute('aria-valuemin', String(next.minimum));
+      if (previous?.maximum !== next.maximum) handle.setAttribute('aria-valuemax', String(next.maximum));
+      previous = next;
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -67,8 +73,6 @@ function TerminalGrip({ reserveConversation }) {
 
   return <div ref={grip} className="terminal-grip" role="separator" tabIndex={0} aria-label="调整终端高度"
     aria-controls="workbench-terminal" aria-orientation="horizontal"
-    aria-valuemin={geometry?.minimum} aria-valuemax={geometry?.maximum} aria-valuenow={geometry?.height}
-    aria-valuetext={geometry && `${geometry.height} 像素`} data-dragging={dragging}
     title="拖动调整高度，双击恢复默认"
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0 || drag.current) return;
@@ -76,7 +80,7 @@ function TerminalGrip({ reserveConversation }) {
       drag.current = { ...dockGeometry(dock), start: event.clientY,
         previous: dock.style.height };
       event.currentTarget.setPointerCapture(event.pointerId);
-      setDragging(true);
+      event.currentTarget.dataset.dragging = 'true';
     }}
     onPointerMove={event => {
       const active = drag.current;
@@ -96,7 +100,7 @@ function TerminalGrip({ reserveConversation }) {
     }}
     onLostPointerCapture={event => {
       finishDrag(event.currentTarget.parentElement);
-      setDragging(false);
+      delete event.currentTarget.dataset.dragging;
     }}
     onDoubleClick={reset}
     onKeyDown={event => {
