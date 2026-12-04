@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
-import { windowsDesktopDriver } from './windows-desktop.mjs';
+import { summarizeWindowsResources, windowsDesktopDriver } from './windows-desktop.mjs';
 
 const [binary, reportPath] = process.argv.slice(2);
 const terminalFixture = fileURLToPath(new URL('./terminal-echo.cjs', import.meta.url));
@@ -16,30 +16,6 @@ const burstIntervalMs = 36;
 function percentile(samples, key) {
   const sorted = samples.filter(item => item.expected != null).map(item => item[key]).sort((a, b) => a - b);
   return sorted.length ? Number(sorted[Math.ceil(sorted.length * .95) - 1].toFixed(2)) : null;
-}
-
-function summarizeResources({ samples }) {
-  assert.ok(samples.length >= 20, `Too few process-tree samples: ${samples.length}`);
-  const sizes = samples.map(sample => sample.workingSetKiB).sort((a, b) => a - b);
-  const first = samples[0], last = samples.at(-1);
-  const elapsedMs = last.elapsedMs - first.elapsedMs;
-  const cpuTreeMs = last.cpuMs - first.cpuMs;
-  const nativeMainCpuMs = last.mainCpuMs - first.mainCpuMs;
-  const nativeRendererCpuMs = last.rendererCpuMs - first.rendererCpuMs;
-  assert.ok(sizes[0] > 0 && samples.every(sample => sample.processes > 1));
-  assert.ok(elapsedMs > 0 && nativeMainCpuMs >= 0 && nativeRendererCpuMs >= 0);
-  assert.ok(cpuTreeMs >= nativeMainCpuMs + nativeRendererCpuMs,
-    'The tree CPU time must include the main process and the active renderer.');
-  return {
-    elapsedMs, cpuTreeMs, nativeMainCpuMs, nativeRendererCpuMs,
-    cpuPercentOfOneCore: Number((100 * cpuTreeMs / elapsedMs).toFixed(2)),
-    workingSetKiB: {
-      p50: (sizes[Math.floor((sizes.length - 1) / 2)] + sizes[Math.floor(sizes.length / 2)]) / 2,
-      p95: sizes[Math.ceil(.95 * sizes.length) - 1],
-    },
-    sampleCount: sizes.length,
-    samples,
-  };
 }
 
 async function trial(disableAnimation) {
@@ -86,7 +62,7 @@ async function trial(disableAnimation) {
     await driver.request('position');
     assert.equal(await driver.request(`resources-start ${rendererPid}`), 'sampling');
     await delay(3000);
-    const quietTerminal = summarizeResources(await driver.request('resources-stop'));
+    const quietTerminal = summarizeWindowsResources(await driver.request('resources-stop'));
     await page.keyboard.press('g');
     const scrollTop = () => timeline.evaluate(element => element.scrollTop);
     await timeline.evaluate(element => {
@@ -154,7 +130,7 @@ async function trial(disableAnimation) {
       samples.push(sample);
     }
     const after = await measure();
-    const scrollWithTerminalOutput = summarizeResources(await driver.request('resources-stop'));
+    const scrollWithTerminalOutput = summarizeWindowsResources(await driver.request('resources-stop'));
     const isolatedTrace = await readTrace();
     const terminalLines = await terminalLine() - terminalStart;
     assert.ok(terminalStart > 0 && terminalLines > 0, 'PTY output must continue throughout the scrolling comparison.');
