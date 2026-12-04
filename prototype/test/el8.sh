@@ -41,6 +41,11 @@ widget_socket="$fixture/widgets.sock"
 for _ in {1..50}; do [[ -S "$widget_socket" ]] && break; sleep 0.1; done
 benchmark_result=0
 python3.9 prototype/test/benchmark.py "$widget_socket" /artifacts/benchmark.json || benchmark_result=$?
+pressure_cpu="$(python3.9 -c 'import os; print(min(os.sched_getaffinity(0)))')"
+SPAN_RESOURCE_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
+    taskset -c "$pressure_cpu" /artifacts/node prototype/test/output-view.mjs \
+    /artifacts/linux/span-preview "" /artifacts/output-offset-baseline/span-preview \
+    --compare-line-offsets | tee /artifacts/output-line-offsets.json || benchmark_result=$?
 
 chmod 0711 "$fixture"
 ssh-keygen -q -t ed25519 -N '' -f "$fixture/host-key"
@@ -101,7 +106,6 @@ bash prototype/test/install-acp.sh claude-agent-acp linux /artifacts/claude-test
     /artifacts/claude-test/claude-agent-acp /artifacts/el8-claude.png
 /artifacts/node prototype/test/real-claude.mjs /artifacts/linux/span-preview \
     /artifacts/claude-test/claude-agent-acp /artifacts/el8-claude-ssh.png "$SPAN_TEST_SSH_ALIAS"
-pressure_cpu="$(python3.9 -c 'import os; print(min(os.sched_getaffinity(0)))')"
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/startup-loading.mjs \
     /artifacts/linux/span-preview /artifacts/startup-loading-baseline/span-preview /artifacts/el8-workbench-startup.png \
     | tee /artifacts/startup-loading.json

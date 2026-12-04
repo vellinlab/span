@@ -19,6 +19,7 @@ permissions:
   contents: read
 
 env:
+  OUTPUT_OFFSET_BASELINE: c243f86ea411faa9ff9a44463b643f4dc5ab365a
   FOLLOWING_REPLY_BASELINE: 28b8963cefc13f084686e0d29127ee4232f4f824
   REASONING_BASELINE: c265e68c8f3435cc8e7ef2c1e8f2ea8723fbe8f9
   STREAMING_OUTPUT_BASELINE: 13b84174e13c50c9f17abb3ac50bd353e8115305
@@ -75,6 +76,10 @@ jobs:
             test "$(tail -1 /artifacts/glibc-service.txt | cat - <(echo GLIBC_2.28) | sort -V | tail -1)" = GLIBC_2.28
           '
           bash prototype/test/package.sh linux prototype/core/target/release/span-workbench-core /tmp/span-workbench-artifacts/linux
+      - name: Prepare the previous output reader in the packaged runtime
+        run: |
+          artifacts=/tmp/span-workbench-artifacts
+          bash prototype/test/build-output-offset-baseline.sh "$artifacts/linux" "$artifacts/output-offset-baseline"
       - name: Prepare the pre-virtualization renderer for the same-run comparison
         run: |
           baseline=6832bd32033f165eaeeff83cd42af1a670527227
@@ -162,6 +167,7 @@ jobs:
           docker run --rm --shm-size=1g --cap-add SYS_ADMIN \
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             -e SPAN_BENCHMARK_COMMIT="$(git rev-parse HEAD)" \
+            -e OUTPUT_OFFSET_BASELINE \
             -v "$PWD:/work:ro" -v /tmp/span-workbench-artifacts:/artifacts -w /work \
             -v "$RUNNER_TEMP/span-workbench-dnf:/var/cache/dnf" \
             almalinux:8 bash prototype/test/el8.sh
@@ -245,6 +251,8 @@ jobs:
           '
           cmp preview/span-preview.exe verified-preview/preview/span-preview.exe
           diff -qr preview/resources/app verified-preview/preview/resources/app
+      - name: Prepare the previous output reader in the extracted Windows preview
+        run: bash prototype/test/build-output-offset-baseline.sh verified-preview/preview output-offset-baseline
       - name: Verify native Codex on Windows
         id: native_codex
         if: ${{ !cancelled() && steps.package_preview.outcome == 'success' }}
@@ -357,6 +365,8 @@ jobs:
             | tee windows-workbench-process-history.json || transcript_result=$?
           node prototype/test/patch-view.mjs "$binary" "$PWD/windows-workbench-patch.png"
           node prototype/test/output-view.mjs "$binary" "$PWD/windows-workbench-output.png"
+          node prototype/test/output-view.mjs "$binary" "" "$PWD/output-offset-baseline/span-preview.exe" \
+            --compare-line-offsets | tee windows-workbench-output-line-offsets.json
           if ((transcript_result != 0)); then exit "$transcript_result"; fi
           if ((resource_result != 0)); then exit "$resource_result"; fi
           mv preview-under-test.zip span-web-windows-x86_64.zip
@@ -406,4 +416,5 @@ jobs:
             windows-workbench-following-reply.json
             windows-workbench-streaming-output.json
             windows-workbench-scroll.json
+            windows-workbench-output-line-offsets.json
           if-no-files-found: warn
