@@ -344,11 +344,16 @@ function App() {
 
   const parkPreview = useCallback(value => {
     const reader = previewReader.current;
-    const position = reader && previewPosition(reader);
+    const canvasReader = value.canvasId && reader?.querySelector('.canvas-rendered');
+    const canvasPosition = canvasReader && tabPosition(value.canvasId);
+    if (canvasPosition && canvasReader.firstElementChild?.matches('pre, .prose:not(.markdown-pending)')) {
+      canvasPosition.rendered = previewPosition(canvasReader);
+    }
+    const position = !value.canvasId && reader ? previewPosition(reader) : undefined;
     const selection = reader?.ownerDocument.getSelection();
     const preserveSelection = selection?.type === 'Range' && selection.containsNode(reader, true);
     setPreview({ ...value, parked: true, position, preserveSelection });
-  }, []);
+  }, [tabPosition]);
 
   const restoreTextPosition = useCallback(body => {
     if (body && !preview?.parked && preview?.position) restorePreviewPosition(body.parentElement, preview.position);
@@ -1574,7 +1579,8 @@ function App() {
             data-image-scale={imageScale} data-wrap={wrapCode || undefined}
             onScroll={documentScroll ? undefined : rememberPreviewScroll} onCopy={wrapCode ? copyWrappedCode : undefined}>
             {activeCanvas ? <CanvasEditor tab={activeCanvas} position={canvas.position(activeCanvas.id)}
-              update={canvas.update} save={canvas.save}
+              update={canvas.update} save={canvas.save} parked={Boolean(preview.parked)}
+              preserveSelection={preview.preserveSelection}
               closing={canvas.closePrompt === activeCanvas.id} cancelClose={() => canvas.setClosePrompt(null)}
               discard={() => closePreview(true)} />
               : preview.kind === 'image' ? preview.imageError ? <p role="status">无法显示这张图片。</p>

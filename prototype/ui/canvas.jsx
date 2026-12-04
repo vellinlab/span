@@ -215,7 +215,7 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
   </div>;
 });
 
-export function CanvasEditor({ tab, position, update, save, closing, cancelClose, discard }) {
+export function CanvasEditor({ tab, position, update, save, parked, preserveSelection, closing, cancelClose, discard }) {
   const editor = useRef(null);
   const rendered = useRef(null);
   const filename = useRef(null);
@@ -229,10 +229,10 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
   const canSave = !tab.saving && (chooseName || dirty);
   const markdown = markdownPath.test(name);
   const wrapCode = !markdown && tab.wrapCode;
-  // Reattach after a wrap change so the new layout can restore the source line.
+  // Reattach after resuming or wrapping so the new layout can restore the reading position.
   const restoreReading = useCallback(body => {
-    if (body && position.rendered) restorePreviewPosition(body.parentElement, position.rendered);
-  }, [position, wrapCode]);
+    if (body && !parked && position.rendered) restorePreviewPosition(body.parentElement, position.rendered);
+  }, [parked, position, wrapCode]);
   const saveDraft = () => {
     if (canSave) save(tab, chooseName ? name : tab.path);
   };
@@ -322,9 +322,16 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
         if (wasDirty !== changed || tab.saved) update(tab.id, { dirty: changed, saved: false });
       }} />
       : <div ref={rendered} className="canvas-rendered" tabIndex={0} data-wrap={wrapCode || undefined}
-        onScroll={markdown ? undefined : event => { position.rendered = previewPosition(event.currentTarget); }}
+        onScroll={parked ? undefined : event => {
+          const reader = event.currentTarget;
+          if (reader.firstElementChild?.matches('pre, .prose:not(.markdown-pending)')) {
+            position.rendered = previewPosition(reader);
+          }
+        }}
         onCopy={wrapCode ? copyWrappedCode : undefined}>
-        {markdown ? <FileMarkdown text={draft} /> : <TextFile path={name} text={draft} wrap={wrapCode} onReady={restoreReading} />}
+        {markdown ? <FileMarkdown text={draft} parked={parked} preserveSelection={preserveSelection}
+          onBodyReady={restoreReading} /> : <TextFile path={name} text={draft} wrap={wrapCode} onReady={restoreReading}
+          parked={parked} preserveSelection={preserveSelection} />}
       </div>}
   </section>;
 }
