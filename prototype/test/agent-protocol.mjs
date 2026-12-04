@@ -12,7 +12,7 @@ import { reconcileRoster, recordRosterUpdate, updateRoster } from '../ui/delegat
 import { attachmentArtifacts, fileReferencePreview, fileReferenceText, parseFileReferences } from '../ui/file-references.js';
 import { watchPiTeamTranscript } from '../ui/pi-teams.js';
 import { rememberWorkspace, savedSession, startupWorkspace } from '../ui/recent-workspaces.js';
-import { indexOutput, indexText, LINES_PER_PAGE, readOutputRange, readTextPage } from '../ui/text-pages.js';
+import { indexOutput, indexText, LINES_PER_PAGE, readOutputRange, readTextPage, textPageLine } from '../ui/text-pages.js';
 import { activityFailurePreview, applyTimeline, delegatedMembers, groupedTimelineLayout, hasReasoningSection, historyRows,
   itemKey, mergeHistory, sameTranscriptRows, timelineLayout, turnReasoning, turnReasoningRows, visibleRow } from '../ui/timeline.js';
 import { workspacePathKey } from '../ui/workspace-path.js';
@@ -78,7 +78,8 @@ test('append-only readers reuse completed log lines and rebuild when the backend
   const first = readTextPage('首行\n\t下一行\r');
   const appendedText = first.text + '\n\n最后一行';
   const last = readTextPage(appendedText, undefined, undefined, undefined, first);
-  assert.equal(last.rows[0], first.rows[0]);
+  assert.equal(last.starts[0], first.starts[0]);
+  assert.deepEqual(last.starts.map((_, index) => textPageLine(last, index)), ['首行', '\t下一行', '', '最后一行']);
   assert.deepEqual(last, readTextPage(appendedText));
   const replaced = '短输出\n';
   assert.deepEqual(indexText(replaced, undefined, continued), indexText(replaced));
@@ -91,7 +92,7 @@ test('log and patch columns account for tab stops and wide characters', () => {
   ]) {
     const data = readTextPage(`a\r\n${line}\r\n`);
     assert.equal(data.columns, columns);
-    assert.deepEqual(data.rows.map(row => row.text), ['a', line]);
+    assert.deepEqual(data.starts.map((_, index) => textPageLine(data, index)), ['a', line]);
   }
 });
 

@@ -68,34 +68,45 @@ export function indexText(text, updateContext, previous) {
   return { text, pages, nextLine: start, lines };
 }
 
-function lineWidth(line) {
+function lineWidth(text, start, end) {
   let width = 0;
-  for (let index = 0; index < line.length; index++) {
-    const codePoint = line.codePointAt(index);
+  for (let index = start; index < end; index++) {
+    const codePoint = text.codePointAt(index);
     width += codePoint === 0x09 ? 4 - (width % 4) : codePoint >= 0x2e80 ? 2 : 1;
     if (codePoint > 0xffff) index++;
   }
   return width;
 }
 
+function lineEnd(text, next) {
+  if (text.charCodeAt(next - 1) !== 10) return next;
+  return next - (text.charCodeAt(next - 2) === 13 ? 2 : 1);
+}
+
+export function textPageLine({ text, starts }, index) {
+  return text.slice(starts[index], lineEnd(text, starts[index + 1] ?? text.length));
+}
+
 export function readTextPage(text, context, updateContext, classify, previous) {
   const append = previous && !updateContext && !classify && text.startsWith(previous.text);
-  const start = append ? previous.nextLine : 0;
-  const rows = append ? previous.rows.slice(0, previous.completeRows) : [];
+  let start = append ? previous.nextLine : 0;
+  const starts = append ? previous.starts.slice(0, previous.completeRows) : [];
+  const tones = classify ? [] : undefined;
   let columns = append ? previous.completeColumns : 0;
-  const lines = text.slice(start).split(/\r?\n/);
-  const tail = lines.pop();
-  for (const line of lines) {
-    if (updateContext) context = updateContext(context, line, 0);
-    columns = Math.max(columns, lineWidth(line));
-    rows.push({ text: line, tone: classify?.(line, context) });
+  function addLine(end) {
+    starts.push(start);
+    columns = Math.max(columns, lineWidth(text, start, end));
+    if (updateContext || classify) {
+      const line = text.slice(start, end);
+      if (updateContext) context = updateContext(context, line, 0);
+      if (classify) tones.push(classify(line, context));
+    }
   }
-  const completeRows = rows.length;
+  for (let newline; (newline = text.indexOf('\n', start)) !== -1; start = newline + 1) {
+    addLine(lineEnd(text, newline + 1));
+  }
+  const completeRows = starts.length;
   const completeColumns = columns;
-  if (tail) {
-    if (updateContext) context = updateContext(context, tail, 0);
-    columns = Math.max(columns, lineWidth(tail));
-    rows.push({ text: tail, tone: classify?.(tail, context) });
-  }
-  return { text, rows, columns, completeRows, completeColumns, nextLine: text.lastIndexOf('\n') + 1 };
+  if (start < text.length) addLine(text.length);
+  return { text, starts, tones, columns, completeRows, completeColumns, nextLine: start };
 }
