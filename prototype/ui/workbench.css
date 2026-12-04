@@ -2902,22 +2902,16 @@ summary.extension-heading { cursor: pointer; }
   inline-size: auto;
 }
 .code-file[data-wrap] > code { display: block; padding-inline-start: 0; white-space: normal; }
-.code-line {
-  position: relative;
-  display: block;
-  padding-inline-start: var(--code-number-width);
-}
+.code-line { display: flex; }
 .code-line::before {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
   box-sizing: border-box;
-  inline-size: var(--code-number-width);
+  flex: 0 0 var(--code-number-width);
   content: attr(data-line) / "";
   padding-inline: var(--code-number-padding);
 }
 .code-line > span {
-  display: block;
+  flex: 1;
+  min-inline-size: 0;
   padding-inline-start: var(--code-text-inset);
   white-space: pre-wrap;
   overflow-wrap: anywhere;

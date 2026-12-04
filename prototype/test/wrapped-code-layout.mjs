@@ -48,7 +48,7 @@ async function verifyPreview(app, page, variant, trialNumber) {
     await referenceLine.waitFor();
     assert.equal(await rows.count(), rowCount);
     const layout = await rows.first().evaluate(line => getComputedStyle(line).display);
-    assert.equal(layout, variant === 'baseline' ? 'grid' : 'block');
+    assert.equal(layout, variant === 'baseline' ? 'grid' : 'flex');
 
     // Verify the copy event across multiple source lines, including CRLF, CJK, and tab indentation.
     await code.evaluate(element => {
