@@ -26,7 +26,15 @@ async function windowsMonitor(app) {
       return { rendererWorkingSetKiB: renderer.workingSetSize, rendererPrivateKiB: renderer.privateBytes };
     },
     async start() { assert.equal(await driver.request(`resources-start ${rendererPid}`), 'sampling'); },
-    async stop() { return summarizeWindowsResources(await driver.request('resources-stop')); },
+    async stop(windowMs) {
+      const { samples } = await driver.request('resources-stop');
+      const target = samples[0].elapsedMs + windowMs;
+      let end = samples.findIndex(sample => sample.elapsedMs >= target);
+      assert.ok(end > 0, 'The sampler must reach the comparison endpoint.');
+      if (target - samples[end - 1].elapsedMs < samples[end].elapsedMs - target) end--;
+      assert.ok(Math.abs(samples[end].elapsedMs - target) <= 100, 'A native sample must be within one interval of the endpoint.');
+      return { ...summarizeWindowsResources({ samples: samples.slice(0, end + 1) }), rawSamples: samples };
+    },
     close: driver.close,
   };
 }
@@ -51,7 +59,7 @@ function linuxMonitor(app) {
       return resources;
     },
     async start() { assert.deepEqual(await request('start'), { started: true }); },
-    stop: () => request('stop'),
+    stop: windowMs => request(`stop ${windowMs}`),
     async close() {
       child.stdin.end();
       await closed;

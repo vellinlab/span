@@ -78,8 +78,9 @@ async function trial(executablePath, variant, workspace) {
       return performance.now() - window.benchmarkWorkbookOpened;
     });
     assert.ok(firstPageMs > 0);
-    await delay(Math.max(0, sampleMs - (performance.now() - samplingStarted)));
-    const opening = await resources.stop();
+    // Leave one sampling interval beyond the comparison window to bracket its endpoint.
+    await delay(Math.max(0, sampleMs + 100 - (performance.now() - samplingStarted)));
+    const opening = await resources.stop(sampleMs);
     const loaded = await resources.snapshot();
     const frames = [await frame()];
     await preview.getByRole('button', { name: '下一组行', exact: true }).click();

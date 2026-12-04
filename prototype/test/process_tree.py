@@ -142,15 +142,24 @@ class ResourceSampler:
         self.stopping.set()
         self.thread.join()
 
-    def report(self):
+    def report(self, window_ms=None):
         if self.error is not None:
             raise self.error
-        if len(self.samples) < 20:
-            raise RuntimeError(f"Too few process-tree samples: {len(self.samples)}")
-        ordered = sorted(self.samples, key=lambda sample: sample["rss_kib"])
+        samples = self.samples
+        if window_ms is not None:
+            target = samples[0]["elapsed_ms"] + window_ms
+            if samples[-1]["elapsed_ms"] < target:
+                raise RuntimeError("The sampler did not reach the comparison endpoint")
+            end = min(range(len(samples)), key=lambda index: abs(samples[index]["elapsed_ms"] - target))
+            if abs(samples[end]["elapsed_ms"] - target) > 100:
+                raise RuntimeError("No native sample within one interval of the comparison endpoint")
+            samples = samples[:end + 1]
+        if len(samples) < 20:
+            raise RuntimeError(f"Too few process-tree samples: {len(samples)}")
+        ordered = sorted(samples, key=lambda sample: sample["rss_kib"])
         rss = [sample["rss_kib"] for sample in ordered]
         p95 = ordered[math.ceil(.95 * len(ordered)) - 1]
-        first, last = self.samples[0], self.samples[-1]
+        first, last = samples[0], samples[-1]
         elapsed = last["elapsed_ms"] - first["elapsed_ms"]
         cpu = last["cpu_ms"] - first["cpu_ms"]
         if elapsed <= 0 or cpu < 0:
@@ -162,7 +171,8 @@ class ResourceSampler:
             "rss_kib": {"p50": statistics.median(rss), "p95": p95["rss_kib"]},
             "rss_p95_sample": p95,
             "sample_count": len(rss),
-            "samples": self.samples,
+            "samples": samples,
+            **({"rawSamples": self.samples} if window_ms is not None else {}),
         }
 
 
@@ -177,9 +187,9 @@ def serve(pid):
             if command == "start" and sampler is None:
                 sampler = ResourceSampler(pid).__enter__()
                 reply = {"started": True}
-            elif command == "stop" and sampler is not None:
+            elif command.startswith("stop ") and sampler is not None:
                 sampler.stop()
-                reply = sampler.report()
+                reply = sampler.report(int(command.split()[1]))
                 sampler = None
             elif command == "snapshot" and sampler is None:
                 reply = stats(pid)
