@@ -734,16 +734,26 @@ try {
     await mountedTerminal.locator('.xterm-screen').hover();
     for (const [delta, state] of [[-640, 'hidden'], [640, 'visible']]) {
       const before = await wheelProbe.evaluate(probe => probe.read());
-      // At 125% a wheel event can move just one row. Cross a full viewport
-      // so the marker leaves the grid even when it started near the bottom.
-      for (let tick = 0; tick <= before.rows.length; tick++) {
-        await page.mouse.wheel(0, delta);
-        await page.evaluate(() => new Promise(requestAnimationFrame));
-      }
+      const events = [];
       let after;
       try {
+        // xterm can aggregate several events at 125% zoom. Allow a second bounded burst
+        // after confirming the first visibly moved the scrollback in the right direction.
+        for (let burst = 0; burst < 2; burst++) {
+          for (let tick = 0; tick <= before.rows.length; tick++) {
+            await page.mouse.wheel(0, delta);
+            await page.evaluate(() => new Promise(requestAnimationFrame));
+          }
+          after = await wheelProbe.evaluate(probe => probe.read());
+          events.push(...after.events);
+          assert.ok(before.thumb && after.thumb && (after.thumb.top - before.thumb.top) * delta > 0,
+            'Wheel input visibly moves terminal scrollback in the intended direction.');
+          const atBottom = Math.abs(after.thumb.top + after.thumb.height - after.thumb.trackHeight) <= 1;
+          if (delta < 0 ? !await latestReport.isVisible() : atBottom) break;
+        }
         await latestReport.waitFor({ state, timeout: 4000 });
         after = await wheelProbe.evaluate(probe => probe.read());
+        events.push(...after.events);
         if (delta > 0) {
           const { thumb } = after;
           assert.ok(thumb && Math.abs(thumb.top + thumb.height - thumb.trackHeight) <= 1,
@@ -752,12 +762,12 @@ try {
       } catch (error) {
         after ??= await wheelProbe.evaluate(probe => probe.read());
         console.error('Terminal wheel after revealing a zoomed dock:', JSON.stringify({
-          sample, delta, before, after, previous: wheelResults.slice(-2),
+          sample, delta, before, after: { ...after, events: events.length ? events : after.events }, previous: wheelResults.slice(-2),
         }));
         await captureZoomedWindow(page, '-terminal-dock-wheel-failed');
         throw error;
       }
-      wheelResults.push({ sample, delta, before, after });
+      wheelResults.push({ sample, delta, before, after: { ...after, events } });
     }
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
     await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
