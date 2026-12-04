@@ -406,12 +406,42 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.waitForFunction(({ width, density }) => devicePixelRatio === density &&
     document.querySelector('.pdf-paper canvas')?.width === width, { width: originalWidth, density: originalDensity });
   console.log('Verified that the PDF follows display density without changing the fitted layout.');
-  await nextPage.click();
+  await fit.selectOption('width');
+  await page.waitForFunction(() => {
+    const reader = document.querySelector('.pdf-page');
+    return reader.scrollHeight - reader.clientHeight > 140;
+  });
+  const transition = await pdfReader.evaluateHandle(reader => {
+    reader.scrollTop = 120;
+    const paper = reader.querySelector('.pdf-paper');
+    const oldRaster = paper.firstElementChild;
+    const top = reader.scrollTop;
+    let pending;
+    const observer = new MutationObserver(() => {
+      if (reader.getAttribute('aria-busy') !== 'true') return;
+      pending = { sameRaster: paper.firstElementChild === oldRaster, visible: !paper.hidden,
+        scrollTop: reader.scrollTop, opacity: Number(getComputedStyle(oldRaster).opacity) };
+    });
+    observer.observe(reader, { attributes: true, attributeFilter: ['aria-busy'] });
+    return () => {
+      observer.disconnect();
+      return { top, pending, oldRasterReleased: !oldRaster.isConnected && oldRaster.width === 0 };
+    };
+  });
   const secondPage = preview.locator('canvas[aria-label="PDF 第 2 页"]');
-  await secondPage.waitFor();
+  try {
+    await nextPage.click();
+    await secondPage.waitFor();
+    const { top, pending, oldRasterReleased } = await transition.evaluate(finish => finish());
+    assert.ok(top > 0 && pending?.sameRaster && pending.visible && pending.scrollTop === top && pending.opacity < 1,
+      `While a page renders, keep the previous page at its reading position: ${JSON.stringify({ top, pending })}`);
+    assert.ok(oldRasterReleased, 'Swapping pages releases the previous canvas.');
+    assert.equal(await pdfReader.evaluate(reader => reader.scrollTop), 0, 'The new page starts at its top.');
+  } finally {
+    await transition.dispose();
+  }
   const second = await pixel(secondPage);
   assert.ok(second[1] > second[0] + 80, `Expected the second PDF page's green fill, got ${second}`);
-  await fit.selectOption('width');
   await page.waitForFunction(() => {
     const reader = document.querySelector('.pdf-page');
     return reader.scrollHeight - reader.clientHeight > 140;
