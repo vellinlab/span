@@ -1,6 +1,7 @@
+import { once } from 'node:events';
 import { chromium } from 'playwright';
 
-const [port, command] = process.argv.slice(2);
+const [port, command, desiredWidth] = process.argv.slice(2);
 const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, {
   noDefaults: true,
   timeout: 12000,
@@ -9,8 +10,47 @@ try {
   const page = browser.contexts()[0].pages()[0];
   const terminalLine = () => page.locator('.xterm-rows').evaluate(element =>
     Number([...element.textContent.matchAll(/span-bench-(\d+)/g)].at(-1)?.[1]));
-  const sidebarGrip = command === '--sidebar-grip';
-  if (sidebarGrip) {
+  if (command === '--reading-geometry') {
+    await page.waitForFunction(width => innerWidth === width, Number(desiredWidth));
+    const geometry = await page.getByTestId('transcript').evaluate(async timeline => {
+      document.activeElement?.blur();
+      await document.fonts.ready;
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const rail = timeline.querySelector('.rail');
+      const { left, width } = rail.getBoundingClientRect();
+      const bubble = [...rail.querySelectorAll('.user-message')].at(-1);
+      const cell = [...rail.querySelectorAll('.agent-reply .table-scroll td:first-child')].at(-1);
+      const sidebar = document.querySelector('.sidebar').getBoundingClientRect();
+      const brand = document.querySelector('.brand').getBoundingClientRect();
+      const workspace = document.querySelector('.workspace-area').getBoundingClientRect();
+      const topbar = document.querySelector('.topbar').getBoundingClientRect();
+      return { left, width, bubbleWidth: getComputedStyle(bubble).maxWidth,
+        cellPadding: getComputedStyle(cell).paddingInlineEnd,
+        sidebarWidth: sidebar.width, brandWidth: brand.width,
+        workspaceLeft: workspace.left, topbarHeight: topbar.height,
+        shell: getComputedStyle(document.querySelector('.workbench')).display };
+    });
+    console.log(JSON.stringify(geometry));
+  } else if (command === '--reading-performance') {
+    const renderer = await page.context().newCDPSession(page);
+    const snapshot = async () => Object.fromEntries((await renderer.send('Performance.getMetrics')).metrics
+      .map(({ name, value }) => [name, value]));
+    await renderer.send('Performance.enable');
+    const before = await snapshot();
+    const finished = once(process.stdin, 'end');
+    process.stdin.resume();
+    console.log('ready');
+    await finished;
+    const after = await snapshot();
+    console.log(JSON.stringify({
+      layout_count: after.LayoutCount - before.LayoutCount,
+      style_recalc_count: after.RecalcStyleCount - before.RecalcStyleCount,
+      layout_ms: (after.LayoutDuration - before.LayoutDuration) * 1000,
+      style_recalc_ms: (after.RecalcStyleDuration - before.RecalcStyleDuration) * 1000,
+      main_thread_cpu_ms: (after.ThreadTime - before.ThreadTime) * 1000,
+    }));
+  } else if (command === '--sidebar-grip') {
     const geometry = await page.getByRole('separator', { name: '调整侧栏宽度', exact: true }).evaluate(async element => {
       await document.fonts.ready;
       await new Promise(requestAnimationFrame);
@@ -81,7 +121,7 @@ try {
     await page.keyboard.type(command);
     await page.keyboard.press('Enter');
   }
-  if (command.startsWith('--') && !command.startsWith('--trace-scroll-') && !sidebarGrip) {
+  if (command.startsWith('--') && !/^(--trace-scroll-|--reading-|--sidebar-grip$)/.test(command)) {
     const system = await browser.newBrowserCDPSession();
     const renderer = await page.context().newCDPSession(page);
     if (command === '--collect-heap') await renderer.send('HeapProfiler.collectGarbage');
