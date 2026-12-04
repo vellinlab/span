@@ -742,7 +742,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(afterWordTabSwitch.width < beforeWordTabSwitch.width && afterWordTabSwitch.scrollTop > beforeWordTabSwitch.scrollTop,
     'The narrower Word view rewraps the paragraphs above the bookmark.');
   assert.equal(afterWordTabSwitch.first, wordBookmark);
-  assert.ok(Math.abs(afterWordTabSwitch.offset - beforeWordTabSwitch.offset) <= 1);
+  assert.ok(Math.abs(afterWordTabSwitch.offset - beforeWordTabSwitch.offset) <= 1,
+    `The Word bookmark retains its pixel offset: ${beforeWordTabSwitch.offset} → ${afterWordTabSwitch.offset}.`);
   await grip.dblclick();
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
 

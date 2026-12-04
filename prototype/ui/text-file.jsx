@@ -51,12 +51,17 @@ export function restorePreviewPosition(reader, { top, left, anchor }) {
         : wrap ? code.children[anchor.index] : code;
       if (block) {
         const rect = block.getBoundingClientRect();
-        const lineHeight = wrap ? 0 : parseFloat(getComputedStyle(block).lineHeight);
+        const lineHeight = wrap === false ? parseFloat(getComputedStyle(block).lineHeight) : 0;
         const lineOffset = wrap === false ? anchor.index * lineHeight : 0;
         const height = wrap === false ? lineHeight : rect.height;
-        // Keep the last visual line readable if reflow shortened a Markdown block past the old offset.
-        const visible = wrap === undefined && lineHeight > 0 ? Math.min(lineHeight, height) : 1;
-        const offset = Math.max(anchor.offset, visible - height);
+        let offset = anchor.offset;
+        if (wrap !== undefined) {
+          offset = Math.max(offset, 1 - height);
+        } else if (offset <= -height) {
+          // Keep the last visual line readable when the former offset no longer fits in the block.
+          const leading = parseFloat(getComputedStyle(block).lineHeight);
+          offset = Math.min(leading > 0 ? leading : 1, height) - height;
+        }
         top = reader.scrollTop + rect.top + lineOffset - reader.getBoundingClientRect().top - offset;
       }
     }
