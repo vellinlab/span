@@ -2199,6 +2199,11 @@ button.transcript-jump:is(:hover, :focus-visible) {
   .transcript-viewport:has(+ .transcript-jump-slot)::after { block-size: min(6px, 15%); }
   /* Give the row back to the transcript when there is no jump control. */
   .transcript-jump-slot:empty { min-height: 0; }
+  .composer-wrap:has(> .goal-strip):has(> .composer-overlay > .command-list) {
+    /* Let the command menu cover the goal temporarily without moving either control. */
+    & > .composer { anchor-name: --slash-composer; }
+    & > .composer-overlay { inset-block-end: anchor(--slash-composer top); }
+  }
   /* Keep the transcript and jump row visible when the short dock leaves little height. */
   .conversation:not(.conversation-empty) .composer-wrap > .composer:has(> .composer-files) {
     display: grid;

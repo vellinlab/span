@@ -1164,12 +1164,23 @@ try {
   await grip.dblclick();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2));
   await page.waitForFunction(() => innerWidth === 370 && innerHeight === 260);
+  await goal.waitFor();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const goalAtHighZoom = await goal.boundingBox();
   await composer.fill('/');
   await composer.press('ArrowDown');
   assert.ok(await activeCommandVisible());
-  assert.ok((await commandLayout()).fits);
+  const highZoomCommands = await commandLayout();
+  assert.ok(highZoomCommands.fits && highZoomCommands.visibleRows >= 3,
+    `Keep three full commands visible at 200% with the terminal and goal open: ${JSON.stringify(highZoomCommands)}`);
+  assert.deepEqual(await goal.boundingBox(), goalAtHighZoom);
   await captureZoomedWindow(page, '-commands-200');
   await composer.press('Escape');
+  await commandList.waitFor({ state: 'detached' });
+  assert.ok(await goal.evaluate(button => {
+    const { left, top, width, height } = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+  }), 'Closing the command menu makes the goal available in the same position.');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), goalWindowSize);
   await page.waitForFunction(([width, height]) => Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2, goalWindowSize);
@@ -2371,10 +2382,18 @@ try {
 
   await composer.fill('/model');
   await composer.press('Enter');
-  await closeSettings.waitFor();
-  assert.ok(await closeSettings.evaluate(element => document.activeElement === element));
+  const currentModelChoice = modelChoices.getByRole('option', { selected: true });
+  await currentModelChoice.waitFor();
+  assert.ok(await currentModelChoice.evaluate(element => document.activeElement === element));
   await page.keyboard.press('Escape');
-  await settings.waitFor({ state: 'detached' });
+  await compute.waitFor({ state: 'detached' });
+  assert.ok(await composer.evaluate(element => document.activeElement === element));
+  await composer.fill('/reasoning');
+  await composer.press('Enter');
+  await quickEffort.waitFor();
+  assert.ok(await quickEffort.evaluate(element => document.activeElement === element));
+  await page.keyboard.press('Escape');
+  await compute.waitFor({ state: 'detached' });
   assert.ok(await composer.evaluate(element => document.activeElement === element));
   await composer.fill('/pwd');
   await composer.press('Enter');
