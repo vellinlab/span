@@ -96,6 +96,7 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
       const paused = covered || windowHidden;
       if (paused === publicationPaused.current) return;
       publicationPaused.current = paused;
+      reasoningPublication.current = null;
       // Commit the previous batch. Revealing the conversation also publishes it.
       updateRows();
     }
