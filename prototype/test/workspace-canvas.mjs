@@ -1648,6 +1648,29 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     return size;
   });
   await page.locator('.workspace-area[data-preview-overlay]').waitFor();
+  const wordArticle = page.locator('#file-preview .word-preview');
+  const wordTitle = wordArticle.getByText('画布文档验收', { exact: true });
+  let workerStarts = 0;
+  const observeOfficeWorker = () => { workerStarts++; };
+  page.on('worker', observeOfficeWorker);
+  try {
+    await open('说明.docx');
+    await wordTitle.waitFor();
+    assert.equal(workerStarts, 1, 'Opening Word begins one parser worker.');
+    await page.getByRole('button', { name: '返回会话', exact: true }).press('Enter');
+    await wordArticle.waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: '继续预览', exact: true }).press('Enter');
+    await wordTitle.waitFor();
+    assert.equal(workerStarts, 1, 'Returning to the same Word preview reuses its parsed text.');
+    assert.ok(await wordArticle.evaluate(article => article.parentElement === document.activeElement));
+    await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+    await open('说明.docx');
+    await wordTitle.waitFor();
+    assert.equal(workerStarts, 2, 'Reopening from the filesystem reads and parses the current file.');
+    await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  } finally {
+    page.off('worker', observeOfficeWorker);
+  }
   await open('workspace-history.js');
   await wrap.press('Enter');
   const highlightedLine = source.locator('[data-line="240"] .hljs-keyword');
