@@ -1474,7 +1474,7 @@ function App() {
               </div>
               {hasJumpSlot && <div className="transcript-jump-slot">
                 {showConversationJump && <LatestMessageButton scroll={scroll} iconOnly className="transcript-jump"
-                  running={running && !interaction && !work.stopping} onJump={returnToLatest} />}
+                  running={running && !interaction && !work.stopping} onJump={returnToLatest} preservePointerFocus={input} />}
               </div>}
             </div>
             <div className="composer-wrap reading-column">

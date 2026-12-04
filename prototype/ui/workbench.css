@@ -622,6 +622,12 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .timeline::-webkit-scrollbar { width: var(--scrollbar-width); }
 .timeline::-webkit-scrollbar-thumb { border-radius: 4px; background: #ffffff24; }
 .timeline:focus-visible { outline-width: 1px; outline-offset: -2px; }
+@media (forced-colors: none) {
+  .transcript-viewport > .timeline:focus-visible {
+    outline: none;
+    box-shadow: inset 2px 0 var(--accent);
+  }
+}
 .reading-column { width: min(var(--reading-width), 100% - 2 * var(--reading-gutter)); margin-inline: auto; }
 .timeline .reading-column {
   width: min(var(--reading-width), 100% - 2 * (var(--reading-gutter) - var(--scrollbar-width)));
