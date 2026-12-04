@@ -129,8 +129,10 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
     }).then(() => {
       if (!active || !target || !paper.current) return;
       const previous = paper.current.firstElementChild;
+      const changedPage = previous && paintedRaster.current?.pageNumber !== pageNumber;
       paper.current.replaceChildren(target);
       if (previous) previous.width = 0;
+      if (changedPage) scroll.current?.scrollTo(0, 0);
       paintedRaster.current = raster;
       setPaintedPage(pageNumber);
     }).catch(() => {
@@ -143,9 +145,10 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
       active = false;
       renderTask?.cancel();
     };
-  }, [pdf, pageNumber, width, height, pixelRatio]);
+  }, [pdf, pageNumber, width, height, pixelRatio, scroll]);
 
   const rendered = paintedPage === pageNumber;
+  const rendering = !rendered && !error;
   useLayoutEffect(() => {
     if (rendered) onReady?.();
   }, [onReady, rendered]);
@@ -154,7 +157,9 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
       <div className="document-pagination">
         <button type="button" className="icon-button" aria-label="PDF 上一页" disabled={pageNumber <= 1}
           onClick={() => update({ page: pageNumber - 1 })}><ChevronLeft size={16} /></button>
-        <span role="status">{pageNumber} / {pdf.numPages}</span>
+        <span role="status" aria-label={rendering ? `正在渲染第 ${pageNumber} 页` : undefined}>
+          {pageNumber} / {pdf.numPages}
+        </span>
         <button type="button" className="icon-button" aria-label="PDF 下一页" disabled={pageNumber >= pdf.numPages}
           onClick={() => update({ page: pageNumber + 1 })}><ChevronRight size={16} /></button>
       </div>
@@ -164,9 +169,10 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
         <option value="page">整页适应</option>
       </select>
     </div>}
-    <div className="pdf-page" ref={scroll} onScroll={onScroll} tabIndex={0} role="region" aria-label="PDF 页面">
-      {error ? <p role="alert">{error}</p> : !rendered && <p role="status">正在渲染 PDF…</p>}
-      <div className="pdf-paper" ref={paper} hidden={!rendered || Boolean(error)} />
+    <div className="pdf-page" ref={scroll} onScroll={rendered ? onScroll : undefined} tabIndex={0}
+      role="region" aria-label="PDF 页面" aria-busy={rendering || undefined}>
+      {error ? <p role="alert">{error}</p> : !paintedPage && <p role="status">正在渲染 PDF…</p>}
+      <div className="pdf-paper" ref={paper} hidden={!paintedPage || Boolean(error)} aria-hidden={!rendered || undefined} />
     </div>
   </div>;
 }

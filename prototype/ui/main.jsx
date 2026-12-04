@@ -360,7 +360,8 @@ function App() {
     if (canvasPosition && canvasReader.firstElementChild?.matches('pre, .prose:not(.markdown-pending)')) {
       canvasPosition.rendered = previewPosition(canvasReader);
     }
-    const position = !value.canvasId && reader ? rememberPinnedTextPosition() ?? previewPosition(reader) : undefined;
+    const position = !value.canvasId && reader && !reader.matches('[aria-busy="true"]')
+      ? rememberPinnedTextPosition() ?? previewPosition(reader) : undefined;
     const selection = reader?.ownerDocument.getSelection();
     const preserveSelection = selection?.type === 'Range' && selection.containsNode(reader, true);
     setPreview({ ...value, parked: true, position, preserveSelection });
@@ -386,12 +387,12 @@ function App() {
     if (documentScroll) {
       const saved = tabPosition(documentTab);
       if (saved) saved.reading = undefined;
-      previewReader.current?.scrollTo(0, 0);
+      if (previewKind !== 'pdf' || patch.page === undefined) previewReader.current?.scrollTo(0, 0);
     }
     setPreview(current => current?.scope === documentScope
       ? { ...current, view: { ...current.view, ...patch }, position: documentScroll ? undefined : current.position }
       : current);
-  }, [documentScope, documentTab, documentScroll, tabPosition]);
+  }, [documentScope, documentTab, documentScroll, previewKind, tabPosition]);
   const rememberPreviewScroll = useMemo(() => documentTab && !pinnedTextTab ? event => {
     const saved = tabPosition(documentTab);
     const reader = event.currentTarget;
@@ -820,7 +821,7 @@ function App() {
     }
     const reader = previewReader.current;
     const saved = tabPosition(tab.id);
-    if (reader && saved) saved.reading = previewPosition(reader);
+    if (reader && saved && !reader.matches('[aria-busy="true"]')) saved.reading = previewPosition(reader);
     setPreview({ ...preview, pinnedId: tab.id });
   }
 
