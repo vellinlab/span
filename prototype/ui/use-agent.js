@@ -9,8 +9,9 @@ import { observeWindowHidden } from './window-visibility.js';
 
 const PAGE_SIZE = 20;
 const RESTORE_LOOKAHEAD = 3;
-const HIDDEN_DELTA_LIMIT = 128;
-const HIDDEN_TEXT_LIMIT = 64 * 1024;
+const TIMELINE_EVENT_LIMIT = 128;
+const TIMELINE_TEXT_LIMIT = 64 * 1024;
+const REASONING_REFRESH_MS = 80;
 
 export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest, suspendTimeline }) {
   const [api, setApi] = useState(null);
@@ -53,21 +54,37 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
   const rosterRefresh = useRef(null);
   const queue = useRef({ events: [], characters: 0 });
   const frame = useRef(0);
+  const reasoningTimer = useRef(0);
+  const reasoningPublication = useRef(null);
   const bufferedRows = useRef(rows);
   const publicationPaused = useRef(false);
-  const updateRows = useCallback(update => {
+  const cancelRows = useCallback(() => {
     if (frame.current) {
       cancelAnimationFrame(frame.current);
       frame.current = 0;
     }
+    if (reasoningTimer.current) {
+      clearTimeout(reasoningTimer.current);
+      reasoningTimer.current = 0;
+    }
+  }, []);
+  const updateRows = useCallback(update => {
+    cancelRows();
     const pending = queue.current;
     if (pending.events.length) {
+      const last = pending.events.at(-1);
+      if (!publicationPaused.current && last.kind === 'delta' && last.delta.kind === 'reasoning') {
+        const { turnId, id, section } = last.delta;
+        reasoningPublication.current = { turnId, id, section, time: performance.now() };
+      } else {
+        reasoningPublication.current = null;
+      }
       queue.current = { events: [], characters: 0 };
       bufferedRows.current = applyTimeline(bufferedRows.current, pending.events);
     }
     if (update) bufferedRows.current = update(bufferedRows.current);
     if (!publicationPaused.current) publishRows(bufferedRows.current);
-  }, []);
+  }, [cancelRows]);
   const flushFrame = useCallback(() => {
     frame.current = 0;
     updateRows();
@@ -79,6 +96,7 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
       const paused = covered || windowHidden;
       if (paused === publicationPaused.current) return;
       publicationPaused.current = paused;
+      reasoningPublication.current = null;
       // Commit the previous batch. Revealing the conversation also publishes it.
       updateRows();
     }
@@ -99,8 +117,8 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
     }
     rosterRefresh.current = null;
     jumpToLatest.current = true;
-    cancelAnimationFrame(frame.current);
-    frame.current = 0;
+    cancelRows();
+    reasoningPublication.current = null;
     queue.current = { events: [], characters: 0 };
     // A covered view may defer streaming updates, but it must release the previous session.
     const empty = [];
@@ -192,15 +210,29 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
       case 'delta': {
         const pending = queue.current;
         pending.events.push(event);
+        if (event.kind === 'delta' && typeof event.delta.text === 'string') pending.characters += event.delta.text.length;
         if (!publicationPaused.current) {
-          if (!frame.current) frame.current = requestAnimationFrame(flushFrame);
+          if (frame.current) break;
+          const last = reasoningPublication.current;
+          const delta = event.kind === 'delta' && event.delta.kind === 'reasoning' ? event.delta : null;
+          const continuing = last && delta && delta.turnId === last.turnId && delta.id === last.id && delta.section === last.section;
+          const remaining = continuing ? last.time + REASONING_REFRESH_MS - performance.now() : 0;
+          // A new step or another timeline event flushes the queued fragments on the next frame.
+          if (remaining > 0 && pending.events.length < TIMELINE_EVENT_LIMIT && pending.characters < TIMELINE_TEXT_LIMIT) {
+            if (!reasoningTimer.current) reasoningTimer.current = setTimeout(() => {
+              reasoningTimer.current = 0;
+              frame.current = requestAnimationFrame(flushFrame);
+            }, remaining);
+          } else {
+            cancelRows();
+            frame.current = requestAnimationFrame(flushFrame);
+          }
           break;
         }
         // Full items can carry large diffs or output. Drain them in arrival order,
         // and cap the delta backlog without waking a covered or minimized window per frame.
-        if (event.kind === 'delta' && typeof event.delta.text === 'string') pending.characters += event.delta.text.length;
-        if (event.kind === 'item' || pending.events.length >= HIDDEN_DELTA_LIMIT ||
-          pending.characters >= HIDDEN_TEXT_LIMIT) updateRows();
+        if (event.kind === 'item' || pending.events.length >= TIMELINE_EVENT_LIMIT ||
+          pending.characters >= TIMELINE_TEXT_LIMIT) updateRows();
         break;
       }
       case 'run':
@@ -463,9 +495,9 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
         rosterRefresh.current = null;
       }
       client?.close();
-      cancelAnimationFrame(frame.current);
+      cancelRows();
     };
-  }, [config, report, clearError]);
+  }, [config, report, clearError, cancelRows]);
 
   const loadOlder = useCallback(async () => {
     const client = agent.current;

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -17,7 +18,8 @@ const processHistory = process.argv.includes('--process-history');
 const grouped = processHistory || process.argv.includes('--grouped-history');
 const toolOutput = process.argv.includes('--tool-output');
 const reasoningFollowing = process.argv.includes('--reasoning-following');
-const reasoningIndex = process.argv.includes('--reasoning-index');
+const compareReasoningRefresh = process.argv.includes('--compare-reasoning-refresh');
+const reasoningIndex = compareReasoningRefresh || process.argv.includes('--reasoning-index');
 const reasoningDetails = reasoningIndex || reasoningFollowing || process.argv.includes('--reasoning-details');
 const streamedReasoning = reasoningDetails || process.argv.includes('--reasoning');
 const [candidate, baseline, screenshot] = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
@@ -730,7 +732,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
     const end = await metrics();
     const endMemory = await rendererMemory(app, rendererPid);
     let diagnosticMemory;
-    if (linux && reasoningIndex) {
+    if (linux && reasoningIndex && !compareReasoningRefresh) {
       await cdp.send('HeapProfiler.collectGarbage');
       await settleFrame(page);
       diagnosticMemory = {
@@ -757,9 +759,16 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
       return strip.bottom < goal.top && goal.bottom < composer.top && strip.x === goal.x && goal.x === composer.x
         && strip.width === goal.width && goal.width === composer.width;
     }));
-    if (screenshot && trial === 0) await page.screenshot({ path: `${screenshot}-${label}.png` });
+    let progressFrames;
+    if (compareReasoningRefresh) {
+      progressFrames = {};
+      for (const [name, locator] of [['strip', strip], ['panel-header', panel.locator(':scope > header')]]) {
+        const image = await locator.screenshot({ animations: 'disabled', caret: 'hide', scale: 'css' });
+        progressFrames[name] = createHash('sha256').update(image).digest('hex');
+      }
+    } else if (screenshot && trial === 0) await page.screenshot({ path: `${screenshot}-${label}.png` });
     // Compare both states of the same indicator with Agent output paused by the fixture.
-    const latestAnimation = reasoningIndex && label === 'candidate'
+    const latestAnimation = reasoningIndex && label === 'candidate' && !compareReasoningRefresh
       ? await sampleLatestAnimation(page, latest, metrics, trial) : undefined;
 
     if (detail) {
@@ -776,6 +785,11 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
         await detail.getByText(lastBatch, { exact: false }).waitFor();
       }
       if (deferredDetails) await revealBottom();
+      if (compareReasoningRefresh) {
+        const steps = await detail.locator('.reasoning-section').last().evaluate(section =>
+          Array.from(section.textContent.matchAll(/步骤 (\d{3})/gu), ([, step]) => Number(step)));
+        assert.deepEqual(steps, Array.from({ length: 72 }, (_, index) => index + 1));
+      }
       await writeFile(join(profile, 'follow-detail'), '');
       if (reasoningFollowing) {
         if (label === 'candidate') {
@@ -789,7 +803,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
       await detail.getByText('步骤 073', { exact: false }).waitFor();
       if (label === 'candidate') await strip.getByText('收尾复核完成。步骤 073', { exact: true }).waitFor();
       if (deferredDetails) await revealBottom();
-      if (screenshot && trial === 0) await page.screenshot({ path: `${screenshot}-${label}-tail.png` });
+      if (screenshot && trial === 0 && !compareReasoningRefresh) await page.screenshot({ path: `${screenshot}-${label}-tail.png` });
     }
     let archived = detail ? '步骤 073' : lastBatch;
     let goalEditorScriptMs;
@@ -981,10 +995,11 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
         element.closest('.timeline').getBoundingClientRect().bottom));
     }
     return { label, updates, bodyUpdates, goalEditorScriptMs, startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
-      startMemory, endMemory, typing, diagnosticMemory, latestAnimation,
+      startMemory, endMemory, typing, diagnosticMemory, latestAnimation, progressFrames,
       rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
       mainThreadCpuMs: (end.ThreadTime - start.ThreadTime) * 1000,
-      scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000, layouts: end.LayoutCount - start.LayoutCount };
+      scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000,
+      layoutMs: (end.LayoutDuration - start.LayoutDuration) * 1000, layouts: end.LayoutCount - start.LayoutCount };
   } finally {
     desktop?.close();
   }
@@ -1316,12 +1331,26 @@ async function check(binary, label, trial) {
 
 const trials = [];
 const alternate = following || grouped || toolOutput || streamedReasoning;
+async function checkBaseline(trial) {
+  // The refresh comparison uses two builds with the same UI, including its accessibility names.
+  const report = await check(baseline, compareReasoningRefresh ? 'candidate' : 'baseline', trial);
+  return { ...report, label: 'baseline' };
+}
+if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
 for (let trial = 0; trial < (baseline ? 2 : 1); trial++) {
-  if (baseline && (!alternate || trial === 0)) trials.push(await check(baseline, 'baseline', trial));
+  if (baseline && (!alternate || trial === 0)) trials.push(await checkBaseline(trial));
   trials.push(await check(candidate, 'candidate', trial));
-  if (baseline && alternate && trial === 1) trials.push(await check(baseline, 'baseline', trial));
+  if (baseline && alternate && trial === 1) trials.push(await checkBaseline(trial));
 }
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
-  reasoningIndex ? 'reasoning-index' : reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
+  compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
+  reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
   processHistory ? 'process-history' : undefined;
 console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, trials }, null, 2));
+if (compareReasoningRefresh) {
+  const original = trials.filter(trial => trial.label === 'baseline');
+  const batched = trials.filter(trial => trial.label === 'candidate');
+  assert.ok(Math.max(...batched.map(trial => trial.updates)) < Math.min(...original.map(trial => trial.updates)),
+    'Batching should consistently reduce the number of visible updates.');
+  for (const trial of trials) assert.deepEqual(trial.progressFrames, original[0].progressFrames);
+}
