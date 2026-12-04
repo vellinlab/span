@@ -1573,7 +1573,16 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .reasoning-strip[data-completed] { --progress-icon: var(--accent); }
 .reasoning-strip > svg:first-child { color: var(--progress-icon, var(--secondary)); }
 .reasoning-strip[aria-expanded="true"] .reasoning-chevron { transform: rotate(180deg); }
-.reasoning-preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+.reasoning-preview {
+  flex: 1;
+  min-width: 0;
+  block-size: 1lh;
+  contain: size layout;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
 .reasoning-preview:has(> bdi:dir(rtl)) { direction: rtl; }
 .reasoning-preview[data-clip-start] { direction: rtl; text-align: left; }
 .reasoning-preview[data-clip-start]:has(> bdi:dir(rtl)) { direction: ltr; }
