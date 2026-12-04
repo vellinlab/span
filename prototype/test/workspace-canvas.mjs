@@ -298,8 +298,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     writeFile(join(workspace, '说明.docx'), wordFile),
     writeFile(join(workspace, '数据.xlsx'), sheetFile),
     writeFile(join(workspace, '截图.PNG'), samplePng),
-    writeFile(join(workspace, 'workspace-history.js'), Array.from({ length: 550 }, (_, index) =>
-      `const operation${index + 1} = recordWorkspaceVerification(workspace, ${index + 1});`).join('\n')),
+    writeFile(join(workspace, 'workspace-history.js'), Array.from({ length: 550 }, (_, index) => {
+      // Vary the line widths so even the smaller Windows desktop rewraps part of the file.
+      const note = 'field'.repeat(index % 13);
+      return `const operation${index + 1} = recordWorkspaceVerification(workspace, ${index + 1}, '${note}');`;
+    }).join('\n')),
     writeFile(join(workspace, 'workspace-history.md'), Array.from({ length: 240 }, (_, index) =>
       `## 第 ${index + 1} 条交付记录\n\n检查画布恢复预览后是否保留原来的阅读位置。请核对编译、界面布局、目标进程和安装结果，再记录本次验收的数据与可交付的安装包版本。`).join('\n\n')),
   ]);
@@ -1831,11 +1834,10 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       const original = { bounds: window.getBounds(), size: window.getContentSize() };
       const desktop = screen.getDisplayMatching(original.bounds).workArea;
       const wide = Math.min(1360, desktop.width - 44);
-      const narrow = Math.max(940, wide - 320);
       window.setPosition(desktop.x + 20, desktop.y + 20);
       window.setContentSize(wide, 640);
       window.focus();
-      return { original, wide, narrow };
+      return { original, wide };
     });
     async function waitForViewport(width) {
       const settled = await page.waitForFunction(width => innerWidth === width &&
@@ -1849,7 +1851,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
         const row = mark.closest('[data-line]');
         const reader = row.closest('.canvas-rendered, .preview-content');
         return { viewportWidth: innerWidth, readerWidth: reader.clientWidth, lineHeight: row.offsetHeight,
-          scrollTop: reader.scrollTop };
+          scrollTop: reader.scrollTop, scrollHeight: reader.scrollHeight };
       });
       if (screenshot) {
         await captureWindowDesktop(app, screenshot.replace(/\.png$/, `-native-${kind}-${stage}.png`));
@@ -1875,13 +1877,20 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       await positionSourceLine();
       const before = await readFrame('before');
       assert.equal(before.firstLine, 240);
-      const distance = viewport.wide - viewport.narrow;
+      const distance = await page.locator('.workspace-area').evaluate(workspace => {
+        const css = getComputedStyle(workspace);
+        const minimum = parseInt(css.getPropertyValue('--preview-min'), 10) +
+          parseInt(css.getPropertyValue('--conversation-min'), 10);
+        return Math.min(320, workspace.clientWidth - minimum - 8);
+      });
       assert.ok(distance > 30, 'The CI desktop must fit two distinct split layout widths.');
       const narrower = await resize(-distance, 'narrower');
       const wider = await resize(distance, 'wider');
       assert.ok(before.readerWidth > narrower.readerWidth && wider.readerWidth > narrower.readerWidth,
         `Both native window drags must resize the visible ${kind} reader.`);
       console.log(`Native preview resize ${kind}: ${JSON.stringify({ before, narrower, wider })}`);
+      assert.ok(narrower.scrollHeight > before.scrollHeight,
+        `The narrower native window must rewrap the source in the ${kind} reader.`);
     } finally {
       await app.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), viewport.original.bounds);
       await waitForViewport(viewport.original.size[0]);
