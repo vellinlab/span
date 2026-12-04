@@ -154,20 +154,34 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
       assert.equal(await driver.request(), 'ready');
       await delay(60);
       const expected = await driver.request('frame');
-      await setWidth(startWidth);
-      await placeInTimeline(passage, 8);
-      await settleFrame(page);
-      // The observer acknowledges the old desktop pixels before the native drag starts.
-      const initial = await driver.request(`wait-frame ${expected} 5000`);
-      assert.notEqual(initial, expected, 'The final desktop frame must differ from the initial frame.');
-      const [timing, paint] = await Promise.all([resize(distance), driver.request()]);
-      assert.equal(timing.width, finalWidth, 'The repeated drag must reach the calibrated width.');
-      assert.ok(Number.isFinite(paint.shownAt) && paint.frame === expected && paint.changes > 0,
-        `The repeated drag did not paint the calibrated transcript: ${JSON.stringify({ expected, initial, ...paint })}`);
-      assert.ok(paint.shownAt >= timing.finalMoveAt && timing.geometryAt >= timing.finalMoveAt,
-        'The calibrated frame and target viewport must follow the final mouse move.');
-      return { viewportMs: timing.geometryAt - timing.finalMoveAt, desktopMs: paint.shownAt - timing.finalMoveAt,
-        captures: paint.captures, changes: paint.changes };
+      const nativeWidth = await driver.request('client-width');
+      const samples = [];
+      for (let index = 0; index < 20; index++) {
+        await setWidth(startWidth);
+        await placeInTimeline(passage, 8);
+        await settleFrame(page);
+        assert.notEqual(await driver.request('client-width'), nativeWidth, 'The drag must start at a different native width.');
+        // The observer acknowledges the old desktop pixels before the native drag starts.
+        const initial = await driver.request(`wait-frame ${expected} 5000 ${nativeWidth}`);
+        assert.notEqual(initial, expected, 'The final desktop frame must differ from the initial frame.');
+        const [timing, paint] = await Promise.all([resize(distance), driver.request()]);
+        assert.equal(timing.width, finalWidth, 'The repeated drag must reach the calibrated width.');
+        assert.ok(Number.isFinite(paint.shownAt) && Number.isFinite(paint.geometryAt) &&
+          paint.frame === expected && paint.changes > 0,
+          `Drag ${index + 1} did not paint the calibrated transcript: ${JSON.stringify({ expected, initial, ...paint })}`);
+        assert.ok(paint.geometryAt >= timing.finalMoveAt && timing.geometryAt >= timing.finalMoveAt,
+          'The native width and target viewport must follow the final mouse move.');
+        samples.push({ finalMoveAt: timing.finalMoveAt, nativeWidthAt: paint.geometryAt, viewportAt: timing.geometryAt,
+          desktopAt: paint.shownAt, nativeWidthMs: paint.geometryAt - timing.finalMoveAt,
+          viewportMs: timing.geometryAt - timing.finalMoveAt, desktopMs: paint.shownAt - timing.finalMoveAt,
+          captures: paint.captures, changes: paint.changes, initial });
+      }
+      const summarize = key => {
+        const values = samples.map(sample => sample[key]).sort((a, b) => a - b);
+        return { p95: values[Math.ceil(.95 * values.length) - 1], max: values.at(-1) };
+      };
+      return { nativeWidth, expected, samples, nativeWidthMs: summarize('nativeWidthMs'),
+        viewportMs: summarize('viewportMs'), desktopMs: summarize('desktopMs') };
     } finally {
       driver.close();
     }
