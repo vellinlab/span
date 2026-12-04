@@ -1728,8 +1728,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await scrollToHeading(pinnedHeading);
   const pinnedReaderWidth = await fileReading.evaluate(reader => reader.clientWidth);
   assert.equal(await firstVisibleBlock(fileReading), historyHeading);
-  await open('runner.js');
-  await source.filter({ hasText: 'const value = 7;' }).waitFor();
+  await open('workspace-history.js');
+  await source.filter({ hasText: 'recordWorkspaceVerification' }).waitFor();
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
   await canvasTabs.getByRole('button', { name: historyFile, exact: true }).press('Enter');
