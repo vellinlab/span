@@ -29,18 +29,20 @@ export function transcriptIsAtEnd(element) {
   return !element || element.scrollHeight - element.clientHeight - element.scrollTop < 40;
 }
 
-export function LatestMessageButton({ scroll, className, label = '滚到最新消息', iconOnly = false, running, onJump }) {
+export function LatestMessageButton({ scroll, className, label = '滚到最新消息', iconOnly = false, running, onJump,
+  preservePointerFocus }) {
   return <button type="button" className={`jump-latest ${className}`} data-running={running || undefined}
     title={label} aria-label={label} aria-description={running ? '任务仍在运行' : undefined}
     onMouseDown={event => {
       // Blurring a tall draft on press can move the button before release.
       if (event.button === 0) event.preventDefault();
     }}
-    onClick={() => {
+    onClick={event => {
       onJump?.();
       const timeline = scroll.current;
       timeline.scrollTop = timeline.scrollHeight;
-      timeline.focus({ preventScroll: true });
+      const keepFocus = event.detail > 0 && timeline.ownerDocument.activeElement === preservePointerFocus?.current;
+      if (!keepFocus) timeline.focus({ preventScroll: true });
     }}>
     <ArrowDown className="jump-arrow" size={15} aria-hidden="true" />
     {running && <span className="jump-dots" aria-hidden="true"><i /><i /><i /></span>}
