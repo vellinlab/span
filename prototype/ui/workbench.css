@@ -695,6 +695,11 @@ button.transcript-jump:is(:hover, :focus-visible) {
 }
 .prose :is(ul, ol) { padding-inline-start: 25px; }
 .prose :is(h1, h2, h3) { line-height: 1.35; }
+.prose .footnotes {
+  margin-block-start: 20px;
+  border-block-start: 1px solid var(--line);
+}
+.prose .footnotes h2 { margin-block: 10px 5px; font-size: var(--text-ui); }
 .prose :not(pre) > code {
   padding: 2px 5px;
   border-radius: 4px;
