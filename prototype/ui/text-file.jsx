@@ -1,10 +1,8 @@
-import { lazy, memo, Suspense, useEffect, useState } from 'react';
+import { lazy, memo, Suspense } from 'react';
 import { WrapText } from 'lucide-react';
 
 const CodeFile = lazy(() => import('./code-file.jsx'));
 const maxHighlightedText = 64 * 1024;
-const largePreviewText = 16 * 1024;
-const parkedPreviewDelayMs = 5000;
 const languages = {
   bash: 'bash', c: 'c', cc: 'cpp', cmake: 'cmake', cpp: 'cpp', cs: 'csharp', css: 'css', cxx: 'cpp',
   diff: 'diff', go: 'go', h: 'c', hpp: 'cpp', htm: 'xml', html: 'xml', ini: 'ini', java: 'java',
@@ -85,22 +83,9 @@ export function TextWrapButton({ wrap, onToggle }) {
     title="自动换行" aria-pressed={wrap} onClick={onToggle}><WrapText size={15} aria-hidden="true" /></button>;
 }
 
-export const TextFile = memo(function TextFile({ path = '', text, wrap, onReady, parked, preserveSelection }) {
+export const TextFile = memo(function TextFile({ path = '', text, wrap, onReady }) {
   const language = codeLanguage(path);
   const highlight = Boolean(language && text.length <= maxHighlightedText);
-  const [released, setReleased] = useState(false);
-  useEffect(() => {
-    if (!parked && released) {
-      // Let the preview and keyboard focus paint before rebuilding the highlighted lines.
-      let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => setReleased(false)); });
-      return () => cancelAnimationFrame(frame);
-    }
-    if (!parked || released || preserveSelection || !highlight || text.length < largePreviewText) return;
-    const timer = setTimeout(() => setReleased(true), parkedPreviewDelayMs);
-    return () => clearTimeout(timer);
-  }, [parked, released, preserveSelection, highlight, text]);
-
-  if (released) return parked ? null : <p className="preview-resuming" role="status">正在恢复预览…</p>;
   const plain = <pre ref={onReady}>{text}</pre>;
   if (!highlight) return plain;
   return <Suspense fallback={plain}>

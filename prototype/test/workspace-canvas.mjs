@@ -1725,24 +1725,28 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const elements = await source.evaluate(code => code.querySelectorAll('*').length);
   assert.ok(elements > 2000);
   assert.equal(await readingLine(), 240);
-  const parkedCode = page.locator('#file-preview[hidden] .preview-content > .code-file');
-  await page.getByRole('button', { name: '返回会话', exact: true }).press('Enter');
-  await parkedCode.waitFor({ state: 'attached' });
-  await parkedCode.waitFor({ state: 'detached' });
-  assert.equal(await page.locator('#file-preview[hidden] .preview-content').evaluate(element => element.childElementCount), 0);
-  await app.evaluate(({ BrowserWindow }, size) => {
-    const window = BrowserWindow.getAllWindows()[0];
-    window.webContents.setZoomFactor(1);
-    window.setContentSize(...size);
-  }, wideSize);
-  await page.locator('.workspace-area:not([data-preview-overlay])').waitFor();
-  await page.getByRole('button', { name: '继续预览', exact: true }).press('Enter');
-  await highlightedLine.waitFor();
+  const originalLine = await highlightedLine.elementHandle();
+  try {
+    await page.getByRole('button', { name: '返回会话', exact: true }).press('Enter');
+    await page.locator('#file-preview[hidden] .preview-content > .code-file').waitFor({ state: 'attached' });
+    await delay(5500);
+    assert.ok(await originalLine.evaluate(element => element.isConnected));
+    await app.evaluate(({ BrowserWindow }, size) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      window.webContents.setZoomFactor(1);
+      window.setContentSize(...size);
+    }, wideSize);
+    await page.locator('.workspace-area:not([data-preview-overlay])').waitFor();
+    await page.getByRole('button', { name: '继续预览', exact: true }).press('Enter');
+    assert.ok(await highlightedLine.evaluate((element, prior) => element === prior, originalLine));
+  } finally {
+    await originalLine.dispose();
+  }
   assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
   const resumed = await codeReader.evaluate(element => ({ focused: element === document.activeElement, width: element.clientWidth }));
   assert.ok(resumed.focused && resumed.width !== parkedWidth);
-  assert.equal(await readingLine(), 240, 'Rebuilding at a different width preserves the first visible source line.');
-  console.log(`Released ${elements} hidden code preview elements, then restored the source line at a different pane width.`);
+  assert.equal(await readingLine(), 240, 'Resuming at a different width preserves the first visible source line.');
+  console.log(`Reused ${elements} highlighted preview elements and restored the source line at a different pane width.`);
 
   const setCanvasViewport = async narrow => {
     await app.evaluate(({ BrowserWindow }, { narrow, wideSize }) => {
@@ -1762,7 +1766,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     try {
       await returnToConversation.press('Enter');
       await hiddenCanvasReader.waitFor({ state: 'attached' });
-      // The read-only preview releases its content after five seconds.
+      // Check after the former five-second eviction delay.
       await delay(5500);
       assert.ok(await original.evaluate(element => element.isConnected), 'The parked Canvas keeps its rendered content.');
       await setCanvasViewport(false);

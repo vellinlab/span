@@ -1615,8 +1615,7 @@ function App() {
                   : preview.kind === 'docx' ? <WordPreview data={preview.data} onReady={restoreDocumentPosition} />
                   : <ExcelPreview data={preview.data} view={preview.view ?? initialDocumentView} update={updateDocumentView}
                     onReady={restoreDocumentPosition} scroll={previewReader} onScroll={rememberPreviewScroll} />}
-              </Suspense> : <TextFile path={preview.path} text={preview.data} wrap={wrapCode} onReady={restoreTextPosition}
-                parked={preview.parked} preserveSelection={preview.preserveSelection} />}
+              </Suspense> : <TextFile path={preview.path} text={preview.data} wrap={wrapCode} onReady={restoreTextPosition} />}
           </div>
           {preview.kind === 'image' && preview.blob && <footer className="image-preview-tools">
             <span title="原始像素尺寸">{preview.imageDimensions && `${preview.imageDimensions} px`}</span>
