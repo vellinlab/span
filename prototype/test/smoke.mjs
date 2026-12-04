@@ -1521,6 +1521,13 @@ try {
       rows && [...rows.children].some(row => row.textContent.trim());
   }, null, { timeout: 5000 });
   assert.ok(await jumpPlacement(), 'At 200% the jump has its own row below the history and above the running composer.');
+  assert.ok(await liveReasoning.evaluate(element => {
+    const goal = element.nextElementSibling;
+    const progress = element.getBoundingClientRect();
+    const objective = goal.getBoundingClientRect();
+    return goal.matches('.goal-strip') && objective.width === 28 && progress.height === objective.height &&
+      Math.abs(progress.top - objective.top) < 1 && progress.right <= objective.left;
+  }), 'The collapsed process and goal occupy a single row in the compact composer.');
   await page.mouse.move(0, 0);
   await jumpDots.waitFor();
   await captureZoomedWindow(page, '-jump-running-200');

@@ -2289,7 +2289,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
     text-overflow: ellipsis;
   }
   .reasoning-strip[aria-expanded="false"]:has(> .reasoning-feedback) > .reasoning-status { display: none; }
-  .composer-wrap:has(> .reasoning-strip[aria-expanded="false"] + .goal-strip[aria-expanded="false"]) {
+  .composer-wrap[data-compact-progress] {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 28px;
     column-gap: 4px;

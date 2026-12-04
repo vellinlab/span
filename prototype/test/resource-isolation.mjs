@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, release, tmpdir } from 'node:os';
@@ -8,9 +9,11 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
 
+const compareComposerScroll = process.argv.includes('--compare-composer-scroll');
 const [binary, reportPath, baselineBinary, baselineCommit, coveredBaseline, coveredBaselineCommit,
   minimizedBaseline, minimizedBaselineCommit, collapsedBaseline, collapsedBaselineCommit,
-  markdownBaseline, markdownBaselineCommit, reflowBaseline, reflowBaselineCommit] = process.argv.slice(2);
+  markdownBaseline, markdownBaselineCommit, reflowBaseline, reflowBaselineCommit] = process.argv.slice(2)
+  .filter(arg => arg !== '--compare-composer-scroll');
 const linux = process.platform === 'linux';
 const initialSize = [880, 640];
 const coveredSize = [800, initialSize[1]];
@@ -979,6 +982,15 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     await cdp.send('Performance.enable');
     if (workload === 'reflow-memory') return await traceReflowMemory(app, page, cdp, pid, openTerminal, variant);
     const capture = () => snapshot(app, page, cdp, pid);
+    if (workload === 'composer-scroll') {
+      await settle(page);
+      const before = await capture();
+      const events = await scroll(page);
+      await settle(page);
+      const after = await capture();
+      const frame = await page.getByTestId('transcript').screenshot({ animations: 'disabled', caret: 'hide', scale: 'css' });
+      return { variant, events, before, after, frame: createHash('sha256').update(frame).digest('hex') };
+    }
     if (workload === 'files') {
       const screenshot = saveImage ? reportPath.replace(/\.json$/, `-${variant}-directory.png`) : undefined;
       const sample = await directoryList(app, page, capture, variant, screenshot);
@@ -1033,6 +1045,20 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
       await rm(profile, { recursive: true, force: true, maxRetries: 3 });
     }
   }
+}
+
+if (compareComposerScroll) {
+  assert.ok(baselineBinary && baselineCommit, 'Provide a baseline renderer and commit for the composer scroll comparison.');
+  const trials = [];
+  for (const variant of ['baseline', 'candidate', 'candidate', 'baseline']) {
+    trials.push(await trial('composer-scroll', variant, variant === 'baseline' ? baselineBinary : binary));
+    await writeFile(reportPath, JSON.stringify({ platform: process.platform, baselineCommit, window: initialSize, trials }, null, 2));
+  }
+  for (const sample of trials) {
+    assert.deepEqual(sample.events, trials[0].events);
+    assert.equal(sample.frame, trials[0].frame, 'The last scroll frame should match the prior renderer.');
+  }
+  process.exit(0);
 }
 
 const report = {
