@@ -1580,7 +1580,6 @@ function App() {
             onScroll={documentScroll ? undefined : rememberPreviewScroll} onCopy={wrapCode ? copyWrappedCode : undefined}>
             {activeCanvas ? <CanvasEditor tab={activeCanvas} position={canvas.position(activeCanvas.id)}
               update={canvas.update} save={canvas.save} parked={Boolean(preview.parked)}
-              preserveSelection={preview.preserveSelection}
               closing={canvas.closePrompt === activeCanvas.id} cancelClose={() => canvas.setClosePrompt(null)}
               discard={() => closePreview(true)} />
               : preview.kind === 'image' ? preview.imageError ? <p role="status">无法显示这张图片。</p>

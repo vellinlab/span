@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { strToU8, zipSync } from 'fflate';
 import { samplePng } from './clipboard-image.mjs';
 
@@ -1694,6 +1695,22 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const returnToConversation = page.getByRole('button', { name: '返回会话', exact: true });
   const continuePreview = page.getByRole('button', { name: '继续预览', exact: true });
   const hiddenCanvasReader = page.locator('#file-preview[hidden] .canvas-rendered');
+  const resumeCanvas = async marker => {
+    const original = await marker.elementHandle();
+    try {
+      await returnToConversation.press('Enter');
+      await hiddenCanvasReader.waitFor({ state: 'attached' });
+      // The read-only preview releases its content after five seconds.
+      await delay(5500);
+      assert.ok(await original.evaluate(element => element.isConnected), 'The parked Canvas keeps its rendered content.');
+      await setCanvasViewport(false);
+      await continuePreview.press('Enter');
+      assert.ok(await marker.evaluate((element, prior) => element === prior, original));
+      assert.ok(await canvasReader.evaluate(reader => reader === document.activeElement));
+    } finally {
+      await original.dispose();
+    }
+  };
   await setCanvasViewport(true);
   await positionSourceLine();
   assert.equal(await readingLine(), 240, 'Start the Canvas conversion at the chosen source line in the narrow preview.');
@@ -1701,14 +1718,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await showCanvasReader.press('Enter');
   await highlightedLine.waitFor();
   assert.equal(await readingLine(), 240);
-  await returnToConversation.press('Enter');
-  await hiddenCanvasReader.locator('.code-file').waitFor({ state: 'attached' });
-  await hiddenCanvasReader.locator('.code-file').waitFor({ state: 'detached' });
-  await setCanvasViewport(false);
-  await continuePreview.press('Enter');
-  await highlightedLine.waitFor();
-  assert.equal(await readingLine(), 240, 'Rebuilding a Canvas preview preserves its first visible source line.');
-  assert.ok(await canvasReader.evaluate(reader => reader === document.activeElement));
+  await resumeCanvas(highlightedLine);
+  assert.equal(await readingLine(), 240, 'Resuming a Canvas preview preserves its first visible source line.');
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
 
   await setCanvasViewport(true);
@@ -1726,16 +1737,9 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     reader.scrollTop += block.getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
   });
   assert.equal(await firstVisibleBlock(), '第 120 条交付记录');
-  const markdownElements = await canvasReader.locator('.prose').evaluate(prose => prose.querySelectorAll('*').length);
-  await returnToConversation.press('Enter');
-  await hiddenCanvasReader.locator('.prose').waitFor({ state: 'attached' });
-  await hiddenCanvasReader.locator('.prose').waitFor({ state: 'detached' });
-  await setCanvasViewport(false);
-  await continuePreview.press('Enter');
-  await heading.waitFor();
+  await resumeCanvas(heading);
   assert.equal(await firstVisibleBlock(), '第 120 条交付记录');
-  assert.ok(await canvasReader.evaluate(reader => reader === document.activeElement));
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
-  console.log(`Released parked Canvas previews with ${elements} highlighted code and ${markdownElements} Markdown elements, then restored reading and focus.`);
+  console.log('Verified Canvas reuses the same code and Markdown content and restores reading and focus after resizing.');
   console.log('Verified native workspace previews for PDF, DOCX, XLSX and highlighted code, plus editable Canvas tabs, save, and external file conflicts.');
 }
