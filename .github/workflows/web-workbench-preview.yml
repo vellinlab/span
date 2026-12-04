@@ -361,6 +361,10 @@ jobs:
         if: ${{ !cancelled() && steps.wheel_comparison.outcome == 'success' }}
         continue-on-error: true
         run: node prototype/test/resource-summary.mjs windows "$PWD/windows-workbench-scroll.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Summarize Windows native resize
+        if: ${{ !cancelled() && steps.desktop_checks.outcome == 'success' }}
+        continue-on-error: true
+        run: node prototype/test/resource-summary.mjs windows-resize "$PWD/windows-workbench-long-reply.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the Windows portable preview
         if: >-
           ${{ !cancelled() && steps.desktop_checks.outcome == 'success' &&
