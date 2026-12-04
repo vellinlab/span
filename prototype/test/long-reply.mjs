@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { captureWindowDesktop, dragWindowEdge, windowsFullWindowDrag } from './window-edge.mjs';
-import { windowsDesktopDriver } from './windows-desktop.mjs';
+import { summarizeWindowsResources, windowsDesktopDriver } from './windows-desktop.mjs';
 
 const following = process.argv.includes('--following');
 const processHistory = process.argv.includes('--process-history');
@@ -638,6 +638,7 @@ async function sampleLatestAnimation(page, latest, metrics, trial) {
 async function checkReasoning(app, page, composer, transcript, profile, rendererPid, label, trial) {
   const deferredDetails = label === 'candidate' || reasoningIndex;
   const keepsArchive = label === 'candidate' || reasoningIndex;
+  const sampleNativeResources = windows && compareReasoningRefresh;
   const goalText = '核对 Windows 与 EL8 的会话状态和历史阅读位置';
   await composer.fill('/goal ' + goalText);
   await composer.press('Enter');
@@ -695,6 +696,11 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
       desktop = await observeDesktopDraft(app, area);
       sampleInput = await prepareInputSampling(app, page, composer, area, desktop);
+    } else if (sampleNativeResources) {
+      const handle = await app.evaluate(({ BrowserWindow }) =>
+        String(BrowserWindow.getAllWindows()[0].getNativeWindowHandle().readBigUInt64LE()));
+      desktop = windowsDesktopDriver(handle, { x: 0, y: 0, width: 1, height: 1 });
+      assert.equal(await desktop.request(), 'ready');
     }
     const draft = !sampleInput && '推理更新期间保留的草稿';
     if (draft) {
@@ -743,6 +749,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
     });
     const startMemory = await rendererMemory(app, rendererPid);
     const start = await metrics();
+    if (sampleNativeResources) assert.equal(await desktop.request(`resources-start ${rendererPid}`), 'sampling');
     await writeFile(join(profile, 'append'), '');
     const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
     await strip.getByText(lastBatch, { exact: false }).waitFor();
@@ -752,6 +759,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
     }
     await settleFrame(page);
     const end = await metrics();
+    const nativeResources = sampleNativeResources ? summarizeWindowsResources(await desktop.request('resources-stop')) : undefined;
     const endMemory = await rendererMemory(app, rendererPid);
     let diagnosticMemory;
     if (linux && reasoningIndex && !compareReasoningRefresh) {
@@ -1017,7 +1025,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
         element.closest('.timeline').getBoundingClientRect().bottom));
     }
     return { label, updates, bodyUpdates, goalEditorScriptMs, startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
-      startMemory, endMemory, typing, diagnosticMemory, latestAnimation, progressFrames,
+      startMemory, endMemory, typing, diagnosticMemory, latestAnimation, progressFrames, nativeResources,
       rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
       mainThreadCpuMs: (end.ThreadTime - start.ThreadTime) * 1000,
       scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000,
@@ -1368,7 +1376,9 @@ const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-fo
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
   reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
   processHistory ? 'process-history' : undefined;
-console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, trials }, null, 2));
+console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor,
+  candidateCommit: process.env.SPAN_REASONING_CANDIDATE,
+  baselinePublicationSource: process.env.SPAN_REASONING_BASELINE, trials }, null, 2));
 if (compareReasoningRefresh) {
   const original = trials.filter(trial => trial.label === 'baseline');
   const batched = trials.filter(trial => trial.label === 'candidate');
