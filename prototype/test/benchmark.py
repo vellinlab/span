@@ -109,8 +109,9 @@ def stats(pid, chromium_roles=None):
 class ResourceSampler:
     """Sample kernel RSS counters outside the app's pinned CPU."""
 
-    def __init__(self, pid):
+    def __init__(self, pid, chromium_roles=None):
         self.pid = pid
+        self.chromium_roles = chromium_roles or {}
         self.samples = []
         self.ready = threading.Event()
         self.stopping = threading.Event()
@@ -122,18 +123,30 @@ class ResourceSampler:
             os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
             started = time.monotonic()
             next_sample = started
+            roles = {}
             while True:
                 stopping = self.stopping.is_set()
                 timestamp = time.monotonic()
                 processes = process_tree(self.pid)
                 if self.pid not in processes:
                     raise RuntimeError("Span exited during process-tree sampling")
-                rss = sum(int(fields[21]) for fields in processes.values()) * PAGE_KIB
+                live_roles = {}
+                rss_by_role = {}
+                for pid, fields in processes.items():
+                    identity = (pid, fields[19])
+                    role = roles.get(identity)
+                    if role is None:
+                        # CDP labels belong to processes already present at the start of this phase.
+                        role = process_role(pid, self.pid, self.chromium_roles if not self.samples else {})
+                    live_roles[identity] = role
+                    rss_by_role[role] = rss_by_role.get(role, 0) + int(fields[21]) * PAGE_KIB
+                roles = live_roles
                 # Include CPU time of already-reaped children, such as terminal commands.
                 ticks = sum(sum(map(int, fields[11:15])) for fields in processes.values())
                 self.samples.append({
                     "elapsed_ms": round((timestamp - started) * 1000, 2),
-                    "rss_kib": rss,
+                    "rss_kib": sum(rss_by_role.values()),
+                    "rss_by_role_kib": rss_by_role,
                     "cpu_ms": 1000 * ticks / CLOCK_TICKS,
                     "processes": len(processes),
                 })
@@ -163,7 +176,9 @@ class ResourceSampler:
             raise self.error
         if len(self.samples) < 20:
             raise RuntimeError(f"Too few process-tree samples: {len(self.samples)}")
-        rss = sorted(entry["rss_kib"] for entry in self.samples)
+        ordered = sorted(self.samples, key=lambda sample: sample["rss_kib"])
+        rss = [sample["rss_kib"] for sample in ordered]
+        p95 = ordered[math.ceil(.95 * len(ordered)) - 1]
         first, last = self.samples[0], self.samples[-1]
         elapsed = last["elapsed_ms"] - first["elapsed_ms"]
         cpu = last["cpu_ms"] - first["cpu_ms"]
@@ -173,7 +188,8 @@ class ResourceSampler:
             "elapsed_ms": elapsed,
             "cpu_tree_ms": round(cpu, 2),
             "cpu_percent_of_one_core": round(100 * cpu / elapsed, 2),
-            "rss_kib": {"p50": statistics.median(rss), "p95": rss[math.ceil(.95 * len(rss)) - 1]},
+            "rss_kib": {"p50": statistics.median(rss), "p95": p95["rss_kib"]},
+            "rss_p95_sample": p95,
             "sample_count": len(rss),
             "samples": self.samples,
         }
@@ -320,7 +336,7 @@ def trace_sidebar_drag(app, browser, chromium_roles, origin):
         watched = root.damage_create(damage.DamageReportRawRectangles)
         screen.sync()
         try:
-            with ResourceSampler(app.pid) as usage:
+            with ResourceSampler(app.pid, chromium_roles) as usage:
                 previous_start = time.monotonic()
                 for index in range(28):
                     interval = .06 if 4 <= index < 16 else .12
@@ -577,7 +593,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 if sidebar_drag:
                     return {"app": name, **trace_sidebar_drag(app, browser, chromium_roles, origin)}
                 if not scroll_trace:
-                    with ResourceSampler(app.pid) as idle:
+                    with ResourceSampler(app.pid, chromium_roles) as idle:
                         time.sleep(3)
                 if electron:
                     open_terminal = f"--open-terminal-{terminal_renderer}" if terminal_renderer else "--open-terminal"
@@ -614,7 +630,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                     return {"app": name, **trace_scroll(app, browser, chromium_roles, (pos.x + 365, pos.y + 105, 450, 220))}
                 start_stats = stats(app.pid, chromium_roles)
                 xdo("mousemove", "--window", wid, 650, 240)
-                interaction = observers.enter_context(ResourceSampler(app.pid))
+                interaction = observers.enter_context(ResourceSampler(app.pid, chromium_roles))
                 scroll = []
                 timeouts = 0
                 for index in range(36):
@@ -840,6 +856,7 @@ else:
     report["process_tree_sampling"] = {
         "interval_ms": RESOURCE_INTERVAL_SECONDS * 1000,
         "rss": "Sum of Linux /proc/<pid>/stat resident pages with shared pages counted for each process",
+        "rss_by_role": "RSS from the same process-tree sample, grouped by process role",
         "cpu": "Process-tree CPU time including reaped children divided by wall-clock phase duration",
     }
     for name, binary, renderer in targets:

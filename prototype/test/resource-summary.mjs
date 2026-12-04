@@ -23,6 +23,21 @@ if (platform === 'el8') {
       run.scroll.p95_ms, run.resize_visible.p95_ms];
   }));
   console.log('RSS sums per-process resident pages, counting shared pages for each process. Scroll and resize timing ends at the first observed pixel change. See the EL8 verification reports for raw samples.');
+  const contributions = report.runs.flatMap((run, index) => {
+    const sample = run.resource_usage.scroll_resize_with_terminal.rss_p95_sample;
+    if (!sample) return [];
+    const { main = 0, renderer = 0, GPU: cdpGpu = 0, 'gpu-process': procGpu = 0,
+      'network.mojom.NetworkService': network = 0 } = sample.rss_by_role_kib;
+    const gpu = cdpGpu + procGpu;
+    const other = sample.rss_kib - main - renderer - gpu - network;
+    return [[index + 1, run.app, mib(main), mib(renderer), mib(gpu), mib(network), mib(other)]];
+  });
+  if (contributions.length) {
+    console.log('\n### Process contributions to the tree RSS P95\n');
+    printTable(['Trial', 'Build', 'Main (MiB)', 'Renderer (MiB)', 'GPU (MiB)', 'Network (MiB)',
+      'Other (MiB)'], contributions);
+    console.log('Each row splits the single measured sample selected for the whole-tree RSS P95.');
+  }
 } else if (platform === 'windows') {
   console.log('## Windows scrolling with terminal output\n');
   console.log(`Preview commit \`${report.candidateCommit}\`, Windows 2025 runner, ${report.viewport.join(' × ')} viewport. ${report.comparison}.\n`);
