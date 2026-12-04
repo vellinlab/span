@@ -215,7 +215,7 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
   </div>;
 });
 
-export function CanvasEditor({ tab, position, update, save, parked, preserveSelection, closing, cancelClose, discard }) {
+export function CanvasEditor({ tab, position, update, save, parked, closing, cancelClose, discard }) {
   const editor = useRef(null);
   const rendered = useRef(null);
   const filename = useRef(null);
@@ -329,9 +329,8 @@ export function CanvasEditor({ tab, position, update, save, parked, preserveSele
           }
         }}
         onCopy={wrapCode ? copyWrappedCode : undefined}>
-        {markdown ? <FileMarkdown text={draft} parked={parked} preserveSelection={preserveSelection}
-          onBodyReady={restoreReading} /> : <TextFile path={name} text={draft} wrap={wrapCode} onReady={restoreReading}
-          parked={parked} preserveSelection={preserveSelection} />}
+        {markdown ? <FileMarkdown text={draft} onBodyReady={restoreReading} />
+          : <TextFile path={name} text={draft} wrap={wrapCode} onReady={restoreReading} />}
       </div>}
   </section>;
 }
