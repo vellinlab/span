@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { AlertCircle, Check, Copy } from 'lucide-react';
-import { indexOutput, indexText, LINES_PER_PAGE, readOutputRange, readTextPage } from './text-pages.js';
+import { indexOutput, indexText, LINES_PER_PAGE, readOutputRange, readTextPage, textPageLine } from './text-pages.js';
 
 const LINE_HEIGHT = 18;
 const estimateLine = () => LINE_HEIGHT;
@@ -46,7 +46,7 @@ function observeTextRect(instance, notify) {
 function TextViewport({ data, text, kind, label, position, page, scroll }) {
   const initialPosition = useRef(position);
   const mounted = useRef(false);
-  const virtual = useVirtualizer({ count: data?.rows.length ?? 0, getScrollElement: () => scroll.current,
+  const virtual = useVirtualizer({ count: data?.starts.length ?? 0, getScrollElement: () => scroll.current,
     enabled: Boolean(data), estimateSize: estimateLine, overscan: 8,
     observeElementRect: observeTextRect,
     // During a page change the shared ref can still point to the previous viewport.
@@ -68,7 +68,7 @@ function TextViewport({ data, text, kind, label, position, page, scroll }) {
     style={{ '--text-line-height': `${LINE_HEIGHT}px` }}>
     {data ? <code className="text-rail" style={{ height, minWidth: `max(100%, ${data.columns}ch)` }}>
       {virtual.getVirtualItems().map(({ key, index, start }) => <span key={key} className={`text-line ${kind}-line`}
-        data-tone={data.rows[index].tone} style={{ top: start }}>{data.rows[index].text}{'\n'}</span>)}
+        data-tone={data.tones?.[index]} style={{ top: start }}>{textPageLine(data, index)}{'\n'}</span>)}
     </code> : text}
   </pre>;
 }
@@ -106,7 +106,7 @@ export function TextReader({ text, output, plain = false, kind, label, pagesLabe
     <TextViewport key={current} data={data} text={pageText} kind={kind} label={label} position={view.page === current ? view : null}
       page={current} scroll={scroll} />
     {pages.length > 1 && <nav className="text-pages" aria-label={pagesLabel}>
-      <span className="text-page-lines">{current * LINES_PER_PAGE + 1}–{current * LINES_PER_PAGE + data.rows.length} 行</span>
+      <span className="text-page-lines">{current * LINES_PER_PAGE + 1}–{current * LINES_PER_PAGE + data.starts.length} 行</span>
       <button type="button" aria-disabled={!current} onClick={() => { if (current) setView({ page: current - 1 }); }}>上一段</button>
       <span aria-live="polite">{current + 1} / {pages.length}</span>
       <button type="button" aria-disabled={current === pages.length - 1}
