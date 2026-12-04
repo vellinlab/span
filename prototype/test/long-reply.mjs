@@ -1254,7 +1254,7 @@ async function check(binary, label, trial) {
         await latest.click();
         await tailInView();
         await transcript.getByText('workspace verify --live 40', { exact: true }).waitFor();
-      } else if (label === 'baseline') assert.ok(mutationBatches > 0);
+      } else if (label === 'baseline' && !compareWorkbenchLayout) assert.ok(mutationBatches > 0);
       else {
         assert.equal(mutationBatches, 0);
         assert.equal(await fragment.count(), 0);

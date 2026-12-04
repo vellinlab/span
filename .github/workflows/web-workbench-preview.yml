@@ -253,7 +253,9 @@ jobs:
           git fetch --no-tags --depth=1 origin "$baseline"
           source_dir=$(mktemp -d "$PWD/prototype/.ci-layout.XXXXXX")
           git archive "$baseline" prototype | tar -x -C "$source_dir"
-          cmp prototype/package-lock.json "$source_dir/prototype/package-lock.json"
+          node -e 'const fs = require("node:fs"); const assert = require("node:assert/strict");
+            const [current, baseline] = process.argv.slice(1).map(file => JSON.parse(fs.readFileSync(file, "utf8")));
+            assert.deepEqual(current, baseline);' prototype/package-lock.json "$source_dir/prototype/package-lock.json"
           npm --prefix "$source_dir/prototype" run build
           cp -R verified-preview/preview workbench-layout-baseline
           rm -r workbench-layout-baseline/resources/app/dist
