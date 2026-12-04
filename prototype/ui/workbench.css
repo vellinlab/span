@@ -2896,14 +2896,22 @@ summary.extension-heading { cursor: pointer; }
 .code-line-numbers::before { content: attr(data-line-numbers) / ""; }
 .code-file > code { padding-inline-start: var(--code-text-inset); }
 :is(.preview-content, .canvas-rendered)[data-wrap] > pre:not(.code-file) { white-space: pre-wrap; overflow-wrap: anywhere; }
-.code-file[data-wrap] { display: block; inline-size: auto; }
-.code-file[data-wrap] > code { display: block; padding-inline-start: 0; white-space: normal; }
-.code-line {
-  display: grid;
-  grid-template-columns: max(var(--code-gutter-min), calc(var(--line-number-width) + 2 * var(--code-number-padding) + 1px)) minmax(0, 1fr);
+.code-file[data-wrap] {
+  --code-number-width: max(var(--code-gutter-min), calc(var(--line-number-width) + 2 * var(--code-number-padding) + 1px));
+  display: block;
+  inline-size: auto;
 }
-.code-line::before { content: attr(data-line) / ""; padding-inline: var(--code-number-padding); }
+.code-file[data-wrap] > code { display: block; padding-inline-start: 0; white-space: normal; }
+.code-line { display: flex; }
+.code-line::before {
+  box-sizing: border-box;
+  flex: 0 0 var(--code-number-width);
+  content: attr(data-line) / "";
+  padding-inline: var(--code-number-padding);
+}
 .code-line > span {
+  flex: 1;
+  min-inline-size: 0;
   padding-inline-start: var(--code-text-inset);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
