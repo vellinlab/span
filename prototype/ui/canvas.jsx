@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState 
 import { Check, ChevronDown, Copy, Eye, Pencil, Save, X } from 'lucide-react';
 import { FileReferenceName, WorkspaceFileIcon } from './file-reference-name.jsx';
 import { FileMarkdown } from './markdown.jsx';
-import { TextFile } from './text-file.jsx';
+import { copyWrappedCode, previewPosition, restorePreviewPosition, TextFile, TextWrapButton } from './text-file.jsx';
 import { windowsPath } from './workspace-path.js';
 
 const tabLimit = 8;
@@ -39,6 +39,7 @@ export function useCanvas(refreshDirectory) {
       id: open?.id ?? crypto.randomUUID(), workspace, root: file?.root ?? workspace,
       path: file?.path ?? '', name: file?.path ?? '未命名.md',
       readOnly, original, dirty: false, content: { text: savedText, savedText }, mode: 'edit',
+      wrapCode: !readOnly && Boolean(file?.view?.wrapCode),
     };
     positions.current.set(tab.id, readOnly ? { view: file.view } : {});
     setTabs(tabs => open ? tabs.map(value => value.id === open.id ? tab : value) : [...tabs, tab]);
@@ -216,6 +217,7 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
 
 export function CanvasEditor({ tab, position, update, save, closing, cancelClose, discard }) {
   const editor = useRef(null);
+  const rendered = useRef(null);
   const filename = useRef(null);
   const editFocusFrom = useRef(null);
   const [draft, setDraft] = useState(() => tab.content.text);
@@ -226,6 +228,11 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
   const saveStatus = !chooseName && (tab.saving ? '正在保存…' : tab.saved ? '已保存' : '');
   const canSave = !tab.saving && (chooseName || dirty);
   const markdown = markdownPath.test(name);
+  const wrapCode = !markdown && tab.wrapCode;
+  // Reattach after a wrap change so the new layout can restore the source line.
+  const restoreReading = useCallback(body => {
+    if (body && position.rendered) restorePreviewPosition(body.parentElement, position.rendered);
+  }, [position, wrapCode]);
   const saveDraft = () => {
     if (canSave) save(tab, chooseName ? name : tab.path);
   };
@@ -260,13 +267,19 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
     saveDraft();
   }}>
     <div className="canvas-toolbar" data-naming={chooseName ? (tab.copy ? 'copy' : 'new') : undefined}>
-      <div className="canvas-mode-switch" role="group" aria-label="画布视图">
-        <button type="button" aria-label="编辑" title="编辑" aria-pressed={edit} onClick={() => selectMode('edit')}>
-          <Pencil size={13} aria-hidden="true" /><span>编辑</span>
-        </button>
-        <button type="button" aria-label="预览" title="预览" aria-pressed={!edit} onClick={() => selectMode('preview')}>
-          <Eye size={14} aria-hidden="true" /><span>预览</span>
-        </button>
+      <div className="canvas-view-actions">
+        <div className="canvas-mode-switch" role="group" aria-label="画布视图">
+          <button type="button" aria-label="编辑" title="编辑" aria-pressed={edit} onClick={() => selectMode('edit')}>
+            <Pencil size={13} aria-hidden="true" /><span>编辑</span>
+          </button>
+          <button type="button" aria-label="预览" title="预览" aria-pressed={!edit} onClick={() => selectMode('preview')}>
+            <Eye size={14} aria-hidden="true" /><span>预览</span>
+          </button>
+        </div>
+        {!edit && !markdown && <TextWrapButton wrap={wrapCode} onToggle={() => {
+          position.rendered = previewPosition(rendered.current);
+          update(tab.id, { wrapCode: !wrapCode });
+        }} />}
       </div>
       {chooseName && <input ref={filename} aria-label="文件名" value={name} title={name} placeholder="文件名或工作区相对路径"
         onChange={event => update(tab.id, { [tab.copy ? 'copyName' : 'name']: event.target.value, error: null })}
@@ -308,8 +321,10 @@ export function CanvasEditor({ tab, position, update, save, closing, cancelClose
         const changed = text !== content.savedText;
         if (wasDirty !== changed || tab.saved) update(tab.id, { dirty: changed, saved: false });
       }} />
-      : <div className="canvas-rendered" tabIndex={0}>
-        {markdown ? <FileMarkdown text={draft} /> : <TextFile path={name} text={draft} />}
+      : <div ref={rendered} className="canvas-rendered" tabIndex={0} data-wrap={wrapCode || undefined}
+        onScroll={markdown ? undefined : event => { position.rendered = previewPosition(event.currentTarget); }}
+        onCopy={wrapCode ? copyWrappedCode : undefined}>
+        {markdown ? <FileMarkdown text={draft} /> : <TextFile path={name} text={draft} wrap={wrapCode} onReady={restoreReading} />}
       </div>}
   </section>;
 }

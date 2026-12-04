@@ -2753,6 +2753,8 @@ summary.extension-heading { cursor: pointer; }
   font-size: var(--text-ui);
 }
 .canvas-toolbar input { flex: 1; min-width: 0; padding: 4px 6px; background: var(--canvas); border: 1px solid var(--line); }
+.canvas-view-actions { display: flex; align-items: center; flex: none; gap: 4px; }
+.canvas-view-actions .code-wrap { width: 28px; height: 28px; }
 .canvas-mode-switch {
   display: flex;
   flex: none;
@@ -2799,7 +2801,7 @@ summary.extension-heading { cursor: pointer; }
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
   }
-  .canvas-toolbar[data-naming="copy"] .canvas-mode-switch {
+  .canvas-toolbar[data-naming="copy"] .canvas-view-actions {
     grid-column: 1 / -1;
     justify-self: start;
   }
@@ -2871,7 +2873,7 @@ summary.extension-heading { cursor: pointer; }
 }
 .code-line-numbers::before { content: attr(data-line-numbers) / ""; }
 .code-file > code { padding-inline-start: var(--code-text-inset); }
-.preview-content[data-wrap] > pre:not(.code-file) { white-space: pre-wrap; overflow-wrap: anywhere; }
+:is(.preview-content, .canvas-rendered)[data-wrap] > pre:not(.code-file) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .code-file[data-wrap] { display: block; inline-size: auto; }
 .code-file[data-wrap] > code { display: block; padding-inline-start: 0; white-space: normal; }
 .code-line {

@@ -883,7 +883,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     reader.scrollTop += code.querySelector('[data-line="24"]').getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
   });
   const readingLine = () => source.evaluate(code => {
-    const reader = code.closest('.preview-content');
+    const reader = code.closest('.canvas-rendered, .preview-content');
     const viewportTop = reader.getBoundingClientRect().top;
     if (code.parentElement.hasAttribute('data-wrap')) {
       return Number([...code.children].find(line => line.getBoundingClientRect().bottom > viewportTop)?.dataset.line);
@@ -904,7 +904,53 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await source.locator('[data-line="24"]').waitFor({ state: 'attached' });
   assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
   assert.ok(Math.abs(await codeReader.evaluate(reader => reader.scrollTop) - codeTop) <= 1);
-  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await preview.getByRole('button', { name: '在画布中编辑', exact: true }).click();
+  const canvasReader = preview.locator('.canvas-rendered');
+  const canvasView = preview.getByRole('group', { name: '画布视图', exact: true });
+  await preview.getByRole('textbox', { name: '画布内容', exact: true }).waitFor();
+  assert.equal(await wrap.count(), 0, 'Wrapping applies to the Canvas reader.');
+  await canvasView.getByRole('button', { name: '预览', exact: true }).press('Enter');
+  await canvasReader.locator('[data-line="24"]').waitFor({ state: 'attached' });
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
+  assert.equal(await readingLine(), 24, 'Opening the wrapped file in Canvas preserves the source line.');
+  await wrap.press('Enter');
+  assert.equal(await readingLine(), 24);
+  await wrap.press('Enter');
+  assert.equal(await readingLine(), 24);
+  await open('runner.js');
+  await source.filter({ hasText: 'const value = 7;' }).waitFor();
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'false');
+  await canvasTabs.getByRole('button', { name: 'release-check.js', exact: true }).click();
+  await canvasReader.locator('[data-line="24"]').waitFor({ state: 'attached' });
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
+  assert.equal(await readingLine(), 24, 'Switching back restores the Canvas wrap and reading position.');
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  await canvasReader.press('Home');
+  assert.ok(await canvasReader.evaluate(reader => reader.scrollWidth === reader.clientWidth));
+  assert.ok(await wrap.evaluate(button => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return width >= 24 && height >= 24 && button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  }), 'The Canvas wrap control fits at 125% with a narrow right pane.');
+  await captureZoomed('-workspace-canvas-code-wrapped-125');
+  await wrap.press('Enter');
+  assert.ok(await canvasReader.evaluate(reader => reader.scrollWidth > reader.clientWidth));
+  await captureZoomed('-workspace-canvas-code-unwrapped-125');
+  await wrap.press('Enter');
+  await source.evaluate(code => {
+    code.closest('.canvas-rendered').focus({ preventScroll: true });
+    const range = document.createRange();
+    range.setStartBefore(code.querySelector('[data-line="3"]'));
+    range.setEndAfter(code.querySelector('[data-line="8"]'));
+    document.getSelection().removeAllRanges();
+    document.getSelection().addRange(range);
+  });
+  await page.keyboard.press('Control+c');
+  assert.equal((await app.evaluate(({ clipboard }) => clipboard.readText())).replaceAll('\r\n', '\n'),
+    longCode.split('\n').slice(2, 8).join('\n'), 'Copy uses source line breaks in the wrapped Canvas.');
+  await grip.dblclick();
+  await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, codePaneWidth);
+  await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, windowWidth);
 

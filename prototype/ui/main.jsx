@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   Archive, ArrowUp, ChevronDown, FileText, Folder, FolderOpen, List,
   Maximize2, Minimize2, Network, PanelLeftClose, PanelLeftOpen, PanelRight, PanelsTopLeft,
-  Paperclip, Pencil, Pin, Plus, Search, Square, SquarePen, SquareTerminal, WrapText, X,
+  Paperclip, Pencil, Pin, Plus, Search, Square, SquarePen, SquareTerminal, X,
 } from 'lucide-react';
 import { agentBackends, sessionKey, sessionTitle } from './agent.js';
 import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, ComposerContext, ComposerPermission,
@@ -22,7 +22,7 @@ import { SessionActions } from './session-actions.jsx';
 import { SessionCatalog } from './session-catalog.jsx';
 import { useCatalogSearch } from './use-catalog-search.js';
 import { Sidebar } from './sidebar.jsx';
-import { TextFile } from './text-file.jsx';
+import { copyWrappedCode, previewPosition, restorePreviewPosition, TextFile, TextWrapButton } from './text-file.jsx';
 import { DeferredTranscript, LatestMessageButton, prepareTranscript, transcriptIsAtEnd } from './transcript-navigation.jsx';
 import { turnReasoning, turnReasoningRows } from './timeline.js';
 import { useAgent } from './use-agent.js';
@@ -95,65 +95,6 @@ function imageViewportCenter(reader) {
     y: top + reader.clientTop + reader.clientHeight / 2 - bounds.top,
     width: bounds.width, height: bounds.height,
   };
-}
-
-function previewPosition(reader) {
-  const { scrollTop: top, scrollLeft: left } = reader;
-  const position = { top, left };
-  if (!top) return position;
-  const viewportTop = reader.getBoundingClientRect().top;
-  const code = reader.querySelector(':scope > .code-file > code');
-  const wrap = code?.parentElement.hasAttribute('data-wrap');
-  const width = reader.clientWidth;
-  if (code && !wrap) {
-    const lineHeight = parseFloat(getComputedStyle(code).lineHeight);
-    const firstLine = code.getBoundingClientRect().top;
-    const index = Math.max(0, Math.floor((viewportTop - firstLine) / lineHeight));
-    position.anchor = { index, offset: firstLine + index * lineHeight - viewportTop, width, wrap };
-    return position;
-  }
-  const blocks = (code ?? reader.querySelector(':scope > .prose'))?.children;
-  if (!blocks?.length) return position;
-  let start = 0;
-  let end = blocks.length;
-  while (start < end) {
-    const middle = Math.floor((start + end) / 2);
-    if (blocks[middle].getBoundingClientRect().bottom <= viewportTop) start = middle + 1;
-    else end = middle;
-  }
-  const block = blocks[start];
-  if (block) position.anchor = { index: start, offset: block.getBoundingClientRect().top - viewportTop, width, wrap };
-  return position;
-}
-
-function restorePreviewPosition(reader, { top, left, anchor }) {
-  if (anchor) {
-    const code = reader.querySelector(':scope > .code-file > code');
-    const wrap = code?.parentElement.hasAttribute('data-wrap');
-    if (reader.clientWidth !== anchor.width || wrap !== anchor.wrap) {
-      const block = wrap === undefined ? reader.querySelector(':scope > .prose')?.children[anchor.index]
-        : wrap ? code.children[anchor.index] : code;
-      if (block) {
-        const rect = block.getBoundingClientRect();
-        const lineHeight = parseFloat(getComputedStyle(block).lineHeight);
-        const lineOffset = wrap === false ? anchor.index * lineHeight : 0;
-        const offset = wrap === undefined ? anchor.offset
-          : Math.max(anchor.offset, 1 - (wrap ? rect.height : lineHeight));
-        top = reader.scrollTop + rect.top + lineOffset - reader.getBoundingClientRect().top - offset;
-      }
-    }
-  }
-  reader.scrollTo({ top, left });
-}
-
-function copyWrappedCode(event) {
-  const code = event.currentTarget.querySelector('.code-file[data-wrap] > code');
-  const selection = event.currentTarget.ownerDocument.getSelection();
-  if (!code || !selection || selection.isCollapsed) return;
-  const range = selection.getRangeAt(0);
-  if (!code.contains(range.commonAncestorContainer)) return;
-  event.clipboardData.setData('text/plain', range.toString());
-  event.preventDefault();
 }
 
 function App() {
@@ -867,8 +808,15 @@ function App() {
   function editCanvas(file) {
     if (!config || config.ssh) return;
     const tab = canvas.add(config.cwd, file);
-    if (tab) showCanvas(tab);
-    else report(new Error('已打开 8 个右侧标签，请先关闭一个。'));
+    if (!tab) {
+      report(new Error('已打开 8 个右侧标签，请先关闭一个。'));
+      return;
+    }
+    const position = tabPosition(tab.id);
+    if (file?.kind === 'text' && previewReader.current && !position.rendered) {
+      position.rendered = previewPosition(previewReader.current);
+    }
+    showCanvas(tab);
   }
 
   function openCanvas() {
@@ -1608,8 +1556,7 @@ function App() {
                 title="固定预览" onClick={pinPreview}><Pin size={15} aria-hidden="true" /></button>}
               {editablePreview && <button type="button" className="icon-button preview-edit" aria-label="在画布中编辑"
                 title="在画布中编辑" onClick={() => editCanvas(preview)}><Pencil size={15} /></button>}
-              {preview.kind === 'text' && <button type="button" className="icon-button code-wrap" aria-label="自动换行"
-                title="自动换行" aria-pressed={wrapCode} onClick={toggleCodeWrap}><WrapText size={15} aria-hidden="true" /></button>}
+              {preview.kind === 'text' && <TextWrapButton wrap={wrapCode} onToggle={toggleCodeWrap} />}
               {!compactWorkspace && <button type="button" className="icon-button"
                 aria-label={previewExpanded ? '恢复并排' : '展开预览'} title={previewExpanded ? '恢复并排' : '展开预览'}
                 disabled={Boolean(interaction) && !previewExpanded} onClick={() => {
