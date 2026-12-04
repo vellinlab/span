@@ -261,6 +261,10 @@ p { margin-block: 0 12px; }
   font: inherit;
   font-size: var(--text-meta);
 }
+@media (820px <= width < 1000px) {
+  .sidebar { min-width: 170px; }
+  .workbench[data-side-preview] .sidebar { width: round(nearest, clamp(170px, 25vw - 45px, 205px), 1px); }
+}
 @media (max-width: 680px) {
   .sidebar {
     --sidebar-min-width: round(nearest, clamp(120px, 50vw - 63px, 148px), 1px);

@@ -333,7 +333,7 @@ jobs:
             "$PWD/terminal-reflow-baseline/span-preview.exe" "$TERMINAL_REFLOW_BASELINE" || resource_result=$?
           node prototype/test/catalog.mjs "$binary" "$PWD/windows-workbench-catalog.png"
           node prototype/test/covered-transcript.mjs "$binary" "" "" "$PWD/windows-workbench-preview-switch"
-          node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-long-reply" --compare-full-window-drag | tee windows-workbench-long-reply.json
+          node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-long-reply" | tee windows-workbench-long-reply.json
           node prototype/test/long-reply.mjs "$binary" "$PWD/following-reply-baseline/span-preview.exe" --following | tee windows-workbench-following-reply.json
           node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-grouped-history" --grouped-history
           node prototype/test/long-reply.mjs "$binary" "$PWD/streaming-output-baseline/span-preview.exe" --tool-output | tee windows-workbench-streaming-output.json

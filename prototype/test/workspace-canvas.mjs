@@ -1722,23 +1722,45 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await readingLine(), 240, 'Resuming a Canvas preview preserves its first visible source line.');
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
 
-  await setCanvasViewport(true);
-  await open('workspace-history.md');
-  await editInCanvas.press('Enter');
-  await showCanvasReader.press('Enter');
-  const heading = canvasReader.getByRole('heading', { name: '第 120 条交付记录', exact: true });
-  await heading.waitFor();
-  const firstVisibleBlock = () => canvasReader.evaluate(reader => {
-    const viewportTop = reader.getBoundingClientRect().top;
-    return [...reader.querySelector('.prose').children].find(block => block.getBoundingClientRect().bottom > viewportTop)?.textContent;
+  const historyFile = 'workspace-history.md';
+  const historyHeading = '第 120 条交付记录';
+  const firstVisibleBlock = reader => reader.evaluate(element => {
+    const viewportTop = element.getBoundingClientRect().top;
+    return [...element.querySelector('.prose').children].find(block => block.getBoundingClientRect().bottom > viewportTop)?.textContent;
   });
-  await heading.evaluate(block => {
-    const reader = block.closest('.canvas-rendered');
+  const scrollToHeading = heading => heading.evaluate(block => {
+    const reader = block.closest('.preview-content, .canvas-rendered');
     reader.scrollTop += block.getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
   });
-  assert.equal(await firstVisibleBlock(), '第 120 条交付记录');
+  await open(historyFile);
+  const pinnedHeading = fileReading.getByRole('heading', { name: historyHeading, exact: true });
+  await pinnedHeading.waitFor();
+  await pin.press('Enter');
+  await scrollToHeading(pinnedHeading);
+  const pinnedReaderWidth = await fileReading.evaluate(reader => reader.clientWidth);
+  assert.equal(await firstVisibleBlock(fileReading), historyHeading);
+  await open('workspace-history.js');
+  await source.filter({ hasText: 'recordWorkspaceVerification' }).waitFor();
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  await canvasTabs.getByRole('button', { name: historyFile, exact: true }).press('Enter');
+  await pinnedHeading.waitFor();
+  assert.notEqual(await fileReading.evaluate(reader => reader.clientWidth), pinnedReaderWidth);
+  assert.equal(await firstVisibleBlock(fileReading), historyHeading,
+    'A pinned Markdown preview returns to the same heading after switching tabs and resizing the reader.');
+  await grip.dblclick();
+  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+
+  await setCanvasViewport(true);
+  await open(historyFile);
+  await editInCanvas.press('Enter');
+  await showCanvasReader.press('Enter');
+  const heading = canvasReader.getByRole('heading', { name: historyHeading, exact: true });
+  await heading.waitFor();
+  await scrollToHeading(heading);
+  assert.equal(await firstVisibleBlock(canvasReader), historyHeading);
   await resumeCanvas(heading);
-  assert.equal(await firstVisibleBlock(), '第 120 条交付记录');
+  assert.equal(await firstVisibleBlock(canvasReader), historyHeading);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   console.log('Verified Canvas reuses the same code and Markdown content and restores reading and focus after resizing.');
   console.log('Verified native workspace previews for PDF, DOCX, XLSX and highlighted code, plus editable Canvas tabs, save, and external file conflicts.');

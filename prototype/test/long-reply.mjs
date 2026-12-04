@@ -152,17 +152,18 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
       return { x: Math.ceil(bounds.left), y: Math.floor(bounds.top),
         width: Math.min(480, Math.floor(bounds.width) - 1), height: Math.ceil(bounds.height) + 4 };
     });
+    const originalFullWindowDrag = await windowsFullWindowDrag();
     const driver = windowsDesktopDriver(handle, area);
     try {
       assert.equal(await driver.request(), 'ready');
       await delay(60);
       const expected = await driver.request('frame');
       const nativeWidth = await driver.request('client-width');
-      const fullWindowDrag = await windowsFullWindowDrag();
-      const alternateMode = fullWindowDrag === 'On' ? 'Off' : 'On';
+      const fullWindowDrag = originalFullWindowDrag === 'On' ? 'On' : await windowsFullWindowDrag('On');
       const samples = [];
       const alternateSamples = [];
-      const sampleDrag = async holdMs => {
+      const holdMs = 250;
+      const sampleDrag = async () => {
         await setWidth(startWidth);
         await placeInTimeline(passage, 8);
         await settleFrame(page);
@@ -183,23 +184,20 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
           viewportMs: timing.geometryAt - timing.finalMoveAt, desktopMs: paint.shownAt - timing.finalMoveAt,
           captures: paint.captures, changes: paint.changes, initial };
       };
-      for (let index = 0; index < 24; index++) {
-        // Every sixth run keeps the button held at the final position.
-        const holdMs = index % 6 === 5 ? 250 : 45;
-        samples.push(await sampleDrag(holdMs));
-        if (holdMs === 250 && compareFullWindowDrag) {
+      for (let index = 0; index < 20; index++) {
+        // Keep the button held so the compositor can paint the resize before releasing it.
+        samples.push(await sampleDrag());
+        if (compareFullWindowDrag && index % 5 === 4) {
           try {
-            await windowsFullWindowDrag(alternateMode);
-            alternateSamples.push(await sampleDrag(holdMs));
+            await windowsFullWindowDrag('Off');
+            alternateSamples.push(await sampleDrag());
           } finally {
-            await windowsFullWindowDrag(fullWindowDrag);
+            await windowsFullWindowDrag('On');
           }
         }
       }
-      const ordinary = samples.filter(sample => sample.holdMs === 45);
-      const extended = samples.filter(sample => sample.holdMs === 250);
       const summarize = key => {
-        const values = ordinary.map(sample => sample[key]).sort((a, b) => a - b);
+        const values = samples.map(sample => sample[key]).sort((a, b) => a - b);
         return { p95: values[Math.ceil(.95 * values.length) - 1], max: values.at(-1) };
       };
       const beforeRelease = group => ({
@@ -208,14 +206,17 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
         viewport: group.filter(sample => sample.viewportAt < sample.releaseAt).length,
         desktop: group.filter(sample => sample.desktopAt < sample.releaseAt).length,
       });
-      return { nativeWidth, expected, fullWindowDrag, samples, nativeWidthMs: summarize('nativeWidthMs'),
+      const liveFrames = beforeRelease(samples);
+      assert.ok(liveFrames.desktop > 0, 'Full-window dragging should paint at least one exact frame before mouse release.');
+      return { nativeWidth, expected, fullWindowDrag, originalFullWindowDrag, holdMs, samples, nativeWidthMs: summarize('nativeWidthMs'),
         viewportMs: summarize('viewportMs'), desktopMs: summarize('desktopMs'),
-        beforeRelease: { ordinary: beforeRelease(ordinary), extended: beforeRelease(extended) },
+        beforeRelease: liveFrames,
         alternateFullWindowDrag: compareFullWindowDrag ? {
-          mode: alternateMode, samples: alternateSamples, beforeRelease: beforeRelease(alternateSamples),
+          mode: 'Off', samples: alternateSamples, beforeRelease: beforeRelease(alternateSamples),
         } : undefined };
     } finally {
       driver.close();
+      if (originalFullWindowDrag !== 'On') await windowsFullWindowDrag(originalFullWindowDrag);
     }
   }
 

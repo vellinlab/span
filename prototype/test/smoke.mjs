@@ -734,16 +734,26 @@ try {
     await mountedTerminal.locator('.xterm-screen').hover();
     for (const [delta, state] of [[-640, 'hidden'], [640, 'visible']]) {
       const before = await wheelProbe.evaluate(probe => probe.read());
-      // At 125% a wheel event can move just one row. Cross a full viewport
-      // so the marker leaves the grid even when it started near the bottom.
-      for (let tick = 0; tick <= before.rows.length; tick++) {
-        await page.mouse.wheel(0, delta);
-        await page.evaluate(() => new Promise(requestAnimationFrame));
-      }
+      const events = [];
       let after;
       try {
+        // xterm can aggregate several events at 125% zoom. Allow a second bounded burst
+        // after confirming the first visibly moved the scrollback in the right direction.
+        for (let burst = 0; burst < 2; burst++) {
+          for (let tick = 0; tick <= before.rows.length; tick++) {
+            await page.mouse.wheel(0, delta);
+            await page.evaluate(() => new Promise(requestAnimationFrame));
+          }
+          after = await wheelProbe.evaluate(probe => probe.read());
+          events.push(...after.events);
+          assert.ok(before.thumb && after.thumb && (after.thumb.top - before.thumb.top) * delta > 0,
+            'Wheel input visibly moves terminal scrollback in the intended direction.');
+          const atBottom = Math.abs(after.thumb.top + after.thumb.height - after.thumb.trackHeight) <= 1;
+          if (delta < 0 ? !await latestReport.isVisible() : atBottom) break;
+        }
         await latestReport.waitFor({ state, timeout: 4000 });
         after = await wheelProbe.evaluate(probe => probe.read());
+        events.push(...after.events);
         if (delta > 0) {
           const { thumb } = after;
           assert.ok(thumb && Math.abs(thumb.top + thumb.height - thumb.trackHeight) <= 1,
@@ -752,12 +762,12 @@ try {
       } catch (error) {
         after ??= await wheelProbe.evaluate(probe => probe.read());
         console.error('Terminal wheel after revealing a zoomed dock:', JSON.stringify({
-          sample, delta, before, after, previous: wheelResults.slice(-2),
+          sample, delta, before, after: { ...after, events: events.length ? events : after.events }, previous: wheelResults.slice(-2),
         }));
         await captureZoomedWindow(page, '-terminal-dock-wheel-failed');
         throw error;
       }
-      wheelResults.push({ sample, delta, before, after });
+      wheelResults.push({ sample, delta, before, after: { ...after, events } });
     }
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
     await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520);
@@ -3665,6 +3675,24 @@ try {
     await closeCompute.press('Escape');
     await compute.waitFor({ state: 'detached' });
     assert.equal(await composer.inputValue(), splitDraft);
+    const splitColumns = () => preview.evaluate(pane => ({
+      sidebar: document.getElementById('workbench-sidebar').offsetWidth,
+      conversation: pane.previousElementSibling.offsetWidth,
+      preview: pane.offsetWidth,
+    }));
+    const compactColumns = await splitColumns();
+    const oldSidebar = await page.addStyleTag({ content:
+      '.workbench[data-side-preview] .sidebar { width: 205px; min-width: 190px; }' });
+    try {
+      const oldColumns = await splitColumns();
+      assert.ok(compactColumns.sidebar <= oldColumns.sidebar - 24 && compactColumns.conversation >= 368 &&
+        compactColumns.preview >= oldColumns.preview + 24,
+      `The default sidebar leaves the preview more room at 125%: ${JSON.stringify({ oldColumns, compactColumns })}`);
+      await captureZoomedWindow(page, '-split-view-before-125');
+    } finally {
+      await oldSidebar.evaluate(element => element.remove());
+    }
+    assert.deepEqual(await splitColumns(), compactColumns);
     await captureZoomedWindow(page, '-split-view-125');
     await runtime.press('Enter');
     await quickModel.press('Enter');
@@ -3690,10 +3718,16 @@ try {
     assert.ok(await grip.evaluate(element => element === document.activeElement));
     await page.keyboard.press('Home');
     await page.locator('main:not([inert])').waitFor();
+    await page.waitForFunction(() => {
+      const separator = document.querySelector('.sidebar-grip');
+      return separator.parentElement.offsetWidth === 170 && separator.getAttribute('aria-valuemin') === '170' &&
+        separator.getAttribute('aria-valuenow') === '170';
+    });
     await grip.dblclick();
     await closeImage.press('Escape');
     await preview.waitFor({ state: 'detached' });
     assert.equal(await composer.inputValue(), splitDraft);
+    assert.equal(await sidebar.evaluate(element => element.offsetWidth), 205);
     await composer.fill('');
     await app.evaluate(({ BrowserWindow }) => {
       const window = BrowserWindow.getAllWindows()[0];

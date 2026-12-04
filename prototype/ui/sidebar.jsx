@@ -7,7 +7,8 @@ function sidebarLimits() {
   // Match the widths enforced by the corresponding viewport rules in CSS.
   const viewport = window.innerWidth;
   const compact = viewport <= 680;
-  const minimum = compact ? Math.round(Math.max(smallestWidth, Math.min(148, viewport * 0.5 - 63))) : 190;
+  const desktopMinimum = viewport >= 820 && viewport < 1000 ? 170 : 190;
+  const minimum = compact ? Math.round(Math.max(smallestWidth, Math.min(148, viewport * 0.5 - 63))) : desktopMinimum;
   const viewportLimit = Math.min(600, Math.floor(viewport * 0.42));
   const maximum = Math.max(minimum, compact ? Math.min(viewportLimit, viewport - 366) : viewportLimit);
   return { minimum, maximum };
