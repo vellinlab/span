@@ -1419,6 +1419,7 @@ try {
   assert.equal(await agentToggle.getAttribute('title'), '功能菜单');
   await composer.focus();
   await composer.evaluate(element => element.setSelectionRange(2, 8));
+  const jumpDraftHeight = await draftHeight();
   await captureZoomedWindow(page, '-jump-running-125');
   await reasoningJump.hover();
   await jumpArrow.waitFor();
@@ -1436,8 +1437,11 @@ try {
   await reasoningJump.waitFor({ state: 'detached' });
   await page.waitForFunction(() => {
     const element = document.querySelector('.timeline');
-    return element === document.activeElement && element.scrollHeight - element.clientHeight - element.scrollTop < 40;
+    return element.scrollHeight - element.clientHeight - element.scrollTop < 40;
   });
+  assert.ok(await composer.evaluate(element => element === document.activeElement),
+    'Clicking the jump keeps the composer focused for continued typing.');
+  assert.equal(await draftHeight(), jumpDraftHeight, 'Jumping with the mouse keeps the draft expanded.');
   assert.equal(await composer.inputValue(), longDraft);
   assert.deepEqual(await composer.evaluate(element => [element.selectionStart, element.selectionEnd]), [2, 8]);
   await transcript.hover({ position: { x: 12, y: 24 } });
@@ -1713,6 +1717,12 @@ try {
     const log = document.querySelector('.timeline');
     return document.activeElement === log && log.scrollHeight - log.clientHeight - log.scrollTop < 40;
   });
+  assert.ok(await transcript.evaluate(log => {
+    const { outlineStyle, boxShadow } = getComputedStyle(log);
+    return log.matches(':focus-visible') && (matchMedia('(forced-colors: active)').matches
+      ? outlineStyle === 'solid' : outlineStyle === 'none' && boxShadow.includes('inset'));
+  }), 'The keyboard jump focuses the transcript and displays its focus indicator.');
+  await captureZoomedWindow(page, '-transcript-keyboard-focus-200');
   assert.equal(await composer.inputValue(), longDraft);
   await readingPosition(transcript);
   await transcript.hover({ position: { x: 12, y: 14 } });
