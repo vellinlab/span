@@ -2382,10 +2382,18 @@ try {
 
   await composer.fill('/model');
   await composer.press('Enter');
-  await closeSettings.waitFor();
-  assert.ok(await closeSettings.evaluate(element => document.activeElement === element));
+  const currentModelChoice = modelChoices.getByRole('option', { selected: true });
+  await currentModelChoice.waitFor();
+  assert.ok(await currentModelChoice.evaluate(element => document.activeElement === element));
   await page.keyboard.press('Escape');
-  await settings.waitFor({ state: 'detached' });
+  await compute.waitFor({ state: 'detached' });
+  assert.ok(await composer.evaluate(element => document.activeElement === element));
+  await composer.fill('/reasoning');
+  await composer.press('Enter');
+  await quickEffort.waitFor();
+  assert.ok(await quickEffort.evaluate(element => document.activeElement === element));
+  await page.keyboard.press('Escape');
+  await compute.waitFor({ state: 'detached' });
   assert.ok(await composer.evaluate(element => document.activeElement === element));
   await composer.fill('/pwd');
   await composer.press('Enter');
