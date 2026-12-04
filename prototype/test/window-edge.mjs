@@ -17,8 +17,10 @@ async function windowGeometry(app) {
 export async function dragWindowEdge(app, distance) {
   const { id, x, y, width, height } = await windowGeometry(app);
   if (process.platform === 'win32') {
-    await run('powershell.exe', ['-NoProfile', '-File', winDriver, '-Handle', id, '-Distance', String(distance)]);
-    return;
+    const { stdout } = await run('powershell.exe', ['-NoProfile', '-File', winDriver, '-Handle', id, '-Distance', String(distance)]);
+    const finalMoveAt = Number(stdout.trim());
+    if (!Number.isSafeInteger(finalMoveAt) || finalMoveAt <= 0) throw new Error('The resize driver did not timestamp the final mouse move.');
+    return finalMoveAt;
   }
   const start = x + width - 8;
   const center = String(y + Math.floor(height / 2));

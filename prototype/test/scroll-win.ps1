@@ -212,10 +212,10 @@ public sealed class SpanScroll : IDisposable {
         return hash.ToString("X16");
     }
 
-    public object WaitForFrame(string target, string previous) {
+    public object WaitForFrame(string target, string previous, int timeoutMs) {
         var clock = Stopwatch.StartNew();
         int captures = 0, changes = 0;
-        while (clock.ElapsedMilliseconds < 1600) {
+        while (clock.ElapsedMilliseconds < timeoutMs) {
             var frame = Frame();
             long sampledAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             captures++;
@@ -342,7 +342,8 @@ try {
             'wait-frame' {
                 $initial = $driver.Frame()
                 [Console]::WriteLine((ConvertTo-Json -InputObject $initial -Compress))
-                $driver.WaitForFrame($target, $initial)
+                $timeoutMs = if ($direction) { [int]$direction } else { 1600 }
+                $driver.WaitForFrame($target, $initial, $timeoutMs)
             }
             'cpu' { [SpanScroll]::Cpu() }
             'resources-start' { $driver.StartResources([int]$target); 'sampling' }
