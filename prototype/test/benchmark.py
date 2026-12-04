@@ -528,7 +528,70 @@ def trace_scroll(app, browser, chromium_roles, area):
             "captures": sum(entry["captures"] for entry in samples), "samples": samples, "bursts": bursts}
 
 
-def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, sidebar_drag=False):
+def measure_parked_terminal(app, browser, chromium_roles, workspace, origin, opened):
+    area = opened["terminal"]
+    pos = origin()
+    left = pos.x + math.ceil(area["x"]) + 4
+    top = pos.y + math.ceil(area["y"])
+    width = 120
+    height = math.floor(area["height"])
+
+    def painted_output(color):
+        pixels = root.get_image(left, top, width, height, X.ZPixmap, 0xffffffff).data
+        red, green, blue = color
+        return sum(abs(r - red) <= 5 and abs(g - green) <= 5 and abs(b - blue) <= 5
+                   for b, g, r in zip(pixels[0::4], pixels[1::4], pixels[2::4])) > 100
+
+    with ResourceSampler(app.pid, chromium_roles) as visible:
+        time.sleep(2.6)
+    xdo("key", "ctrl+shift+j")
+    terminal_memory(app.pid, browser, "--wait-for-parked-terminal")
+    (workspace / "span-terminal-output").touch()
+    if not try_until((workspace / "span-terminal-printed").exists, 3):
+        raise RuntimeError("The shell stopped producing output while its terminal was hidden")
+    # Enter the steady hidden phase after the candidate's eight-second release delay.
+    time.sleep(8.5)
+    with ResourceSampler(app.pid, chromium_roles) as parked:
+        time.sleep(2.6)
+    _, hidden = terminal_memory(app.pid, browser, "--snapshot")
+
+    marker = (46, 103, 180)
+    if painted_output(marker):
+        raise RuntimeError("The hidden output marker was already visible on the desktop")
+    screen.damage_query_version()
+    watched = root.damage_create(damage.DamageReportRawRectangles)
+    screen.sync()
+    captures = 0
+    try:
+        started = time.monotonic()
+        xdo("key", "ctrl+shift+j")
+        deadline = started + 2
+        while (remaining := deadline - time.monotonic()) > 0:
+            if not screen.pending_events():
+                select([screen], [], [], remaining)
+                continue
+            event = screen.next_event()
+            if event.type != screen.extension_event.DamageNotify:
+                continue
+            rect = event.area
+            if rect.x >= left + width or rect.x + rect.width <= left or rect.y >= top + height or rect.y + rect.height <= top:
+                continue
+            captures += 1
+            if painted_output(marker):
+                paint_ms = (time.monotonic() - started) * 1000
+                break
+        else:
+            raise RuntimeError(f"Reopening did not paint the buffered terminal marker after {captures} captures")
+    finally:
+        screen.damage_destroy(watched)
+    _, reopened = terminal_memory(app.pid, browser, "--wait-for-webgl-terminal")
+    return {"open": visible.report(), "parked": parked.report(), "open_memory_kib": opened,
+            "parked_memory_kib": hidden, "reopened_memory_kib": reopened,
+            "reveal_paint_ms": paint_ms, "reveal_captures": captures}
+
+
+def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, sidebar_drag=False,
+              parked_terminal=False):
     electron = scroll_trace or sidebar_drag or name == "prototype" or terminal_renderer is not None
     with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
         workspace = Path(tmp)
@@ -553,6 +616,12 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                   if terminal_renderer else r"span-bench-%04d\n")
         command = ('touch "$HOME/span-terminal-ready"; n=0; while :; do '
                    f'printf \'{output}\' "$n"; n=$((n+1)); sleep .055; done')
+        if parked_terminal:
+            command = ('touch "$HOME/span-terminal-ready"; '
+                       f'printf \'{output}\' 1; '
+                       'while [ ! -f "$HOME/span-terminal-output" ]; do sleep .1; done; '
+                       'printf \'\\033[48;2;46;103;180m                        \\033[0m buffered-output\\n\'; '
+                       'touch "$HOME/span-terminal-printed"')
         with open(workspace / "app.log", "w+") as log, subprocess.Popen(
             ["taskset", "-c", CPU, binary, *args], env=env, stdout=log, stderr=log,
         ) as app, ExitStack() as observers:
@@ -592,7 +661,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
 
                 if sidebar_drag:
                     return {"app": name, **trace_sidebar_drag(app, browser, chromium_roles, origin)}
-                if not scroll_trace:
+                if not scroll_trace and not parked_terminal:
                     with ResourceSampler(app.pid, chromium_roles) as idle:
                         time.sleep(3)
                 if electron:
@@ -623,6 +692,9 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                     raise RuntimeError(f"{name}: the terminal stream did not start")
                 if terminal_renderer and not try_until(lambda: terminal_marker(quiet_terminal["terminal"]) > 100, 5):
                     raise RuntimeError(f"{name}: the terminal stream did not paint its marker")
+                if parked_terminal:
+                    return {"app": name, **measure_parked_terminal(app, browser, chromium_roles, workspace,
+                                                                  origin, quiet_terminal)}
                 time.sleep(.35)
                 if scroll_trace:
                     pos = origin()
@@ -844,6 +916,20 @@ elif WIDGET_SOCKET == "--catalog":
         expected = counts == (1201, 1201) if run["app"] == "baseline" else all(0 < n < 40 for n in counts)
         if not expected or not run["wheel_to_pixel_change"]:
             raise SystemExit("Catalog comparison did not reach the expected endpoints or paint.")
+elif WIDGET_SOCKET == "--parked-terminal":
+    report["comparison"] = "Same Electron runtime and WebGL renderer, retaining or releasing a hidden terminal surface"
+    report["commits"] = {"baseline": Path("/artifacts/terminal-park-baseline-commit.txt").read_text().strip(),
+                         "candidate": os.environ["SPAN_BENCHMARK_COMMIT"]}
+    baseline = ("baseline", "/artifacts/terminal-park-baseline/span-preview")
+    candidate = ("candidate", PREVIEW)
+    os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
+    for target in (baseline, candidate, candidate, baseline, candidate, baseline, baseline, candidate):
+        run = benchmark(*target, terminal_renderer="webgl", parked_terminal=True)
+        report["runs"].append(run)
+        Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
+        expected = "webgl" if run["app"] == "baseline" else "dom"
+        if run["parked_memory_kib"]["terminal"]["renderer"] != expected:
+            raise SystemExit(f"{run['app']}: the hidden terminal did not use the expected {expected} renderer")
 else:
     terminal_comparison = WIDGET_SOCKET == "--terminal-renderers"
     if terminal_comparison:

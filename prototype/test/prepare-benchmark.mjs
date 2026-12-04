@@ -53,6 +53,10 @@ try {
   } else if (command === '--close-terminal') {
     await page.getByRole('button', { name: '关闭终端' }).click();
     await page.getByRole('region', { name: '终端' }).waitFor({ state: 'detached' });
+  } else if (command === '--wait-for-parked-terminal') {
+    await page.locator('#workbench-terminal[hidden] .terminal-canvas').waitFor({ state: 'attached' });
+  } else if (command === '--wait-for-webgl-terminal') {
+    await page.locator('.terminal-canvas[data-renderer="webgl"] canvas').first().waitFor({ timeout: 12000 });
   } else if (command === '--wait-for-history') {
     await page.getByText('第 160 项', { exact: false }).waitFor({ timeout: 12000 });
   } else if (command === '--catalog-top' || command === '--catalog-bottom') {
@@ -92,7 +96,7 @@ try {
     ]);
     const mounted = command.startsWith('--catalog-') ?
       await page.locator('.workspaces .session-list button, .workspaces [role="treeitem"][aria-level="2"]').count() : undefined;
-    const terminal = command.startsWith('--open-terminal') || command === '--snapshot'
+    const terminal = command.startsWith('--open-terminal') || command === '--snapshot' || command === '--wait-for-webgl-terminal'
       ? await page.evaluate(() => {
         const host = document.querySelector('.terminal-canvas');
         if (!host) return null;
