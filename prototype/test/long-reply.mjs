@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -17,7 +18,8 @@ const processHistory = process.argv.includes('--process-history');
 const grouped = processHistory || process.argv.includes('--grouped-history');
 const toolOutput = process.argv.includes('--tool-output');
 const reasoningFollowing = process.argv.includes('--reasoning-following');
-const reasoningIndex = process.argv.includes('--reasoning-index');
+const compareProgressLayout = process.argv.includes('--compare-progress-layout');
+const reasoningIndex = compareProgressLayout || process.argv.includes('--reasoning-index');
 const reasoningDetails = reasoningIndex || reasoningFollowing || process.argv.includes('--reasoning-details');
 const streamedReasoning = reasoningDetails || process.argv.includes('--reasoning');
 const [candidate, baseline, screenshot] = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
@@ -581,7 +583,7 @@ async function sampleLatestAnimation(page, latest, metrics, trial) {
   return samples;
 }
 
-async function checkReasoning(app, page, composer, transcript, profile, rendererPid, label, trial) {
+async function checkReasoning(app, page, composer, transcript, profile, rendererPid, label, trial, progressLayout) {
   const deferredDetails = label === 'candidate' || reasoningIndex;
   const keepsArchive = label === 'candidate' || reasoningIndex;
   const goalText = '核对 Windows 与 EL8 的会话状态和历史阅读位置';
@@ -636,7 +638,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
   let desktop;
   try {
     let sampleInput;
-    if (linux && baseline) {
+    if (linux && (baseline || progressLayout)) {
       const box = await composer.boundingBox();
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
       desktop = await observeDesktopDraft(app, area);
@@ -727,9 +729,19 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
       return strip.bottom < goal.top && goal.bottom < composer.top && strip.x === goal.x && goal.x === composer.x
         && strip.width === goal.width && goal.width === composer.width;
     }));
-    if (screenshot && trial === 0) await page.screenshot({ path: `${screenshot}-${label}.png` });
+    let progressFrames;
+    if (progressLayout) {
+      const containment = await strip.locator('.reasoning-preview').evaluate(element => getComputedStyle(element).contain);
+      assert.equal(containment, progressLayout === 'control' ? 'none' : 'size layout');
+      progressFrames = {};
+      for (const [name, locator] of [['strip', strip], ['panel-header', panel.locator(':scope > header')]]) {
+        const frame = await locator.screenshot({ path: `${screenshot}-${progressLayout}-${trial}-${name}.png`,
+          animations: 'disabled', caret: 'hide', scale: 'css' });
+        progressFrames[name] = createHash('sha256').update(frame).digest('hex');
+      }
+    } else if (screenshot && trial === 0) await page.screenshot({ path: `${screenshot}-${label}.png` });
     // Compare both states of the same indicator with Agent output paused by the fixture.
-    const latestAnimation = reasoningIndex && label === 'candidate'
+    const latestAnimation = reasoningIndex && label === 'candidate' && !progressLayout
       ? await sampleLatestAnimation(page, latest, metrics, trial) : undefined;
 
     if (detail) {
@@ -950,17 +962,19 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
       assert.ok(await answer.evaluate(element => element.getBoundingClientRect().bottom <=
         element.closest('.timeline').getBoundingClientRect().bottom));
     }
-    return { label, updates, bodyUpdates, goalEditorScriptMs, startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
+    return { label, progressLayout, progressFrames, updates, bodyUpdates, goalEditorScriptMs,
+      startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
       startMemory, endMemory, typing, diagnosticMemory, latestAnimation,
       rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
       mainThreadCpuMs: (end.ThreadTime - start.ThreadTime) * 1000,
-      scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000, layouts: end.LayoutCount - start.LayoutCount };
+      scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000,
+      layoutMs: (end.LayoutDuration - start.LayoutDuration) * 1000, layouts: end.LayoutCount - start.LayoutCount };
   } finally {
     desktop?.close();
   }
 }
 
-async function check(binary, label, trial) {
+async function check(binary, label, trial, progressLayout) {
   const profile = await mkdtemp(join(tmpdir(), 'span-long-reply-'));
   let app;
   let desktop;
@@ -980,6 +994,9 @@ async function check(binary, label, trial) {
     const page = await app.firstWindow();
     const size = streamedReasoning ? [740, 520] : [800, 640];
     await page.waitForLoadState('domcontentloaded');
+    if (progressLayout === 'control') {
+      await page.addStyleTag({ content: '.reasoning-preview { contain: none; block-size: auto; }' });
+    }
     const readViewport = () => page.evaluate(() => [innerWidth, innerHeight]);
     assert.equal(await page.evaluate(() => devicePixelRatio), deviceScaleFactor);
     const rendererPid = await app.evaluate(({ BrowserWindow }, size) => {
@@ -1004,7 +1021,7 @@ async function check(binary, label, trial) {
     if (toolOutput) return await checkToolOutput(app, page, composer, profile, rendererPid, label, trial);
     if (streamedReasoning) {
       const viewport = await readViewport();
-      return { viewport, ...await checkReasoning(app, page, composer, transcript, profile, rendererPid, label, trial) };
+      return { viewport, ...await checkReasoning(app, page, composer, transcript, profile, rendererPid, label, trial, progressLayout) };
     }
     if (processHistory) {
       const group = transcript.getByRole('button', { name: /任务过程.*用时 3 分 18 秒/ }).last();
@@ -1286,12 +1303,26 @@ async function check(binary, label, trial) {
 
 const trials = [];
 const alternate = following || grouped || toolOutput || streamedReasoning;
-for (let trial = 0; trial < (baseline ? 2 : 1); trial++) {
-  if (baseline && (!alternate || trial === 0)) trials.push(await check(baseline, 'baseline', trial));
-  trials.push(await check(candidate, 'candidate', trial));
-  if (baseline && alternate && trial === 1) trials.push(await check(baseline, 'baseline', trial));
+if (compareProgressLayout) {
+  assert.ok(screenshot, 'Supply a screenshot prefix for the progress layout comparison.');
+  for (const [trial, progressLayout] of ['control', 'contained', 'contained', 'control'].entries()) {
+    trials.push(await check(candidate, 'candidate', trial, progressLayout));
+  }
+} else {
+  for (let trial = 0; trial < (baseline ? 2 : 1); trial++) {
+    if (baseline && (!alternate || trial === 0)) trials.push(await check(baseline, 'baseline', trial));
+    trials.push(await check(candidate, 'candidate', trial));
+    if (baseline && alternate && trial === 1) trials.push(await check(baseline, 'baseline', trial));
+  }
 }
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
-  reasoningIndex ? 'reasoning-index' : reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
+  compareProgressLayout ? 'progress-layout-comparison' : reasoningIndex ? 'reasoning-index' :
+  reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
   processHistory ? 'process-history' : undefined;
 console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, trials }, null, 2));
+if (compareProgressLayout) {
+  for (const trial of trials.slice(1)) {
+    assert.deepEqual(trial.progressFrames, trials[0].progressFrames,
+      'Progress strip and panel header pixels should stay identical.');
+  }
+}
