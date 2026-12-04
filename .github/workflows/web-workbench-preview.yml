@@ -38,7 +38,7 @@ concurrency:
 jobs:
   el8:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: ${{ github.head_ref == 'codex/measure-natural-terminal-reclaim' && 50 || 45 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -162,6 +162,7 @@ jobs:
           docker run --rm --shm-size=1g --cap-add SYS_ADMIN \
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             -e SPAN_BENCHMARK_COMMIT="$(git rev-parse HEAD)" \
+            -e SPAN_MEASURE_TERMINAL_RECLAIM="${{ github.head_ref == 'codex/measure-natural-terminal-reclaim' && '1' || '0' }}" \
             -v "$PWD:/work:ro" -v /tmp/span-workbench-artifacts:/artifacts -w /work \
             -v "$RUNNER_TEMP/span-workbench-dnf:/var/cache/dnf" \
             almalinux:8 bash prototype/test/el8.sh
