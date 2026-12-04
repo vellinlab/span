@@ -1617,11 +1617,14 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await wrap.press('Enter');
   const highlightedLine = source.locator('[data-line="240"] .hljs-keyword');
   await highlightedLine.waitFor();
-  const { width: parkedWidth, elements } = await source.evaluate(code => {
-    const reader = code.closest('.preview-content');
-    reader.scrollTop += code.querySelector('[data-line="240"]').getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
-    return { width: reader.clientWidth, elements: code.querySelectorAll('*').length };
+  const positionSourceLine = () => highlightedLine.evaluate(keyword => {
+    const line = keyword.closest('[data-line]');
+    const reader = line.closest('.preview-content');
+    reader.scrollTop += line.getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
   });
+  await positionSourceLine();
+  const parkedWidth = await codeReader.evaluate(reader => reader.clientWidth);
+  const elements = await source.evaluate(code => code.querySelectorAll('*').length);
   assert.ok(elements > 2000);
   assert.equal(await readingLine(), 240);
   const parkedCode = page.locator('#file-preview[hidden] .preview-content > .code-file');
@@ -1657,6 +1660,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const continuePreview = page.getByRole('button', { name: '继续预览', exact: true });
   const hiddenCanvasReader = page.locator('#file-preview[hidden] .canvas-rendered');
   await setCanvasViewport(true);
+  await positionSourceLine();
+  assert.equal(await readingLine(), 240, 'Start the Canvas conversion at the chosen source line in the narrow preview.');
   await editInCanvas.press('Enter');
   await showCanvasReader.press('Enter');
   await highlightedLine.waitFor();
