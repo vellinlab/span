@@ -23,6 +23,21 @@ if (platform === 'el8') {
       run.scroll.p95_ms, run.resize_visible.p95_ms];
   }));
   console.log('RSS sums per-process resident pages, counting shared pages for each process. Scroll and resize timing ends at the first observed pixel change. See the EL8 verification reports for raw samples.');
+  const contributions = report.runs.flatMap((run, index) => {
+    const sample = run.resource_usage.scroll_resize_with_terminal.rss_p95_sample;
+    if (!sample) return [];
+    const { main = 0, renderer = 0, GPU: cdpGpu = 0, 'gpu-process': procGpu = 0,
+      'network.mojom.NetworkService': network = 0 } = sample.rss_by_role_kib;
+    const gpu = cdpGpu + procGpu;
+    const other = sample.rss_kib - main - renderer - gpu - network;
+    return [[index + 1, run.app, mib(main), mib(renderer), mib(gpu), mib(network), mib(other)]];
+  });
+  if (contributions.length) {
+    console.log('\n### Process contributions to the tree RSS P95\n');
+    printTable(['Trial', 'Build', 'Main (MiB)', 'Renderer (MiB)', 'GPU (MiB)', 'Network (MiB)',
+      'Other (MiB)'], contributions);
+    console.log('Each row splits the single measured sample selected for the whole-tree RSS P95.');
+  }
 } else if (platform === 'windows') {
   console.log('## Windows scrolling with terminal output\n');
   console.log(`Preview commit \`${report.candidateCommit}\`, Windows 2025 runner, ${report.viewport.join(' × ')} viewport. ${report.comparison}.\n`);
@@ -35,6 +50,18 @@ if (platform === 'el8') {
       `${trial.matched}/${trial.samples.length}`, trial.exactPixelP95Ms];
   }));
   console.log('The working set sums observed processes, counting shared pages for each process. CPU can undercount short-lived processes. Paint timing uses matched desktop pixels. See the Windows verification reports for raw samples.');
+} else if (platform === 'windows-resize') {
+  const scenes = [['reflow', 'Line wrapping'], ['centered', 'Fixed-width recentering']];
+  const rows = report.trials.flatMap(({ windowResize }) => scenes.map(([key, label]) => {
+    const { width, finalMove } = windowResize[key];
+    const count = finalMove.beforeRelease?.ordinary.samples ?? finalMove.samples.length;
+    return [label, width, count, finalMove.nativeWidthMs.p95, finalMove.viewportMs.p95,
+      finalMove.desktopMs.p95, finalMove.desktopMs.max];
+  }));
+  console.log('## Windows native window resize\n');
+  printTable(['Scene', 'Final viewport width (CSS px)', 'Standard drags', 'Native client width P95 (ms)',
+    'Renderer viewport P95 (ms)', 'Exact desktop paint P95 (ms)', 'Slowest exact desktop paint (ms)'], rows);
+  console.log('Intervals start at the final mouse movement. Each drag reaches the calibrated native client width and desktop pixels. See the Windows verification reports for individual samples.');
 } else {
   throw new Error(`Unknown resource report platform ${platform}`);
 }

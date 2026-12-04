@@ -5,6 +5,15 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const winDriver = fileURLToPath(new URL('./window-edge-win.ps1', import.meta.url));
 
+export async function windowsFullWindowDrag(mode = 'Read') {
+  const { stdout } = await run('powershell.exe', ['-NoProfile', '-File', winDriver, '-FullWindowDrag', mode], { timeout: 15_000 });
+  const state = stdout.trim();
+  if (!['On', 'Off'].includes(state) || (mode !== 'Read' && state !== mode)) {
+    throw new Error(`Unexpected desktop full-window drag setting after ${mode}: ${state}`);
+  }
+  return state;
+}
+
 async function windowGeometry(app) {
   return app.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows()[0];
@@ -14,13 +23,16 @@ async function windowGeometry(app) {
   });
 }
 
-export async function dragWindowEdge(app, distance) {
+export async function dragWindowEdge(app, distance, holdMs = 45) {
   const { id, x, y, width, height } = await windowGeometry(app);
   if (process.platform === 'win32') {
-    const { stdout } = await run('powershell.exe', ['-NoProfile', '-File', winDriver, '-Handle', id, '-Distance', String(distance)]);
-    const finalMoveAt = Number(stdout.trim());
-    if (!Number.isSafeInteger(finalMoveAt) || finalMoveAt <= 0) throw new Error('The resize driver did not timestamp the final mouse move.');
-    return finalMoveAt;
+    const { stdout } = await run('powershell.exe', ['-NoProfile', '-File', winDriver, '-Handle', id, '-Distance',
+      String(distance), '-HoldMs', String(holdMs)]);
+    const [finalMoveAt, releaseAt] = stdout.trim().split(/\s+/).map(Number);
+    if (!Number.isSafeInteger(finalMoveAt) || !Number.isSafeInteger(releaseAt) || finalMoveAt <= 0 || releaseAt <= finalMoveAt) {
+      throw new Error('The resize driver did not timestamp the final mouse move and release.');
+    }
+    return { finalMoveAt, releaseAt };
   }
   const start = x + width - 8;
   const center = String(y + Math.floor(height / 2));

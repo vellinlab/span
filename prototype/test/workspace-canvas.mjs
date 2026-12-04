@@ -1423,11 +1423,40 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const narrowCanvas = await readingLayout(renderedCanvas);
   assert.ok(narrowCanvas[0].x === 10 && narrowCanvas[5].x - narrowCanvas[0].x === canvasLayout[5].x - canvasLayout[0].x,
     'The narrow Markdown Canvas uses the compact gutter and keeps the nested list indentation.');
-  const wideTable = renderedCanvas.locator('.table-scroll').last();
-  assert.ok(await wideTable.evaluate(element => element.scrollWidth > element.clientWidth &&
-    element.clientWidth === element.closest('.prose').clientWidth), 'The wide table scrolls inside the narrow text column.');
-  await wideTable.press('ArrowRight');
-  await page.waitForFunction(element => element.scrollLeft > 0, await wideTable.elementHandle());
+  const checkNarrowMarkdownTable = async reader => {
+    const scroll = reader.locator('.table-scroll').last();
+    const labelPositions = await scroll.evaluate(element => {
+      if (element.scrollWidth <= element.clientWidth || element.clientWidth !== element.closest('.prose').clientWidth) return [];
+      return [...element.querySelectorAll('tr > :first-child')].map(cell => cell.getBoundingClientRect().left);
+    });
+    assert.equal(labelPositions.length, 3, 'The wide table scrolls inside the narrow text column.');
+    await scroll.press('ArrowRight');
+    const target = await scroll.elementHandle();
+    try { await page.waitForFunction(element => element.scrollLeft > 0, target); }
+    finally { await target.dispose(); }
+    assert.ok(await scroll.evaluate(async (element, before) => {
+      element.scrollTo({ left: element.scrollWidth, behavior: 'instant' });
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const labels = [...element.querySelectorAll('tr > :first-child')];
+      const last = element.querySelector('thead th:last-child').getBoundingClientRect();
+      const bounds = element.getBoundingClientRect();
+      const style = getComputedStyle(labels[0]);
+      return labels.every((cell, index) => Math.abs(cell.getBoundingClientRect().left - before[index]) <= 1) &&
+        last.left >= labels[0].getBoundingClientRect().right && last.right <= bounds.right + 1 &&
+        style.boxShadow !== 'none' && style.backgroundColor === getComputedStyle(element.closest('.preview')).backgroundColor;
+    }, labelPositions), 'Row labels remain readable beside the last data column.');
+  };
+  await checkNarrowMarkdownTable(renderedCanvas);
+  await captureZoomed('-workspace-canvas-table-pinned');
+  if (screenshot) {
+    const movingLabels = await page.addStyleTag({ content: `
+      .canvas-rendered .table-scroll :is(thead, tbody) > tr > :first-child {
+        position: static !important; box-shadow: none !important;
+      }
+    ` });
+    try { await captureZoomed('-workspace-canvas-table-unpinned'); }
+    finally { await movingLabels.evaluate(element => element.remove()); }
+  }
   await grip.dblclick();
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, standardPaneWidth);
   await preview.getByRole('button', { name: '保存', exact: true }).click();
@@ -1464,6 +1493,12 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.deepEqual(await tableLayout(fileReading), canvasTables, 'The file reader and Canvas use the same table layout.');
   assert.equal(await preview.locator('header > .file-type-icon').getAttribute('data-file-type'), 'markdown');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-file-reading.png') });
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  await checkNarrowMarkdownTable(fileReading);
+  await captureZoomed('-workspace-file-table-pinned');
+  await grip.dblclick();
+  await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, standardPaneWidth);
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
   await preview.waitFor({ state: 'detached' });
 
