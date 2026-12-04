@@ -1,4 +1,4 @@
-import { unzipSync, zipSync } from 'fflate';
+import { unzipSync } from 'fflate';
 
 function boundedArchive(data) {
   let expanded = 0;
@@ -15,14 +15,11 @@ function boundedArchive(data) {
   } });
 }
 
-export function serveOfficeDocument(parse, validate) {
+export function serveOfficeDocument(parse) {
   self.onmessage = async ({ data: bytes }) => {
     try {
       const files = boundedArchive(bytes);
-      validate?.(files);
-      // Hand the parser only the entries whose actual decompressed sizes were bounded.
-      const safe = zipSync(files, { level: 0 });
-      postMessage(await parse(safe));
+      postMessage(await parse(files));
     } catch (error) {
       postMessage({ error: String(error.message || error) });
     }
