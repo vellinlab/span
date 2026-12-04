@@ -3675,6 +3675,24 @@ try {
     await closeCompute.press('Escape');
     await compute.waitFor({ state: 'detached' });
     assert.equal(await composer.inputValue(), splitDraft);
+    const splitColumns = () => preview.evaluate(pane => ({
+      sidebar: document.getElementById('workbench-sidebar').offsetWidth,
+      conversation: pane.previousElementSibling.offsetWidth,
+      preview: pane.offsetWidth,
+    }));
+    const compactColumns = await splitColumns();
+    const oldSidebar = await page.addStyleTag({ content:
+      '.workbench[data-side-preview] .sidebar { width: 205px; min-width: 190px; }' });
+    try {
+      const oldColumns = await splitColumns();
+      assert.ok(compactColumns.sidebar <= oldColumns.sidebar - 24 && compactColumns.conversation >= 368 &&
+        compactColumns.preview >= oldColumns.preview + 24,
+      `The default sidebar leaves the preview more room at 125%: ${JSON.stringify({ oldColumns, compactColumns })}`);
+      await captureZoomedWindow(page, '-split-view-before-125');
+    } finally {
+      await oldSidebar.evaluate(element => element.remove());
+    }
+    assert.deepEqual(await splitColumns(), compactColumns);
     await captureZoomedWindow(page, '-split-view-125');
     await runtime.press('Enter');
     await quickModel.press('Enter');
@@ -3700,10 +3718,16 @@ try {
     assert.ok(await grip.evaluate(element => element === document.activeElement));
     await page.keyboard.press('Home');
     await page.locator('main:not([inert])').waitFor();
+    await page.waitForFunction(() => {
+      const separator = document.querySelector('.sidebar-grip');
+      return separator.parentElement.offsetWidth === 170 && separator.getAttribute('aria-valuemin') === '170' &&
+        separator.getAttribute('aria-valuenow') === '170';
+    });
     await grip.dblclick();
     await closeImage.press('Escape');
     await preview.waitFor({ state: 'detached' });
     assert.equal(await composer.inputValue(), splitDraft);
+    assert.equal(await sidebar.evaluate(element => element.offsetWidth), 205);
     await composer.fill('');
     await app.evaluate(({ BrowserWindow }) => {
       const window = BrowserWindow.getAllWindows()[0];
