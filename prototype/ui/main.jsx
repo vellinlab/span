@@ -1557,7 +1557,7 @@ function App() {
               closePreview();
             }
           }}>
-          {!previewOverlay && !preview.parked && <PreviewGrip />}
+          {!preview.parked && <PreviewGrip hidden={previewOverlay} />}
           <header className={workspaceCanvases.length ? 'preview-tab-header' : undefined}>
             {workspaceCanvases.length ? <CanvasTabs tabs={workspaceCanvases} active={previewTabId}
               previewName={previewName} previewPath={previewPath} previewRoot={preview.root} select={selectCanvasTab} /> : <>

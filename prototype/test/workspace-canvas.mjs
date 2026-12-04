@@ -1891,6 +1891,17 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       console.log(`Native preview resize ${kind}: ${JSON.stringify({ before, narrower, wider })}`);
       assert.ok(narrower.scrollHeight > before.scrollHeight,
         `The narrower native window must rewrap the source in the ${kind} reader.`);
+      for (const frame of [narrower, wider]) {
+        assert.equal(frame.firstLine, before.firstLine, `Native window resizing keeps the visible ${kind} source line.`);
+        assert.ok(Math.abs(frame.offset - before.offset) <= 1,
+          `Native window resizing keeps the ${kind} line offset: ${before.offset} → ${frame.offset}`);
+      }
+      await preview.getByRole('button', { name: '展开预览', exact: true }).click();
+      await grip.waitFor({ state: 'hidden' });
+      await expectCodeReadingPosition(before.offset);
+      await preview.getByRole('button', { name: '恢复并排', exact: true }).click();
+      await grip.waitFor({ state: 'visible' });
+      await expectCodeReadingPosition(before.offset);
     } finally {
       await app.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), viewport.original.bounds);
       await waitForViewport(viewport.original.size[0]);
