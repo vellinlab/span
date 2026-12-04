@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { previewPosition, restorePreviewPosition } from './text-file.jsx';
 
 const storageKey = 'span.preview.share';
 const previewMinimum = 252;
@@ -12,11 +13,39 @@ export const splitLimits = {
 export function PreviewGrip() {
   const grip = useRef(null);
   const drag = useRef(null);
+  const reading = useRef(null);
   const [dragging, setDragging] = useState(false);
 
   function split() {
     const pane = grip.current.parentElement;
     return { pane, workspace: pane.parentElement };
+  }
+
+  function takeReading() {
+    const saved = reading.current;
+    reading.current = null;
+    if (saved) cancelAnimationFrame(saved.frame);
+    return saved;
+  }
+
+  function writeWidth(pane, value) {
+    if (pane.style.getPropertyValue('--preview-width') === value) return;
+    if (!reading.current) {
+      const reader = pane.querySelector('.canvas-rendered') ?? pane.querySelector(':scope > .preview-content');
+      const body = reader?.firstElementChild;
+      if (reader?.scrollTop && body?.matches('.code-file, .prose:not(.markdown-pending, :empty)')) {
+        const position = previewPosition(reader);
+        if (position.anchor) {
+          const saved = { reader, body, position };
+          reading.current = saved;
+          // A clamped width may produce no resize notification.
+          saved.frame = requestAnimationFrame(() => {
+            saved.frame = requestAnimationFrame(takeReading);
+          });
+        }
+      }
+    }
+    pane.style.setProperty('--preview-width', value);
   }
 
   useLayoutEffect(() => {
@@ -31,6 +60,10 @@ export function PreviewGrip() {
       const nextWidth = pane.offsetWidth;
       const nextMaximum = Math.max(previewMinimum, workspace.clientWidth - conversationMinimum);
       if (width !== nextWidth) {
+        const saved = takeReading();
+        if (saved && saved.reader.firstElementChild === saved.body && pane.contains(saved.reader)) {
+          restorePreviewPosition(saved.reader, saved.position);
+        }
         width = nextWidth;
         handle.setAttribute('aria-valuenow', String(width));
         handle.setAttribute('aria-valuetext', `${width} 像素`);
@@ -47,20 +80,21 @@ export function PreviewGrip() {
     return () => {
       observer.disconnect();
       finishDrag(pane);
+      takeReading();
     };
   }, []);
 
   function apply(width, persist = false) {
     const { pane, workspace } = split();
     if (width === null) {
-      pane.style.removeProperty('--preview-width');
+      writeWidth(pane, '');
       localStorage.removeItem(storageKey);
       return;
     }
     const total = workspace.clientWidth;
     if (total < splitWorkspaceWidth) return;
     const ratio = Math.round(Math.max(previewMinimum, Math.min(total - conversationMinimum, width))) / total;
-    pane.style.setProperty('--preview-width', `${ratio * 100}%`);
+    writeWidth(pane, `${ratio * 100}%`);
     if (persist) localStorage.setItem(storageKey, String(ratio));
   }
 
@@ -70,7 +104,7 @@ export function PreviewGrip() {
     drag.current = null;
     if (active.frame !== undefined) cancelAnimationFrame(active.frame);
     if (clientX !== undefined && active.start !== clientX) apply(active.width + active.start - clientX, true);
-    else pane.style.setProperty('--preview-width', active.previous);
+    else writeWidth(pane, active.previous);
   }
 
   return <div ref={grip} className="preview-grip" role="separator" tabIndex={0} aria-label="调整预览宽度"
