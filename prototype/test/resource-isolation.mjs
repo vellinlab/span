@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, release, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
 
+const compareParkedCanvas = process.argv.includes('--compare-parked-canvas');
 const [binary, reportPath, baselineBinary, baselineCommit, coveredBaseline, coveredBaselineCommit,
   minimizedBaseline, minimizedBaselineCommit, collapsedBaseline, collapsedBaselineCommit,
-  markdownBaseline, markdownBaselineCommit, reflowBaseline, reflowBaselineCommit] = process.argv.slice(2);
+  markdownBaseline, markdownBaselineCommit, reflowBaseline, reflowBaselineCommit] = process.argv.slice(2)
+  .filter(arg => arg !== '--compare-parked-canvas');
 const linux = process.platform === 'linux';
 const initialSize = [880, 640];
 const coveredSize = [800, initialSize[1]];
@@ -849,6 +854,97 @@ async function snapshot(app, page, cdp, pid) {
     ...scene };
 }
 
+async function measureCanvasParking(app, page, profile, variant, format, capture) {
+  const workspace = join(profile, 'canvas-memory');
+  const file = `canvas-memory.${format === 'code' ? 'js' : 'md'}`;
+  const contents = format === 'code'
+    ? Array.from({ length: 800 }, (_, index) => `const record${index + 1} = checkWorkspaceResult(workspace, ${index + 1}, true);`).join('\n')
+    : Array.from({ length: 220 }, (_, index) => `## 记录 ${index + 1}\n\n- **核对文件**和窗口状态，保留交付记录。\n  - 查看[验收记录](https://example.com/check)，检查会话中的引用和文件位置。\n\n`).join('');
+  await mkdir(workspace);
+  await writeFile(join(workspace, file), contents);
+  await app.evaluate(({ dialog }, workspace) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [workspace] });
+  }, workspace);
+  await page.getByRole('button', { name: '文件', exact: true }).click();
+  await page.getByRole('button', { name: '选择本地工作区', exact: true }).click();
+  const fileButton = page.locator('.sidebar').getByRole('button', { name: file, exact: true });
+  await fileButton.waitFor();
+  await resize(app, page, [740, 520]);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.locator('.workspace-area[data-preview-overlay]').waitFor();
+
+  const samplerPath = fileURLToPath(new URL('./process_tree.py', import.meta.url));
+  const child = spawn('python3.9', [samplerPath, String(app.process().pid)], { stdio: ['pipe', 'pipe', 'inherit'] });
+  await once(child, 'spawn');
+  const exited = once(child, 'exit');
+  const stream = createInterface({ input: child.stdout });
+  const responses = stream[Symbol.asyncIterator]();
+  async function measure(command) {
+    child.stdin.write(`${command}\n`);
+    const { value, done } = await responses.next();
+    assert.ok(!done, `The process tree sampler exited during ${command}.`);
+    return JSON.parse(value);
+  }
+  const record = async () => ({ tree: await measure('snapshot'), page: await capture() });
+  const samplePhase = async () => {
+    assert.ok((await measure('start')).started);
+    await delay(2500);
+    return measure('stop');
+  };
+
+  try {
+    const beforeOpen = await record();
+    await fileButton.press('Enter');
+    const preview = page.getByRole('complementary', { name: '文件预览' });
+    await preview.getByRole('button', { name: '在画布中编辑', exact: true }).press('Enter');
+    await preview.getByRole('button', { name: '预览', exact: true }).press('Enter');
+    if (format === 'code') await preview.getByRole('button', { name: '自动换行', exact: true }).press('Enter');
+    const reader = preview.locator('.canvas-rendered');
+    const block = format === 'code' ? reader.locator('[data-line="240"]:has(.hljs-keyword)')
+      : reader.getByRole('heading', { name: '记录 120', exact: true });
+    await block.evaluate(element => {
+      const panel = element.closest('.canvas-rendered');
+      panel.focus({ preventScroll: true });
+      panel.scrollTop += element.getBoundingClientRect().top - panel.getBoundingClientRect().top + 2;
+    });
+    const reading = () => reader.evaluate(panel => ({ scrollTop: panel.scrollTop, scrollHeight: panel.scrollHeight,
+      width: panel.clientWidth, elements: panel.querySelectorAll('*').length }));
+    const beforeParking = await reading();
+    assert.ok(beforeParking.scrollTop > 0 && beforeParking.elements > 1000);
+    const frame = async () => {
+      const pixels = await reader.screenshot({ animations: 'disabled', caret: 'hide', scale: 'css' });
+      return createHash('sha256').update(pixels).digest('hex');
+    };
+    const referencePixels = await frame();
+    const open = await samplePhase();
+    const beforeHide = await record();
+    const startedHiding = performance.now();
+    await page.getByRole('button', { name: '返回会话', exact: true }).press('Enter');
+    const hidden = page.locator('#file-preview[hidden] .canvas-rendered');
+    await hidden.waitFor({ state: 'attached' });
+    assert.equal(await hidden.evaluate(element => element.querySelectorAll('*').length), beforeParking.elements);
+    await delay(Math.max(0, 6500 - (performance.now() - startedHiding)));
+    const parkedElements = await hidden.evaluate(element => element.querySelectorAll('*').length);
+    assert.equal(parkedElements, variant === 'candidate' ? 0 : beforeParking.elements);
+    const parked = await samplePhase();
+    const afterIdle = await record();
+    const startingResume = performance.now();
+    await page.getByRole('button', { name: '继续预览', exact: true }).press('Enter');
+    await block.waitFor();
+    await settle(page);
+    const resumeMs = performance.now() - startingResume;
+    assert.ok(await reader.evaluate(panel => panel === document.activeElement));
+    assert.deepEqual(await reading(), beforeParking);
+    assert.equal(await frame(), referencePixels);
+    return { variant, format, contentsBytes: Buffer.byteLength(contents), parkedElements, beforeParking,
+      open, parked, beforeOpen, beforeHide, afterIdle, afterResume: await record(), resumeMs, referencePixels };
+  } finally {
+    child.stdin.end();
+    await exited;
+    stream.close();
+  }
+}
+
 class IncompleteMemoryTrace extends Error {
   constructor(tracePath) {
     super(`Chromium reported lost trace packets in ${tracePath}`);
@@ -979,6 +1075,7 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     await cdp.send('Performance.enable');
     if (workload === 'reflow-memory') return await traceReflowMemory(app, page, cdp, pid, openTerminal, variant);
     const capture = () => snapshot(app, page, cdp, pid);
+    if (workload.startsWith('canvas-')) return await measureCanvasParking(app, page, profile, variant, workload.slice(7), capture);
     if (workload === 'files') {
       const screenshot = saveImage ? reportPath.replace(/\.json$/, `-${variant}-directory.png`) : undefined;
       const sample = await directoryList(app, page, capture, variant, screenshot);
@@ -1033,6 +1130,19 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
       await rm(profile, { recursive: true, force: true, maxRetries: 3 });
     }
   }
+}
+
+if (compareParkedCanvas) {
+  assert.ok(linux && baselineBinary && baselineCommit, 'Provide the EL8 baseline renderer and commit.');
+  const trials = [];
+  for (const format of ['code', 'markdown']) {
+    for (const variant of ['baseline', 'candidate', 'candidate', 'baseline']) {
+      trials.push(await trial(`canvas-${format}`, variant, variant === 'baseline' ? baselineBinary : binary));
+      await writeFile(reportPath, JSON.stringify({ platform: process.platform, baselineCommit,
+        candidateCommit: process.env.SPAN_BENCHMARK_COMMIT, trials }, null, 2));
+    }
+  }
+  process.exit(0);
 }
 
 const report = {

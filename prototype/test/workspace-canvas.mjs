@@ -265,6 +265,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     writeFile(join(workspace, '截图.PNG'), samplePng),
     writeFile(join(workspace, 'workspace-history.js'), Array.from({ length: 550 }, (_, index) =>
       `const operation${index + 1} = recordWorkspaceVerification(workspace, ${index + 1});`).join('\n')),
+    writeFile(join(workspace, 'workspace-history.md'), Array.from({ length: 240 }, (_, index) =>
+      `## 第 ${index + 1} 条交付记录\n\n检查画布恢复预览后是否保留原来的阅读位置。请核对编译、界面布局、目标进程和安装结果，再记录本次验收的数据与可交付的安装包版本。`).join('\n\n')),
   ]);
   await sidebar.getByRole('button', { name: '上一级', exact: true }).press('Enter');
   const open = name => sidebar.getByRole('button', { name, exact: true }).press('Enter');
@@ -883,7 +885,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     reader.scrollTop += code.querySelector('[data-line="24"]').getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
   });
   const readingLine = () => source.evaluate(code => {
-    const reader = code.closest('.preview-content');
+    const reader = code.closest('.canvas-rendered, .preview-content');
     const viewportTop = reader.getBoundingClientRect().top;
     if (code.parentElement.hasAttribute('data-wrap')) {
       return Number([...code.children].find(line => line.getBoundingClientRect().bottom > viewportTop)?.dataset.line);
@@ -904,7 +906,53 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await source.locator('[data-line="24"]').waitFor({ state: 'attached' });
   assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
   assert.ok(Math.abs(await codeReader.evaluate(reader => reader.scrollTop) - codeTop) <= 1);
-  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await preview.getByRole('button', { name: '在画布中编辑', exact: true }).click();
+  const canvasReader = preview.locator('.canvas-rendered');
+  const canvasView = preview.getByRole('group', { name: '画布视图', exact: true });
+  await preview.getByRole('textbox', { name: '画布内容', exact: true }).waitFor();
+  assert.equal(await wrap.count(), 0, 'Wrapping applies to the Canvas reader.');
+  await canvasView.getByRole('button', { name: '预览', exact: true }).press('Enter');
+  await canvasReader.locator('[data-line="24"]').waitFor({ state: 'attached' });
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
+  assert.equal(await readingLine(), 24, 'Opening the wrapped file in Canvas preserves the source line.');
+  await wrap.press('Enter');
+  assert.equal(await readingLine(), 24);
+  await wrap.press('Enter');
+  assert.equal(await readingLine(), 24);
+  await open('runner.js');
+  await source.filter({ hasText: 'const value = 7;' }).waitFor();
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'false');
+  await canvasTabs.getByRole('button', { name: 'release-check.js', exact: true }).click();
+  await canvasReader.locator('[data-line="24"]').waitFor({ state: 'attached' });
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
+  assert.equal(await readingLine(), 24, 'Switching back restores the Canvas wrap and reading position.');
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  await canvasReader.press('Home');
+  assert.ok(await canvasReader.evaluate(reader => reader.scrollWidth === reader.clientWidth));
+  assert.ok(await wrap.evaluate(button => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return width >= 24 && height >= 24 && button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  }), 'The Canvas wrap control fits at 125% with a narrow right pane.');
+  await captureZoomed('-workspace-canvas-code-wrapped-125');
+  await wrap.press('Enter');
+  assert.ok(await canvasReader.evaluate(reader => reader.scrollWidth > reader.clientWidth));
+  await captureZoomed('-workspace-canvas-code-unwrapped-125');
+  await wrap.press('Enter');
+  await source.evaluate(code => {
+    code.closest('.canvas-rendered').focus({ preventScroll: true });
+    const range = document.createRange();
+    range.setStartBefore(code.querySelector('[data-line="3"]'));
+    range.setEndAfter(code.querySelector('[data-line="8"]'));
+    document.getSelection().removeAllRanges();
+    document.getSelection().addRange(range);
+  });
+  await page.keyboard.press('Control+c');
+  assert.equal((await app.evaluate(({ clipboard }) => clipboard.readText())).replaceAll('\r\n', '\n'),
+    longCode.split('\n').slice(2, 8).join('\n'), 'Copy uses source line breaks in the wrapped Canvas.');
+  await grip.dblclick();
+  await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, codePaneWidth);
+  await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, windowWidth);
 
@@ -1604,11 +1652,14 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await wrap.press('Enter');
   const highlightedLine = source.locator('[data-line="240"] .hljs-keyword');
   await highlightedLine.waitFor();
-  const { width: parkedWidth, elements } = await source.evaluate(code => {
-    const reader = code.closest('.preview-content');
-    reader.scrollTop += code.querySelector('[data-line="240"]').getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
-    return { width: reader.clientWidth, elements: code.querySelectorAll('*').length };
+  const positionSourceLine = () => highlightedLine.evaluate(keyword => {
+    const line = keyword.closest('[data-line]');
+    const reader = line.closest('.preview-content');
+    reader.scrollTop += line.getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
   });
+  await positionSourceLine();
+  const parkedWidth = await codeReader.evaluate(reader => reader.clientWidth);
+  const elements = await source.evaluate(code => code.querySelectorAll('*').length);
   assert.ok(elements > 2000);
   assert.equal(await readingLine(), 240);
   const parkedCode = page.locator('#file-preview[hidden] .preview-content > .code-file');
@@ -1628,7 +1679,63 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const resumed = await codeReader.evaluate(element => ({ focused: element === document.activeElement, width: element.clientWidth }));
   assert.ok(resumed.focused && resumed.width !== parkedWidth);
   assert.equal(await readingLine(), 240, 'Rebuilding at a different width preserves the first visible source line.');
-  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
   console.log(`Released ${elements} hidden code preview elements, then restored the source line at a different pane width.`);
+
+  const setCanvasViewport = async narrow => {
+    await app.evaluate(({ BrowserWindow }, { narrow, wideSize }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      window.setContentSize(...(narrow ? [740, 520] : wideSize));
+      window.webContents.setZoomFactor(narrow ? 1.25 : 1);
+    }, { narrow, wideSize });
+    await page.locator(narrow ? '.workspace-area[data-preview-overlay]' : '.workspace-area:not([data-preview-overlay])').waitFor();
+  };
+  const editInCanvas = preview.getByRole('button', { name: '在画布中编辑', exact: true });
+  const showCanvasReader = canvasView.getByRole('button', { name: '预览', exact: true });
+  const returnToConversation = page.getByRole('button', { name: '返回会话', exact: true });
+  const continuePreview = page.getByRole('button', { name: '继续预览', exact: true });
+  const hiddenCanvasReader = page.locator('#file-preview[hidden] .canvas-rendered');
+  await setCanvasViewport(true);
+  await positionSourceLine();
+  assert.equal(await readingLine(), 240, 'Start the Canvas conversion at the chosen source line in the narrow preview.');
+  await editInCanvas.press('Enter');
+  await showCanvasReader.press('Enter');
+  await highlightedLine.waitFor();
+  assert.equal(await readingLine(), 240);
+  await returnToConversation.press('Enter');
+  await hiddenCanvasReader.locator('.code-file').waitFor({ state: 'attached' });
+  await hiddenCanvasReader.locator('.code-file').waitFor({ state: 'detached' });
+  await setCanvasViewport(false);
+  await continuePreview.press('Enter');
+  await highlightedLine.waitFor();
+  assert.equal(await readingLine(), 240, 'Rebuilding a Canvas preview preserves its first visible source line.');
+  assert.ok(await canvasReader.evaluate(reader => reader === document.activeElement));
+  await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
+
+  await setCanvasViewport(true);
+  await open('workspace-history.md');
+  await editInCanvas.press('Enter');
+  await showCanvasReader.press('Enter');
+  const heading = canvasReader.getByRole('heading', { name: '第 120 条交付记录', exact: true });
+  await heading.waitFor();
+  const firstVisibleBlock = () => canvasReader.evaluate(reader => {
+    const viewportTop = reader.getBoundingClientRect().top;
+    return [...reader.querySelector('.prose').children].find(block => block.getBoundingClientRect().bottom > viewportTop)?.textContent;
+  });
+  await heading.evaluate(block => {
+    const reader = block.closest('.canvas-rendered');
+    reader.scrollTop += block.getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
+  });
+  assert.equal(await firstVisibleBlock(), '第 120 条交付记录');
+  const markdownElements = await canvasReader.locator('.prose').evaluate(prose => prose.querySelectorAll('*').length);
+  await returnToConversation.press('Enter');
+  await hiddenCanvasReader.locator('.prose').waitFor({ state: 'attached' });
+  await hiddenCanvasReader.locator('.prose').waitFor({ state: 'detached' });
+  await setCanvasViewport(false);
+  await continuePreview.press('Enter');
+  await heading.waitFor();
+  assert.equal(await firstVisibleBlock(), '第 120 条交付记录');
+  assert.ok(await canvasReader.evaluate(reader => reader === document.activeElement));
+  await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
+  console.log(`Released parked Canvas previews with ${elements} highlighted code and ${markdownElements} Markdown elements, then restored reading and focus.`);
   console.log('Verified native workspace previews for PDF, DOCX, XLSX and highlighted code, plus editable Canvas tabs, save, and external file conflicts.');
 }
