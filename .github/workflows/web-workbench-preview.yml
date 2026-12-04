@@ -227,6 +227,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Verify Windows resource sampler process lineage
+        shell: powershell
+        run: ./prototype/test/scroll-win.ps1 -VerifyResourceLineage
       - name: Build renderer and Windows service
         run: |
           rustup toolchain install 1.98.1 --profile minimal
