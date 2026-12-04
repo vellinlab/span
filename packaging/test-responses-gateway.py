@@ -3,8 +3,9 @@
 
 import json
 import sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from socketserver import TCPServer
 
 
 MODEL = "span-ci-model"
@@ -168,7 +169,11 @@ class Responses(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
 
-with HTTPServer(("127.0.0.1", 0), Responses) as server:
+# HTTPServer resolves its hostname during bind. This fixture only needs the loopback address.
+with TCPServer(("127.0.0.1", 0), Responses) as server:
     server.responses = 0
-    Path(sys.argv[1]).write_text(str(server.server_port))
+    port_file = Path(sys.argv[1])
+    pending = port_file.with_name(port_file.name + ".tmp")
+    pending.write_text(str(server.server_address[1]), encoding="ascii")
+    pending.replace(port_file)
     server.serve_forever()
