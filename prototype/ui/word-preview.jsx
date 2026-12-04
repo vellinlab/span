@@ -3,6 +3,12 @@ import DOMPurify from 'dompurify';
 import WordWorker from './word-worker.js?worker&inline';
 import { OfficeStatus, useOfficeDocument } from './office-preview.jsx';
 
+const smallDocuments = {
+  // Reopening a parked preview reuses its byte object. Closing or rereading it releases that key.
+  results: new WeakMap(),
+  accepts: result => typeof result.html === 'string' && result.html.length <= 128 * 1024,
+};
+
 function WordDocument({ html, onReady }) {
   const article = useRef(null);
   useEffect(() => {
@@ -43,7 +49,7 @@ function WordDocument({ html, onReady }) {
 }
 
 export default memo(function WordPreview({ data, onReady }) {
-  const result = useOfficeDocument(WordWorker, data);
+  const result = useOfficeDocument(WordWorker, data, smallDocuments);
   if (!result || result.error) return <OfficeStatus result={result} />;
   return <WordDocument html={result.html} onReady={onReady} />;
 });
