@@ -1,4 +1,10 @@
-param([long]$Handle, [int]$Distance = 0, [string]$Screenshot = '')
+param(
+    [long]$Handle,
+    [int]$Distance = 0,
+    [string]$Screenshot = '',
+    [int]$HoldMs = 45,
+    [ValidateSet('Read', 'On', 'Off')][string]$FullWindowDrag
+)
 
 $ErrorActionPreference = 'Stop'
 Add-Type @'
@@ -14,8 +20,26 @@ public static class SpanWindowEdge {
     [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool GetSystemParameter(uint action, uint parameter, out int value, uint flags);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool SetSystemParameter(uint action, uint parameter, IntPtr value, uint flags);
 }
 '@
+
+if ($FullWindowDrag) {
+    # Notify the desktop session without writing to the user profile.
+    if ($FullWindowDrag -ne 'Read' -and -not [SpanWindowEdge]::SetSystemParameter(0x25, [int]($FullWindowDrag -eq 'On'), [IntPtr]::Zero, 2)) {
+        throw 'Cannot change the desktop full-window drag setting.'
+    }
+    $enabled = 0
+    if (-not [SpanWindowEdge]::GetSystemParameter(0x26, 0, [ref]$enabled, 0)) {
+        throw 'Cannot read the desktop full-window drag setting.'
+    }
+    if ($enabled) { Write-Output 'On' } else { Write-Output 'Off' }
+    exit
+}
 
 $null = [SpanWindowEdge]::SetProcessDPIAware()
 $window = [IntPtr]$Handle
@@ -58,9 +82,11 @@ try {
         if (-not [SpanWindowEdge]::SetCursorPos($x + [int]($Distance * $step / 6), $y)) {
             throw 'Cannot move the cursor during the test window resize.'
         }
-        Start-Sleep -Milliseconds 45
+        if ($step -lt 6) { Start-Sleep -Milliseconds 45 }
     }
+    Start-Sleep -Milliseconds $HoldMs
 } finally {
+    $releaseAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     [SpanWindowEdge]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
-Write-Output $finalMoveAt
+Write-Output "$finalMoveAt $releaseAt"
