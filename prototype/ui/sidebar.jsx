@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 
 const key = 'span.sidebar.width';
 const smallestWidth = 120;
+const preferredWidth = '--sidebar-preferred-width';
 
 function sidebarLimits() {
   // Match the widths enforced by the corresponding viewport rules in CSS.
@@ -18,6 +19,12 @@ function clampWidth(width, { minimum, maximum } = sidebarLimits()) {
   return Math.round(Math.max(minimum, Math.min(maximum, width)));
 }
 
+function applyWidth(sidebar, value) {
+  const brand = sidebar.closest('.workbench')?.querySelector('.brand');
+  sidebar.style.setProperty(preferredWidth, value);
+  brand?.style.setProperty(preferredWidth, value);
+}
+
 export function Sidebar({ children }) {
   const drag = useRef(null);
   const grip = useRef(null);
@@ -26,7 +33,7 @@ export function Sidebar({ children }) {
     const sidebar = handle.parentElement;
     const preferred = Number(localStorage.getItem(key));
     if (Number.isFinite(preferred) && preferred >= smallestWidth) {
-      sidebar.style.width = `${Math.round(preferred)}px`;
+      applyWidth(sidebar, `${Math.round(preferred)}px`);
     }
     let width = sidebar.offsetWidth;
     let published;
@@ -52,11 +59,12 @@ export function Sidebar({ children }) {
     return () => {
       observer.disconnect();
       cancelDragFrame();
+      applyWidth(sidebar, '');
     };
   }, []);
 
   function save(sidebar, value) {
-    sidebar.style.width = value === null ? '' : `${value}px`;
+    applyWidth(sidebar, value === null ? '' : `${value}px`);
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, String(value));
   }
@@ -77,7 +85,8 @@ export function Sidebar({ children }) {
         const handle = event.currentTarget;
         const sidebar = handle.parentElement;
         const width = sidebar.offsetWidth;
-        drag.current = { sidebar, grabOffset: event.clientX - width, previousWidth: sidebar.style.width };
+        drag.current = { sidebar, grabOffset: event.clientX - width,
+          previousWidth: sidebar.style.getPropertyValue(preferredWidth) };
         handle.setPointerCapture(event.pointerId);
         handle.dataset.dragging = 'true';
       }}
@@ -88,7 +97,7 @@ export function Sidebar({ children }) {
         if (active.frame !== undefined) return;
         active.frame = requestAnimationFrame(() => {
           active.frame = undefined;
-          active.sidebar.style.width = `${clampWidth(active.clientX - active.grabOffset)}px`;
+          applyWidth(active.sidebar, `${clampWidth(active.clientX - active.grabOffset)}px`);
         });
       }}
       onPointerUp={event => {
@@ -104,7 +113,7 @@ export function Sidebar({ children }) {
         const active = drag.current;
         if (!active) return;
         cancelDragFrame();
-        active.sidebar.style.width = active.previousWidth;
+        applyWidth(active.sidebar, active.previousWidth);
         delete event.currentTarget.dataset.dragging;
       }}
       onDoubleClick={event => save(event.currentTarget.parentElement, null)}
