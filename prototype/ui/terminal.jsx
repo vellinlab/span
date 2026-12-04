@@ -11,6 +11,7 @@ const OUTPUT_GAP_MS = 96;
 const OUTPUT_BATCH_MS = 64;
 const HIDDEN_OUTPUT_BATCH_MS = 160;
 const INPUT_PRIORITY_MS = 140;
+const HIDDEN_WEBGL_RELEASE_MS = 8000;
 
 function dockGeometry(panel) {
   const style = getComputedStyle(panel);
@@ -223,27 +224,43 @@ export const TerminalPanel = memo(function TerminalPanel({
       };
     }
     let closed = false;
+    let allowWebgl = renderer !== 'dom';
+    let loadingWebgl = false;
+    let webgl;
+    let releaseTimer;
     host.dataset.renderer = 'dom';
-    if (renderer !== 'dom') {
+    function releaseWebgl() {
+      const addon = webgl;
+      webgl = undefined;
+      addon.dispose();
+      host.dataset.renderer = 'dom';
+    }
+    function requestWebgl() {
+      if (!allowWebgl || webgl || loadingWebgl) return;
+      loadingWebgl = true;
       import('@xterm/addon-webgl').then(({ WebglAddon }) => {
-        if (closed) return;
-        const webgl = new WebglAddon();
+        loadingWebgl = false;
+        if (closed || hidden.current) return;
+        const addon = new WebglAddon();
         try {
-          terminal.loadAddon(webgl);
-        } catch {
-          webgl.dispose();
-          return;
+          terminal.loadAddon(addon);
+        } catch (error) {
+          addon.dispose();
+          throw error;
         }
+        webgl = addon;
         host.dataset.renderer = 'webgl';
         flushOutput();
         fitWhenVisible();
-        webgl.onContextLoss(() => {
-          webgl.dispose();
-          host.dataset.renderer = 'dom';
+        addon.onContextLoss(() => {
+          clearTimeout(releaseTimer);
+          allowWebgl = false;
+          releaseWebgl();
           fitWhenVisible();
         });
       }).catch(() => {
-        // The DOM renderer is already active if the optional addon cannot load.
+        loadingWebgl = false;
+        allowWebgl = false;
       });
     }
     const update = (method, params) => window.span.request('terminal.' + method, {
@@ -285,14 +302,19 @@ export const TerminalPanel = memo(function TerminalPanel({
       writeOutput(batch);
     }
     applyRenderVisibility.current = () => {
-      if (!hidden.current) {
-        flushOutput();
-        if (fitPending) fitWhenVisible();
+      if (hidden.current) {
+        setIntersection?.(outsideViewport);
+        // The shell and scrollback belong to the terminal. Only release the hidden WebGL surface.
+        if (webgl) releaseTimer = setTimeout(releaseWebgl, HIDDEN_WEBGL_RELEASE_MS);
+        return;
       }
-      setIntersection?.(hidden.current ? outsideViewport : intersection);
-      if (!hidden.current) restoreSelection?.();
+      clearTimeout(releaseTimer);
+      flushOutput();
+      if (fitPending) fitWhenVisible();
+      setIntersection?.(intersection);
+      restoreSelection?.();
+      requestWebgl();
     };
-    if (hidden.current) applyRenderVisibility.current();
     const unsubscribe = window.span.onEvent(packet => {
       if (packet.generation !== source) return;
       if (packet.event === 'terminal') {
@@ -351,11 +373,13 @@ export const TerminalPanel = memo(function TerminalPanel({
       });
     });
     observer.observe(host);
+    applyRenderVisibility.current();
     return () => {
       closed = true;
       instance.current = null;
       applyRenderVisibility.current = null;
       clearTimeout(outputTimer);
+      clearTimeout(releaseTimer);
       queuedOutput = [];
       cancelAnimationFrame(frame);
       observer.disconnect();
