@@ -1,4 +1,4 @@
-param([long]$Handle, [int]$Distance = 0, [string]$Screenshot = '')
+param([long]$Handle, [int]$Distance = 0, [string]$Screenshot = '', [int]$HoldMs = 45)
 
 $ErrorActionPreference = 'Stop'
 Add-Type @'
@@ -58,9 +58,11 @@ try {
         if (-not [SpanWindowEdge]::SetCursorPos($x + [int]($Distance * $step / 6), $y)) {
             throw 'Cannot move the cursor during the test window resize.'
         }
-        Start-Sleep -Milliseconds 45
+        if ($step -lt 6) { Start-Sleep -Milliseconds 45 }
     }
+    Start-Sleep -Milliseconds $HoldMs
 } finally {
+    $releaseAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     [SpanWindowEdge]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
-Write-Output $finalMoveAt
+Write-Output "$finalMoveAt $releaseAt"

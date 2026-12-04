@@ -14,13 +14,16 @@ async function windowGeometry(app) {
   });
 }
 
-export async function dragWindowEdge(app, distance) {
+export async function dragWindowEdge(app, distance, holdMs = 45) {
   const { id, x, y, width, height } = await windowGeometry(app);
   if (process.platform === 'win32') {
-    const { stdout } = await run('powershell.exe', ['-NoProfile', '-File', winDriver, '-Handle', id, '-Distance', String(distance)]);
-    const finalMoveAt = Number(stdout.trim());
-    if (!Number.isSafeInteger(finalMoveAt) || finalMoveAt <= 0) throw new Error('The resize driver did not timestamp the final mouse move.');
-    return finalMoveAt;
+    const { stdout } = await run('powershell.exe', ['-NoProfile', '-File', winDriver, '-Handle', id, '-Distance',
+      String(distance), '-HoldMs', String(holdMs)]);
+    const [finalMoveAt, releaseAt] = stdout.trim().split(/\s+/).map(Number);
+    if (!Number.isSafeInteger(finalMoveAt) || !Number.isSafeInteger(releaseAt) || finalMoveAt <= 0 || releaseAt <= finalMoveAt) {
+      throw new Error('The resize driver did not timestamp the final mouse move and release.');
+    }
+    return { finalMoveAt, releaseAt };
   }
   const start = x + width - 8;
   const center = String(y + Math.floor(height / 2));

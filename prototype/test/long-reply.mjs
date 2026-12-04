@@ -118,20 +118,20 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
     return { top: bounds.top - timeline.getBoundingClientRect().top,
       height: bounds.height, width: bounds.width, left: bounds.left, scrollTop: timeline.scrollTop };
   });
-  const resize = async distance => {
+  const resize = async (distance, holdMs) => {
     const width = await page.evaluate(() => innerWidth);
     const expected = Math.max(740, width + distance);
     const started = Date.now();
-    const [handle, finalMoveAt] = await Promise.all([
+    const [handle, movement] = await Promise.all([
       page.waitForFunction(target => Math.abs(innerWidth - target) <= 4 &&
         { width: innerWidth, at: Date.now() }, expected, { timeout: 8000 }),
-      dragWindowEdge(app, distance),
+      dragWindowEdge(app, distance, holdMs),
     ]);
     const geometry = await handle.jsonValue();
     await handle.dispose();
     await settleFrame(page);
     return { width: await page.evaluate(() => innerWidth), geometryAt: geometry.at,
-      geometryMs: geometry.at - started, started, finalMoveAt };
+      geometryMs: geometry.at - started, started, ...movement };
   };
   const capture = async (name, timing) => {
     if (screenshot) await captureWindowDesktop(app, `${screenshot}-window-${name}.png`);
@@ -156,7 +156,9 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
       const expected = await driver.request('frame');
       const nativeWidth = await driver.request('client-width');
       const samples = [];
-      for (let index = 0; index < 20; index++) {
+      for (let index = 0; index < 24; index++) {
+        // Keep the button held at the final position in every sixth run.
+        const holdMs = index % 6 === 5 ? 250 : 45;
         await setWidth(startWidth);
         await placeInTimeline(passage, 8);
         await settleFrame(page);
@@ -164,24 +166,34 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
         // The observer acknowledges the old desktop pixels before the native drag starts.
         const initial = await driver.request(`wait-frame ${expected} 5000 ${nativeWidth}`);
         assert.notEqual(initial, expected, 'The final desktop frame must differ from the initial frame.');
-        const [timing, paint] = await Promise.all([resize(distance), driver.request()]);
+        const [timing, paint] = await Promise.all([resize(distance, holdMs), driver.request()]);
         assert.equal(timing.width, finalWidth, 'The repeated drag must reach the calibrated width.');
         assert.ok(Number.isFinite(paint.shownAt) && Number.isFinite(paint.geometryAt) &&
           paint.frame === expected && paint.changes > 0,
           `Drag ${index + 1} did not paint the calibrated transcript: ${JSON.stringify({ expected, initial, ...paint })}`);
         assert.ok(paint.geometryAt >= timing.finalMoveAt && timing.geometryAt >= timing.finalMoveAt,
           'The native width and target viewport must follow the final mouse move.');
-        samples.push({ finalMoveAt: timing.finalMoveAt, nativeWidthAt: paint.geometryAt, viewportAt: timing.geometryAt,
-          desktopAt: paint.shownAt, nativeWidthMs: paint.geometryAt - timing.finalMoveAt,
+        samples.push({ holdMs, finalMoveAt: timing.finalMoveAt, releaseAt: timing.releaseAt,
+          nativeWidthAt: paint.geometryAt, viewportAt: timing.geometryAt, desktopAt: paint.shownAt,
+          nativeWidthMs: paint.geometryAt - timing.finalMoveAt,
           viewportMs: timing.geometryAt - timing.finalMoveAt, desktopMs: paint.shownAt - timing.finalMoveAt,
           captures: paint.captures, changes: paint.changes, initial });
       }
+      const ordinary = samples.filter(sample => sample.holdMs === 45);
+      const extended = samples.filter(sample => sample.holdMs === 250);
       const summarize = key => {
-        const values = samples.map(sample => sample[key]).sort((a, b) => a - b);
+        const values = ordinary.map(sample => sample[key]).sort((a, b) => a - b);
         return { p95: values[Math.ceil(.95 * values.length) - 1], max: values.at(-1) };
       };
+      const beforeRelease = group => ({
+        samples: group.length,
+        nativeWidth: group.filter(sample => sample.nativeWidthAt < sample.releaseAt).length,
+        viewport: group.filter(sample => sample.viewportAt < sample.releaseAt).length,
+        desktop: group.filter(sample => sample.desktopAt < sample.releaseAt).length,
+      });
       return { nativeWidth, expected, samples, nativeWidthMs: summarize('nativeWidthMs'),
-        viewportMs: summarize('viewportMs'), desktopMs: summarize('desktopMs') };
+        viewportMs: summarize('viewportMs'), desktopMs: summarize('desktopMs'),
+        beforeRelease: { ordinary: beforeRelease(ordinary), extended: beforeRelease(extended) } };
     } finally {
       driver.close();
     }
