@@ -1914,6 +1914,29 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.notEqual(await fileReading.evaluate(reader => reader.clientWidth), pinnedReaderWidth);
   assert.equal(await firstVisibleBlock(fileReading), historyHeading,
     'A pinned Markdown preview returns to the same heading after switching tabs and resizing the reader.');
+  const historyParagraph = pinnedHeading.locator('xpath=following-sibling::p[1]');
+  const originalParagraphOffset = await historyParagraph.evaluate(block => {
+    const reader = block.closest('.preview-content');
+    const top = reader.getBoundingClientRect().top;
+    const rect = block.getBoundingClientRect();
+    const lineHeight = parseFloat(getComputedStyle(block).lineHeight);
+    reader.scrollTop += rect.bottom - top - lineHeight / 2;
+    return top - block.getBoundingClientRect().top;
+  });
+  const paragraphText = await historyParagraph.textContent();
+  assert.equal(await firstVisibleBlock(fileReading), paragraphText);
+  await grip.press('End');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const widenedParagraph = await historyParagraph.evaluate(block => {
+    const bounds = block.getBoundingClientRect();
+    const top = block.closest('.preview-content').getBoundingClientRect().top;
+    return { height: bounds.height, visible: bounds.bottom - top,
+      lineHeight: parseFloat(getComputedStyle(block).lineHeight) };
+  });
+  assert.ok(widenedParagraph.height < originalParagraphOffset, 'The paragraph reflows past the former reading offset.');
+  assert.equal(await firstVisibleBlock(fileReading), paragraphText,
+    'Widening the preview retains the paragraph under the viewport edge.');
+  assert.ok(widenedParagraph.visible >= widenedParagraph.lineHeight - 1, 'The final visual line stays readable.');
   await grip.dblclick();
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
 
