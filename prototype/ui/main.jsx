@@ -347,7 +347,7 @@ function App() {
     const saved = tabPosition(reader?.dataset.pinnedTextTab);
     if (!saved) return;
     // Capture the visible block before replacing the reader, including a scroll in this same frame.
-    if (!previewRegion.current?.hidden && reader.firstElementChild?.matches('pre, .prose:not(.markdown-pending)')) {
+    if (!previewRegion.current?.hidden && reader.firstElementChild?.matches('pre, .prose:not(.markdown-pending, :empty)')) {
       saved.reading = previewPosition(reader);
     }
     return saved.reading;
@@ -378,7 +378,7 @@ function App() {
   const documentScope = preview?.scope;
   const documentTab = preview?.pinnedId;
   const previewKind = preview?.kind;
-  const pinnedTextTab = (previewKind === 'text' || previewKind === 'markdown') ? documentTab : undefined;
+  const pinnedTextTab = (previewKind === 'text' || previewKind === 'markdown' || previewKind === 'docx') ? documentTab : undefined;
   const documentScroll = previewKind === 'xlsx' || previewKind === 'pdf';
   const wrapCode = previewKind === 'text' && Boolean(preview.view?.wrapCode);
   const imageScale = previewKind === 'image' ? preview.view?.imageScale : undefined;

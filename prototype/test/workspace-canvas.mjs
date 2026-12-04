@@ -211,6 +211,10 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       return `<w:tc>${paragraphs.map(wordParagraph).join('')}</w:tc>`;
     }).join('')}
   </w:tr>`;
+  const wordBookmark = '第八段交付检查';
+  const wordReading = Array.from({ length: 15 }, (_, index) =>
+    wordParagraph(index === 7 ? wordBookmark :
+      `第 ${index + 1} 段。请核对工作区文件和安装输出，记录有效的验证步骤、完整结果和当前阅读位置，再与上一版交付情况对照。`.repeat(3))).join('');
   const wordFile = officeFile('word/document.xml', {
     'word/document.xml': `<w:document xmlns:w="${word}" xmlns:r="${documentRels}"><w:body>
       <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>画布文档验收</w:t></w:r></w:p>
@@ -223,6 +227,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
         ${wordRow(['EL8', 'RPM 安装', '通过', '28 秒', 'EL8 安装日志'])}
       </w:tbl>
       <w:p><w:r><w:t>结论：两个安装包均可启动。</w:t></w:r></w:p>
+      ${wordReading}
     </w:body></w:document>`,
     'word/_rels/document.xml.rels': `<Relationships xmlns="${packageRels}">
       <Relationship Id="external" Type="${documentRels}/hyperlink" Target="https://example.com/preview" TargetMode="External"/>
@@ -648,6 +653,40 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, windowWidth);
+
+  await open('说明.docx');
+  const wordParagraphAtBookmark = wordReader.getByText(wordBookmark, { exact: true });
+  await wordParagraphAtBookmark.waitFor();
+  await pin.press('Enter');
+  const wordReadingPosition = marker => {
+    const article = marker.closest('.word-preview');
+    const reader = article.parentElement;
+    const viewportTop = reader.getBoundingClientRect().top;
+    return {
+      width: reader.clientWidth, scrollTop: reader.scrollTop,
+      offset: marker.getBoundingClientRect().top - viewportTop,
+      first: [...article.children].find(block => block.getBoundingClientRect().bottom > viewportTop)?.textContent,
+    };
+  };
+  await wordParagraphAtBookmark.evaluate(marker => {
+    const reader = marker.closest('.preview-content');
+    reader.scrollTop += marker.getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
+  });
+  const beforeWordTabSwitch = await wordParagraphAtBookmark.evaluate(wordReadingPosition);
+  assert.equal(beforeWordTabSwitch.first, wordBookmark);
+  await open('数据.xlsx');
+  await preview.getByRole('cell', { name: '表格验收', exact: true }).waitFor();
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  await canvasTabs.getByRole('button', { name: '说明.docx', exact: true }).press('Enter');
+  await wordParagraphAtBookmark.waitFor();
+  const afterWordTabSwitch = await wordParagraphAtBookmark.evaluate(wordReadingPosition);
+  assert.ok(afterWordTabSwitch.width < beforeWordTabSwitch.width && afterWordTabSwitch.scrollTop > beforeWordTabSwitch.scrollTop,
+    'The narrower Word view rewraps the paragraphs above the bookmark.');
+  assert.equal(afterWordTabSwitch.first, wordBookmark);
+  assert.ok(Math.abs(afterWordTabSwitch.offset - beforeWordTabSwitch.offset) <= 1);
+  await grip.dblclick();
+  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
 
   const debuggerSession = await page.context().newCDPSession(page);
   const parsedScripts = new Map();
