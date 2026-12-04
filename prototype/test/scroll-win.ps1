@@ -1,4 +1,4 @@
-param([long]$Handle, [int]$X, [int]$Y, [int]$Width, [int]$Height)
+param([long]$Handle, [int]$X, [int]$Y, [int]$Width, [int]$Height, [switch]$VerifyResourceLineage)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -26,6 +26,12 @@ public sealed class SpanResources : IDisposable {
         public int Priority;
         public uint Flags;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
+    }
+
+    private sealed class ProcessReading {
+        public long Created;
+        public long WorkingSet;
+        public double CpuMs;
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -58,7 +64,7 @@ public sealed class SpanResources : IDisposable {
         }
     }
 
-    private static HashSet<int> Descendants(int root) {
+    private static Dictionary<int, int> Descendants(int root) {
         const uint processSnapshot = 2;
         var snapshot = CreateToolhelp32Snapshot(processSnapshot, 0);
         if (snapshot == new IntPtr(-1)) throw new Win32Exception();
@@ -78,15 +84,55 @@ public sealed class SpanResources : IDisposable {
         } finally {
             CloseHandle(snapshot);
         }
-        var tree = new HashSet<int> { root };
+        var tree = new Dictionary<int, int> { { root, 0 } };
         var queue = new Queue<int>();
         queue.Enqueue(root);
         while (queue.Count > 0) {
+            int parent = queue.Dequeue();
             List<int> descendants;
-            if (!children.TryGetValue(queue.Dequeue(), out descendants)) continue;
-            foreach (int child in descendants) if (tree.Add(child)) queue.Enqueue(child);
+            if (!children.TryGetValue(parent, out descendants)) continue;
+            foreach (int child in descendants) {
+                if (tree.ContainsKey(child)) continue;
+                tree.Add(child, parent);
+                queue.Enqueue(child);
+            }
         }
         return tree;
+    }
+
+    private static bool ReachesRoot(int pid, int root, Dictionary<int, int> parents,
+            Dictionary<int, ProcessReading> readings, out bool staleParent) {
+        staleParent = false;
+        var child = readings[pid];
+        while (pid != root) {
+            pid = parents[pid];
+            ProcessReading parent;
+            if (!readings.TryGetValue(pid, out parent)) return false;
+            // Toolhelp keeps the original parent's PID even after Windows assigns it to a new process.
+            if (parent.Created > child.Created) {
+                staleParent = true;
+                return false;
+            }
+            child = parent;
+        }
+        return true;
+    }
+
+    public static void VerifyLineage() {
+        var parents = new Dictionary<int, int> { { 10, 0 }, { 11, 10 }, { 12, 11 }, { 13, 12 } };
+        var readings = new Dictionary<int, ProcessReading> {
+            { 10, new ProcessReading { Created = 100 } }, { 11, new ProcessReading { Created = 110 } },
+            { 12, new ProcessReading { Created = 90 } }, { 13, new ProcessReading { Created = 120 } }
+        };
+        bool stale;
+        if (!ReachesRoot(11, 10, parents, readings, out stale) || stale)
+            throw new InvalidOperationException("A real child must reach the root.");
+        if (ReachesRoot(12, 10, parents, readings, out stale) || !stale ||
+            ReachesRoot(13, 10, parents, readings, out stale) || !stale)
+            throw new InvalidOperationException("A recycled parent PID must reject its stale subtree.");
+        readings.Remove(11);
+        if (ReachesRoot(12, 10, parents, readings, out stale) || stale)
+            throw new InvalidOperationException("An unavailable parent must not be counted as a recycled PID.");
     }
 
     private void Collect() {
@@ -98,21 +144,21 @@ public sealed class SpanResources : IDisposable {
                 bool stop = stopping.WaitOne(0);
                 double elapsedMs = clock.Elapsed.TotalMilliseconds;
                 var tree = Descendants(root);
+                var readings = new Dictionary<int, ProcessReading>();
                 long workingSet = 0;
                 int processes = 0;
+                int rejectedStaleLineage = 0;
                 double? mainCpuMs = null;
                 double? rendererCpuMs = null;
                 foreach (Process process in Process.GetProcesses()) {
                     using (process) {
-                        if (!tree.Contains(process.Id)) continue;
+                        if (!tree.ContainsKey(process.Id)) continue;
                         try {
-                            var key = Tuple.Create(process.Id, process.StartTime.Ticks);
-                            double cpu = process.TotalProcessorTime.TotalMilliseconds;
-                            workingSet += process.WorkingSet64;
-                            observedCpu[key] = cpu;
-                            if (process.Id == root) mainCpuMs = cpu;
-                            if (process.Id == renderer) rendererCpuMs = cpu;
-                            processes++;
+                            readings.Add(process.Id, new ProcessReading {
+                                Created = process.StartTime.ToUniversalTime().Ticks,
+                                CpuMs = process.TotalProcessorTime.TotalMilliseconds,
+                                WorkingSet = process.WorkingSet64
+                            });
                         } catch (InvalidOperationException) {
                             if (process.Id == root) throw;
                         } catch (Win32Exception) {
@@ -120,13 +166,27 @@ public sealed class SpanResources : IDisposable {
                         }
                     }
                 }
+                foreach (var entry in readings) {
+                    bool staleParent;
+                    if (!ReachesRoot(entry.Key, root, tree, readings, out staleParent)) {
+                        if (staleParent) rejectedStaleLineage++;
+                        continue;
+                    }
+                    var reading = entry.Value;
+                    workingSet += reading.WorkingSet;
+                    observedCpu[Tuple.Create(entry.Key, reading.Created)] = reading.CpuMs;
+                    if (entry.Key == root) mainCpuMs = reading.CpuMs;
+                    if (entry.Key == renderer) rendererCpuMs = reading.CpuMs;
+                    processes++;
+                }
                 if (!mainCpuMs.HasValue) throw new InvalidOperationException("Span exited during process-tree sampling.");
                 if (!rendererCpuMs.HasValue)
                     throw new InvalidOperationException("The active renderer is missing from the process-tree sample.");
                 double cpuMs = 0;
                 foreach (double value in observedCpu.Values) cpuMs += value;
                 samples.Add(new { elapsedMs, workingSetKiB = workingSet / 1024,
-                    cpuMs, mainCpuMs, rendererCpuMs, processes, unavailable = tree.Count - processes });
+                    cpuMs, mainCpuMs, rendererCpuMs, processes, rejectedStaleLineage,
+                    unavailable = tree.Count - processes - rejectedStaleLineage });
                 ready.Set();
                 if (stop) return;
                 due = Math.Max(due + intervalMs, elapsedMs);
@@ -343,6 +403,11 @@ public sealed class SpanScroll : IDisposable {
     }
 }
 '@
+
+if ($VerifyResourceLineage) {
+    [SpanResources]::VerifyLineage()
+    return
+}
 
 $driver = [SpanScroll]::new($Handle, $X, $Y, $Width, $Height)
 try {
