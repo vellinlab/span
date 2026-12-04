@@ -2463,10 +2463,17 @@ try {
     .evaluate(meter => [meter.value, meter.max]), [140, 512]);
   await accountUsage.getByText('剩余 76%', { exact: true }).waitFor();
   const weekly = accountUsage.getByRole('progressbar', { name: /项目共享额度与连续交付窗口 · 每周$/ });
-  await weekly.waitFor();
+  const specificQuota = accountUsage.locator('.quota-disclosure > summary');
+  await specificQuota.getByText('专项额度', { exact: true }).waitFor();
+  assert.equal(await specificQuota.locator('.quota-disclosure-remaining').textContent(), '剩余 8%');
+  assert.equal(await weekly.count(), 0, 'The full quota name stays behind its disclosure.');
   const usageSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
   await page.waitForFunction(() => Math.abs(innerWidth - 740) <= 2 && Math.abs(innerHeight - 520) <= 2);
+  await specificQuota.scrollIntoViewIfNeeded();
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-usage-compact.png') });
+  await specificQuota.press('Enter');
+  await weekly.waitFor();
   assert.ok(await weekly.evaluate(meter => {
     const quota = meter.closest('.quota');
     const name = quota.querySelector('.quota-name');
@@ -2497,7 +2504,7 @@ try {
   assert.deepEqual(await refreshUsage.boundingBox(), refreshPosition);
   const usageScroll = await usageDetails.evaluate(element => element.scrollTop);
   await refreshUsage.focus();
-  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-usage-compact.png') });
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-usage-specific-expanded.png') });
   await writeFile(join(profile, 'usage-live-update'), '');
   await refreshUsage.press('Enter');
   await accountUsage.getByText('剩余 33%', { exact: true }).waitFor();
@@ -2510,6 +2517,8 @@ try {
   await accountUsage.getByText('剩余 33%', { exact: true }).waitFor();
   assert.equal(await accountUsage.getByText('剩余 69%', { exact: true }).count(), 0);
   assert.ok(Math.abs(await usageDetails.evaluate(element => element.scrollTop) - usageScroll) <= 2);
+  await specificQuota.press('Space');
+  await weekly.waitFor({ state: 'detached' });
   await Promise.all([rm(join(profile, 'usage-live-update')), rm(join(profile, 'usage-reply'))]);
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), usageSize);
   await page.waitForFunction(([width, height]) => Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2, usageSize);

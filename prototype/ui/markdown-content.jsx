@@ -10,13 +10,23 @@ import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
 
-function openMarkdownLink(event, href) {
+function openMarkdownLink(event, link) {
   event.preventDefault();
-  if (/^https?:\/\//i.test(href ?? '')) window.span.openLink(href).catch(() => {});
+  const href = link.getAttribute('href') ?? '';
+  if (/^https?:\/\//i.test(href)) {
+    window.span.openLink(href).catch(() => {});
+  } else if (href.startsWith('#') && href.length > 1) {
+    const target = link.closest('.prose')?.querySelector(`#${CSS.escape(href.slice(1))}`);
+    if (!target) return;
+    if (target.tabIndex < 0) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
 }
 
 const components = {
-  a: ({ href, children }) => <a href={href} onClick={event => openMarkdownLink(event, href)}>{children}</a>,
+  a: ({ children, ...attributes }) => <a {...attributes}
+    onClick={event => openMarkdownLink(event, event.currentTarget)}>{children}</a>,
   pre: ({ children }) => {
     const { props } = children;
     const language = props?.className?.replace(/^language-/, '') || '代码';
@@ -36,7 +46,12 @@ const components = {
 };
 
 const markdown = unified().use(remarkParse).use(remarkGfm)
-  .use(remarkRehype, { allowDangerousHtml: true }).freeze();
+  .use(remarkRehype, {
+    allowDangerousHtml: true,
+    footnoteLabel: '脚注',
+    footnoteLabelProperties: {},
+    footnoteBackLabel: (note, reference) => `返回脚注 ${note + 1} 的第 ${reference} 处引用`,
+  }).freeze();
 const urls = Object.entries(urlAttributes);
 const runtime = { Fragment, jsx, jsxs, components, ignoreInvalidStyle: true, passKeys: true };
 const references = new Set(['definition', 'footnoteDefinition', 'linkReference', 'imageReference', 'footnoteReference']);
@@ -142,7 +157,7 @@ function appendSnapshot(element, children) {
 
 function handlePreviewClick(event) {
   const link = event.target.closest('a');
-  if (link) openMarkdownLink(event, link.getAttribute('href'));
+  if (link) openMarkdownLink(event, link);
   else if (event.target.closest('.code-heading button')) {
     const code = event.target.closest('.code-card')?.querySelector('pre')?.textContent ?? '';
     window.span.copyText(code).catch(() => {});

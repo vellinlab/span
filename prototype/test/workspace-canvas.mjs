@@ -299,8 +299,12 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     writeFile(join(workspace, '截图.PNG'), samplePng),
     writeFile(join(workspace, 'workspace-history.js'), Array.from({ length: 550 }, (_, index) =>
       `const operation${index + 1} = recordWorkspaceVerification(workspace, ${index + 1});`).join('\n')),
-    writeFile(join(workspace, 'workspace-history.md'), Array.from({ length: 240 }, (_, index) =>
-      `## 第 ${index + 1} 条交付记录\n\n检查画布恢复预览后是否保留原来的阅读位置。请核对编译、界面布局、目标进程和安装结果，再记录本次验收的数据与可交付的安装包版本。`).join('\n\n')),
+    writeFile(join(workspace, 'workspace-history.md'), [
+      '先了解验收口径。[^验收] 保存发布记录时也采用同一口径。[^验收]',
+      ...Array.from({ length: 240 }, (_, index) =>
+        `## 第 ${index + 1} 条交付记录\n\n检查画布恢复预览后是否保留原来的阅读位置。请核对编译、界面布局、目标进程和安装结果，再记录本次验收的数据与可交付的安装包版本。`),
+      '[^验收]: 仅统计通过完整安装验证的记录。',
+    ].join('\n\n')),
   ]);
   await sidebar.getByRole('button', { name: '上一级', exact: true }).press('Enter');
   const open = name => sidebar.getByRole('button', { name, exact: true }).press('Enter');
@@ -1899,9 +1903,25 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     const reader = block.closest('.preview-content, .canvas-rendered');
     reader.scrollTop += block.getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
   });
+  const verifyFootnotes = async reader => {
+    const reference = reader.locator('a[data-footnote-ref]').nth(1);
+    const note = reader.locator('section[data-footnotes] li');
+    const initialHash = await page.evaluate(() => location.hash);
+    const focusedAndVisible = target => target.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      const viewport = element.closest('.canvas-rendered, .preview-content').getBoundingClientRect();
+      return element.ownerDocument.activeElement === element && bounds.top < viewport.bottom && bounds.bottom > viewport.top;
+    });
+    await reference.press('Enter');
+    assert.ok(await focusedAndVisible(note), 'Activating a footnote focuses it inside the current reader.');
+    await note.getByRole('link', { name: '返回脚注 1 的第 2 处引用', exact: true }).press('Enter');
+    assert.ok(await focusedAndVisible(reference), 'The back link focuses the exact reference inside the current reader.');
+    assert.equal(await page.evaluate(() => location.hash), initialHash);
+  };
   await open(historyFile);
   const pinnedHeading = fileReading.getByRole('heading', { name: historyHeading, exact: true });
   await pinnedHeading.waitFor();
+  await verifyFootnotes(fileReading);
   await pin.press('Enter');
   await scrollToHeading(pinnedHeading);
   const pinnedReaderWidth = await fileReading.evaluate(reader => reader.clientWidth);
@@ -1951,6 +1971,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await firstVisibleBlock(canvasReader), historyHeading);
   await resumeCanvas(heading);
   assert.equal(await firstVisibleBlock(canvasReader), historyHeading);
+  await verifyFootnotes(canvasReader);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   console.log('Verified Canvas reuses the same code and Markdown content and restores reading and focus after resizing.');
   console.log('Verified native workspace previews for PDF, DOCX, XLSX and highlighted code, plus editable Canvas tabs, save, and external file conflicts.');

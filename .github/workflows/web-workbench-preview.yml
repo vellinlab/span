@@ -118,6 +118,32 @@ jobs:
       - name: Prepare the baseline renderers for streaming, startup and terminal output
         run: |
           artifacts=/tmp/span-workbench-artifacts
+          source_root=$(mktemp -d)
+          dependency_root=$(mktemp -d)
+          trap 'rm -rf -- "$source_root" "$dependency_root"' EXIT
+          baseline_dependency_key() {
+            node - "$1" <<'NODE'
+          const { createHash } = require('node:crypto');
+          const { existsSync, readFileSync } = require('node:fs');
+          const { join } = require('node:path');
+          const project = process.argv[2];
+          const manifest = readFileSync(join(project, 'package.json'));
+          const lock = readFileSync(join(project, 'package-lock.json'));
+          const { scripts, workspaces } = JSON.parse(manifest);
+          const { packages } = JSON.parse(lock);
+          // These builds can share a dependency directory when installation is independent of the source tree.
+          if (existsSync(join(project, '.npmrc')) || workspaces ||
+              Object.keys(scripts ?? {}).some(name => name !== 'build' && name !== 'check') ||
+              !packages || Object.values(packages).some(entry => entry.link || entry.resolved?.startsWith('file:'))) {
+            process.exit(1);
+          }
+          console.log(createHash('sha256').update(manifest).update('\0').update(lock).digest('hex'));
+          NODE
+          }
+          if key=$(baseline_dependency_key "$PWD/prototype"); then
+            mkdir "$dependency_root/$key"
+            ln -s "$PWD/prototype/node_modules" "$dependency_root/$key/node_modules"
+          fi
           for spec in \
             long-reply:3b8abac80eb31c73f4360a0721bb5c8823ab575e \
             following-reply:"$FOLLOWING_REPLY_BASELINE" \
@@ -141,11 +167,26 @@ jobs:
           do
             target="${spec%%:*}-baseline"
             baseline="${spec#*:}"
-            source_dir=$(mktemp -d)
+            source_dir="$source_root/$target"
+            mkdir "$source_dir"
             git fetch --no-tags --depth=1 origin "$baseline"
             git archive "$baseline" prototype | tar -x -C "$source_dir"
-            npm --prefix "$source_dir/prototype" ci --no-audit --no-fund
-            npm --prefix "$source_dir/prototype" run build
+            project="$source_dir/prototype"
+            if key=$(baseline_dependency_key "$project"); then
+              dependencies="$dependency_root/$key/node_modules"
+              if [[ -d "$dependencies" ]]; then
+                printf 'Reuse locked dependencies for %s\n' "$target"
+              else
+                printf 'Install locked dependencies for %s\n' "$target"
+                npm --prefix "$project" ci --prefer-offline --no-audit --no-fund
+                mkdir "$dependency_root/$key"
+                mv "$project/node_modules" "$dependencies"
+              fi
+              ln -s "$dependencies" "$project/node_modules"
+            else
+              npm --prefix "$project" ci --no-audit --no-fund
+            fi
+            npm --prefix "$project" run build
             cp -al "$artifacts/linux" "$artifacts/$target"
             rm -r "$artifacts/$target/resources/app/dist"
             cp -a "$source_dir/prototype/dist" "$artifacts/$target/resources/app/"
