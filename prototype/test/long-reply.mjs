@@ -17,7 +17,8 @@ const processHistory = process.argv.includes('--process-history');
 const grouped = processHistory || process.argv.includes('--grouped-history');
 const toolOutput = process.argv.includes('--tool-output');
 const reasoningFollowing = process.argv.includes('--reasoning-following');
-const reasoningIndex = process.argv.includes('--reasoning-index');
+const traceReasoningIndex = process.argv.includes('--trace-reasoning-index');
+const reasoningIndex = traceReasoningIndex || process.argv.includes('--reasoning-index');
 const reasoningDetails = reasoningIndex || reasoningFollowing || process.argv.includes('--reasoning-details');
 const streamedReasoning = reasoningDetails || process.argv.includes('--reasoning');
 const [candidate, baseline, screenshot] = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
@@ -567,6 +568,52 @@ async function sampleLatestAnimation(page, latest, metrics, trial) {
   return samples;
 }
 
+async function recordProgressTrace(cdp, page, rendererPid, path, run) {
+  const first = 'span-progress-batch-start';
+  const last = 'span-progress-batch-end';
+  await cdp.send('Tracing.start', {
+    transferMode: 'ReturnAsStream', streamFormat: 'json',
+    traceConfig: { includedCategories: ['blink', 'blink.user_timing', 'cc', 'devtools.timeline', 'toplevel', 'v8'] },
+  });
+  let sample;
+  let trace;
+  let lost;
+  try {
+    await page.evaluate(name => { performance.mark(name); }, first);
+    sample = await run();
+  } finally {
+    try {
+      await page.evaluate(name => { performance.mark(name); }, last);
+    } finally {
+      const complete = once(cdp, 'Tracing.tracingComplete', { signal: AbortSignal.timeout(15_000) });
+      const [, [{ stream, dataLossOccurred }]] = await Promise.all([cdp.send('Tracing.end'), complete]);
+      lost = dataLossOccurred;
+      if (stream) {
+        const chunks = [];
+        try {
+          let eof;
+          do {
+            const chunk = await cdp.send('IO.read', { handle: stream, size: 256 * 1024 });
+            chunks.push(Buffer.from(chunk.data, chunk.base64Encoded ? 'base64' : 'utf8'));
+            eof = chunk.eof;
+          } while (!eof);
+        } finally {
+          await cdp.send('IO.close', { handle: stream });
+        }
+        trace = Buffer.concat(chunks);
+        await writeFile(path, trace);
+      }
+    }
+  }
+  assert.ok(trace?.length && lost === false, 'Chromium returned a complete trace for the progress batch.');
+  const { traceEvents } = JSON.parse(trace);
+  const mark = name => traceEvents.find(event => event.pid === rendererPid && event.name === name);
+  const start = mark(first);
+  const end = mark(last);
+  assert.ok(start && end?.tid === start.tid && end.ts > start.ts, 'Both marks bound work on the renderer main thread.');
+  return { ...sample, progressTrace: { path, rendererPid, threadId: start.tid, startUs: start.ts, endUs: end.ts } };
+}
+
 async function checkReasoning(app, page, composer, transcript, profile, rendererPid, label, trial) {
   const deferredDetails = label === 'candidate' || reasoningIndex;
   const keepsArchive = label === 'candidate' || reasoningIndex;
@@ -674,16 +721,21 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
       ...process, usedHeapBytes: performance.JSHeapUsedSize, domNodes: performance.Nodes,
     });
     const startMemory = await rendererMemory(app, rendererPid);
-    const start = await metrics();
-    await writeFile(join(profile, 'append'), '');
-    const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
-    await strip.getByText(lastBatch, { exact: false }).waitFor();
-    if (reasoningFollowing) {
-      await detail.getByText(lastBatch, { exact: false }).waitFor();
-      await revealBottom();
-    }
-    await settleFrame(page);
-    const end = await metrics();
+    const sampleBatch = async () => {
+      const start = await metrics();
+      await writeFile(join(profile, 'append'), '');
+      const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
+      await strip.getByText(lastBatch, { exact: false }).waitFor();
+      if (reasoningFollowing) {
+        await detail.getByText(lastBatch, { exact: false }).waitFor();
+        await revealBottom();
+      }
+      await settleFrame(page);
+      return { start, end: await metrics(), typing };
+    };
+    const { start, end, typing, progressTrace } = traceReasoningIndex
+      ? await recordProgressTrace(cdp, page, rendererPid, `${screenshot}-${label}-trace.json`, sampleBatch)
+      : await sampleBatch();
     const endMemory = await rendererMemory(app, rendererPid);
     let diagnosticMemory;
     if (linux && reasoningIndex) {
@@ -937,7 +989,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
         element.closest('.timeline').getBoundingClientRect().bottom));
     }
     return { label, updates, bodyUpdates, goalEditorScriptMs, startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
-      startMemory, endMemory, typing, diagnosticMemory, latestAnimation,
+      startMemory, endMemory, typing, diagnosticMemory, latestAnimation, progressTrace,
       rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
       mainThreadCpuMs: (end.ThreadTime - start.ThreadTime) * 1000,
       scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000, layouts: end.LayoutCount - start.LayoutCount };
@@ -1270,14 +1322,16 @@ async function check(binary, label, trial) {
   }
 }
 
+if (traceReasoningIndex) assert.ok(baseline && screenshot, 'Supply a baseline executable and a path for the progress traces.');
 const trials = [];
 const alternate = following || grouped || toolOutput || streamedReasoning;
-for (let trial = 0; trial < (baseline ? 2 : 1); trial++) {
+for (let trial = 0; trial < (baseline && !traceReasoningIndex ? 2 : 1); trial++) {
   if (baseline && (!alternate || trial === 0)) trials.push(await check(baseline, 'baseline', trial));
   trials.push(await check(candidate, 'candidate', trial));
   if (baseline && alternate && trial === 1) trials.push(await check(baseline, 'baseline', trial));
 }
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
-  reasoningIndex ? 'reasoning-index' : reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
+  traceReasoningIndex ? 'reasoning-index-trace' : reasoningIndex ? 'reasoning-index' :
+  reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
   processHistory ? 'process-history' : undefined;
 console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, trials }, null, 2));
