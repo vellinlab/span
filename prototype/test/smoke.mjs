@@ -444,6 +444,18 @@ try {
     const accelerated = page.locator('.terminal-canvas[data-renderer="webgl"]');
     await accelerated.waitFor();
     assert.equal(await accelerated.locator('.xterm-rows').count(), 0);
+    const terminalNode = await terminal.elementHandle();
+    await page.keyboard.type('sleep 2; printf "span_%s_%s\\n" hidden webgl');
+    await page.keyboard.press('Enter');
+    await terminalToggle.click();
+    const parkedTerminal = page.locator('#workbench-terminal[hidden] .terminal-canvas');
+    await parkedTerminal.locator('.xterm-rows').waitFor({ state: 'attached', timeout: 12_000 });
+    assert.equal(await parkedTerminal.getAttribute('data-renderer'), 'dom');
+    assert.equal(await parkedTerminal.locator('.xterm-screen canvas').count(), 0);
+    await terminalToggle.click();
+    await accelerated.waitFor();
+    assert.ok(await terminal.evaluate((element, original) => element === original, terminalNode));
+    await terminalNode.dispose();
     let redPixels = 0;
     for (let frame = 0; frame < 12 && redPixels < 12; frame++) {
       const png = await accelerated.screenshot({ scale: 'css', timeout: 10_000 });
@@ -471,6 +483,8 @@ try {
     }));
     const restored = page.locator('.terminal-canvas[data-renderer="dom"] .xterm-rows');
     await restored.locator('.xterm-fg-1').filter({ hasText: /^span_local_pty$/ }).waitFor();
+    await restored.getByText('span_hidden_webgl', { exact: true }).waitFor();
+    console.log('Verified the hidden WebGL surface was released and the same terminal displayed its buffered output after reopening.');
     console.log('Verified the terminal returned to DOM rendering after WebGL context loss.');
   }
   await page.waitForFunction(() => [...document.querySelectorAll('.xterm-rows > div')]
