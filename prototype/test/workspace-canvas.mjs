@@ -2174,6 +2174,58 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await showCanvasReader.press('Enter');
   await measurePlainSource(canvasReader, 'canvas');
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
+
+  async function measurePlainSource(reader, kind) {
+    const pre = reader.locator(':scope > pre:not(.code-file)');
+    const read = async (stage, position = false) => {
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const frame = await pre.evaluate((element, position) => {
+        const reader = element.parentElement;
+        const viewportTop = reader.getBoundingClientRect().top;
+        const node = element.firstChild;
+        const offsets = [0, ...Array.from(node.data.matchAll(/\n/g), match => match.index + 1)];
+        const range = document.createRange();
+        const lineTop = index => {
+          range.setStart(node, offsets[index]);
+          range.setEnd(node, offsets[index] + 1);
+          return range.getBoundingClientRect().top;
+        };
+        const target = 249;
+        if (position) reader.scrollTop += lineTop(target) - viewportTop + 2;
+        let first = 0;
+        let end = offsets.length;
+        while (first + 1 < end) {
+          const middle = Math.floor((first + end) / 2);
+          if (lineTop(middle) <= viewportTop) first = middle;
+          else end = middle;
+        }
+        return { firstLine: first + 1, targetOffset: lineTop(target) - viewportTop, width: reader.clientWidth,
+          scrollTop: reader.scrollTop, scrollHeight: reader.scrollHeight, childElements: element.childElementCount };
+      }, position);
+      await captureZoomed(`-plain-source-${kind}-${stage}`);
+      return frame;
+    };
+    await grip.press('End');
+    const before = await read('before', true);
+    await grip.press('Home');
+    await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+    const narrower = await read('narrower');
+    await grip.press('End');
+    const restored = await read('restored');
+    console.log(`Plain source resize ${kind}: ${JSON.stringify({ before, narrower, restored })}`);
+    assert.equal(before.firstLine, 250);
+    assert.equal(before.childElements, 0, 'The large source file stays in the plain-text preview.');
+    assert.ok(narrower.width < before.width && narrower.scrollHeight > before.scrollHeight);
+    assert.equal(restored.width, before.width);
+    await grip.dblclick();
+  }
+  await open(largeSourceFile);
+  await wrap.press('Enter');
+  await measurePlainSource(preview.locator('.preview-content[data-kind="text"]'), 'file');
+  await editInCanvas.press('Enter');
+  await showCanvasReader.press('Enter');
+  await measurePlainSource(canvasReader, 'canvas');
+  await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   console.log('Verified Canvas reuses the same code and Markdown content and restores reading and focus after resizing.');
   console.log('Verified native workspace previews for PDF, DOCX, XLSX and highlighted code, plus editable Canvas tabs, save, and external file conflicts.');
 }
