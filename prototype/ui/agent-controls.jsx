@@ -146,6 +146,11 @@ function speedChoices(model) {
   return [{ id: 'default', label: '标准' }, ...model.tiers.filter(tier => tier.id !== 'default')];
 }
 
+export function nextSpeedTier(model, current, target) {
+  if ((current ?? model.defaultTier) !== target) return target;
+  return model.defaultTier === target ? 'default' : undefined;
+}
+
 function PermissionSetting({ api, options, setOptions }) {
   if (!api?.permissions?.length) return null;
   return <Selector label={permissionTitle} choices={api.permissions} value={options.permissions} blank={inheritPermission.label}
@@ -320,8 +325,9 @@ function RuntimePicker({ models, options, setOptions, focus, startAt, onClose })
           aria-label={singleSpeed ? `${singleSpeed.label} 速度` : '选择速度'} aria-pressed={singleSpeed ? Boolean(fast) : undefined}
           aria-haspopup={singleSpeed ? undefined : 'listbox'}
           title={singleSpeed ? `${singleSpeed.label} 速度` : '选择速度'} onClick={() => {
-            if (singleSpeed) setOption('tier', fast ? (model.defaultTier === singleSpeed.id ? 'default' : undefined) : singleSpeed.id);
-            else {
+            if (singleSpeed) {
+              setOptions(current => ({ ...current, tier: nextSpeedTier(model, current.tier, singleSpeed.id) }));
+            } else {
               returnFocus.current = speedButton;
               setView('speeds');
             }
