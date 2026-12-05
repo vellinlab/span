@@ -581,6 +581,7 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
   const command = page.getByTestId('transcript').locator('[data-card="command"]').filter({ hasText: 'workspace verify --all' });
   const summary = command.locator('summary');
   await summary.waitFor();
+  assert.equal(await summary.evaluate(element => element.parentElement.open), false, 'Sample the first open of a closed output card.');
   const output = command.getByLabel('工具输出');
   const next = command.getByRole('button', { name: '下一段' });
   await settleFrame(page);
@@ -596,10 +597,15 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
     const end = await metrics();
     return {
       mainThreadCpuMs: (end.ThreadTime - start.ThreadTime) * 1000,
+      rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
       scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000,
+      styleMs: (end.RecalcStyleDuration - start.RecalcStyleDuration) * 1000,
+      layoutMs: (end.LayoutDuration - start.LayoutDuration) * 1000,
     };
   };
   const openPage = await readPage(summary, 'feature_00001.rs');
+  // After two full pairs, sample additional first opens in fresh Windows renderers.
+  if (trial >= 2) return { label, openPage };
   const nextPages = [await readPage(next, 'feature_08192.rs'), await readPage(next, 'feature_16384.rs')];
   let desktop;
   try {
@@ -1414,10 +1420,12 @@ async function checkBaseline(trial) {
   return { ...report, label: 'baseline' };
 }
 if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
-for (let trial = 0; trial < (baseline ? 2 : 1); trial++) {
-  if (baseline && (!alternate || trial === 0)) trials.push(await checkBaseline(trial));
+const pairs = toolOutput && windows ? 8 : 2;
+for (let trial = 0; trial < (baseline ? pairs : 1); trial++) {
+  const baselineFirst = !alternate || trial % 2 === 0;
+  if (baseline && baselineFirst) trials.push(await checkBaseline(trial));
   trials.push(await check(candidate, 'candidate', trial));
-  if (baseline && alternate && trial === 1) trials.push(await checkBaseline(trial));
+  if (baseline && !baselineFirst) trials.push(await checkBaseline(trial));
 }
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
