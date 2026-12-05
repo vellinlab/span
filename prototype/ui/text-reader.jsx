@@ -1,10 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
+import { flushSync } from 'react-dom';
 import { AlertCircle, Check, Copy } from 'lucide-react';
 import { indexOutput, indexText, LINES_PER_PAGE, readOutputRange, readTextPage, textPageLine } from './text-pages.js';
 
 const LINE_HEIGHT = 18;
-const estimateLine = () => LINE_HEIGHT;
+const OVERSCAN = 8;
+const RESERVE = 3;
 const FIRST_PAGE = [{ start: 0 }];
 
 export function readTextPosition(viewport) {
@@ -25,50 +26,75 @@ function updateDiffScrollBoundary(viewport) {
   viewport.toggleAttribute('data-scrollable-y', viewport.scrollHeight > viewport.clientHeight);
 }
 
-function observeTextRect(instance, notify) {
-  const viewport = instance.scrollElement;
-  const diff = viewport.classList.contains('diff-scroll');
-  let previousHeight = viewport.clientHeight;
-  return observeElementRect(instance, rect => {
-    const height = viewport.clientHeight;
-    if (height < previousHeight) {
-      const previousEnd = viewport.scrollHeight - previousHeight;
-      if (previousEnd > 0 && viewport.scrollTop >= previousEnd - 1) {
-        viewport.scrollTop = viewport.scrollHeight;
-      }
-    }
-    previousHeight = height;
-    if (diff) updateDiffScrollBoundary(viewport);
-    notify(rect);
-  });
+function covers(band, first, end, reserve = 0) {
+  return (band.start === 0 || band.start + reserve <= first) && end <= band.end - reserve;
 }
 
 function TextViewport({ data, text, kind, label, position, page, scroll }) {
   const initialPosition = useRef(position);
-  const mounted = useRef(false);
-  const virtual = useVirtualizer({ count: data?.starts.length ?? 0, getScrollElement: () => scroll.current,
-    enabled: Boolean(data), estimateSize: estimateLine, overscan: 8,
-    observeElementRect: observeTextRect,
-    // During a page change the shared ref can still point to the previous viewport.
-    initialOffset: () => initialPosition.current?.top ?? (mounted.current ? scroll.current?.scrollTop ?? 0 : 0) });
-  const height = data ? virtual.getTotalSize() : 0;
+  const [band, setBand] = useState({ start: 0, end: 0 });
+  const rendered = useRef(band);
+  const lineCount = data?.starts.length ?? 0;
+  const height = lineCount * LINE_HEIGHT;
+  const paged = Boolean(data);
 
   useLayoutEffect(() => {
-    mounted.current = true;
     const saved = initialPosition.current;
     if (saved) scroll.current.scrollTo({
       left: saved.left, top: saved.atEnd ? scroll.current.scrollHeight : saved.top,
     });
   }, [scroll]);
+  useLayoutEffect(() => { rendered.current = band; }, [band]);
+  useLayoutEffect(() => {
+    if (!paged) return;
+    const viewport = scroll.current;
+    let viewportHeight = viewport.clientHeight;
+    let requested = rendered.current;
+    function update(allowSync = false) {
+      const top = Math.max(0, viewport.scrollTop);
+      const first = Math.floor(top / LINE_HEIGHT);
+      const end = Math.ceil((top + viewportHeight) / LINE_HEIGHT);
+      const buffered = covers(requested, first, end, RESERVE);
+      const uncovered = allowSync && !covers(rendered.current, first, end);
+      if (buffered && !uncovered) return;
+      const next = buffered ? requested : { start: Math.max(0, first - OVERSCAN), end: end + OVERSCAN };
+      requested = next;
+      // A scrollbar or keyboard jump can reach rows outside the buffered range in one event.
+      if (uncovered) flushSync(() => setBand(next));
+      else setBand(next);
+    }
+    const onScroll = () => update(true);
+    const resize = new ResizeObserver(() => {
+      const nextHeight = viewport.clientHeight;
+      if (nextHeight < viewportHeight) {
+        const previousEnd = viewport.scrollHeight - viewportHeight;
+        if (previousEnd > 0 && viewport.scrollTop >= previousEnd - 1) viewport.scrollTop = viewport.scrollHeight;
+      }
+      viewportHeight = nextHeight;
+      if (kind === 'diff') updateDiffScrollBoundary(viewport);
+      update(true);
+    });
+    update();
+    viewport.addEventListener('scroll', onScroll, { passive: true });
+    resize.observe(viewport);
+    return () => {
+      viewport.removeEventListener('scroll', onScroll);
+      resize.disconnect();
+    };
+  }, [kind, paged, scroll]);
   useLayoutEffect(() => {
     if (kind === 'diff') updateDiffScrollBoundary(scroll.current);
   }, [height, kind, scroll]);
 
+  const lines = [];
+  for (let index = band.start; index < Math.min(band.end, lineCount); index++) {
+    lines.push(<span key={index} className={`text-line ${kind}-line`}
+      data-tone={data.tones?.[index]} style={{ top: index * LINE_HEIGHT }}>{textPageLine(data, index)}{'\n'}</span>);
+  }
   return <pre ref={scroll} className={`${data ? 'text-scroll ' : ''}${kind}-scroll`} tabIndex={0} aria-label={label} data-page={page}
     style={{ '--text-line-height': `${LINE_HEIGHT}px` }}>
     {data ? <code className="text-rail" style={{ height, minWidth: `max(100%, ${data.columns}ch)` }}>
-      {virtual.getVirtualItems().map(({ key, index, start }) => <span key={key} className={`text-line ${kind}-line`}
-        data-tone={data.tones?.[index]} style={{ top: start }}>{textPageLine(data, index)}{'\n'}</span>)}
+      {lines}
     </code> : text}
   </pre>;
 }
