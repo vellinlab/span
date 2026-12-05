@@ -70,25 +70,26 @@ function hasReference(node) {
   return node.children?.some(hasReference);
 }
 
-function stablePrefixEnd(tree, text) {
-  let end;
+function stablePrefixBoundary(tree, text) {
+  let boundary;
   let preceding;
   // Keep two blocks in the suffix so a partial final line cannot join the prefix.
-  for (const block of tree.children.slice(0, -1)) {
+  for (let index = 0; index < tree.children.length - 1; index++) {
+    const block = tree.children[index];
     if (block.type === 'paragraph' && preceding?.type === 'paragraph') {
       const start = block.position.start.offset;
-      if (start >= 4096 && /^(?:\r?\n)[ \t\r\n]*\n[ \t]*$/.test(text.slice(preceding.position.end.offset, start))) end = start;
+      if (start >= 4096 && /^(?:\r?\n)[ \t\r\n]*\n[ \t]*$/.test(text.slice(preceding.position.end.offset, start))) {
+        boundary = { index, start };
+      }
     }
     // Keep definitions and anything they may resolve in a single parse.
     if (hasReference(block)) break;
     preceding = block;
   }
-  return end;
+  return boundary;
 }
 
-function renderMarkdown(text, inspect) {
-  const tree = markdown.parse(text);
-  inspect?.(tree);
+function renderMarkdown(text, tree = markdown.parse(text)) {
   const result = markdown.runSync(tree, text);
   let elements = 0;
   visit(result, (node, index, parent) => {
@@ -105,6 +106,20 @@ function renderMarkdown(text, inspect) {
     }
   });
   return { content: toJsxRuntime(result, runtime), weight: text.length + elements * cacheElementWeight };
+}
+
+function renderStreamingMarkdown(text) {
+  const tree = markdown.parse(text);
+  const boundary = stablePrefixBoundary(tree, text);
+  if (!boundary) return { suffix: { text, rendered: renderMarkdown(text, tree) } };
+  const { index, start } = boundary;
+  const head = text.slice(0, start);
+  const tail = text.slice(start);
+  // The boundary precedes any block that can depend on a later definition.
+  return {
+    prefix: { text: head, rendered: renderMarkdown(head, { ...tree, children: tree.children.slice(0, index) }) },
+    suffix: { text: tail, rendered: renderMarkdown(tail, { ...tree, children: tree.children.slice(index) }) },
+  };
 }
 
 function snapshotChildren(element, complete) {
@@ -211,9 +226,9 @@ export const FileMarkdownContent = memo(function FileMarkdownContent({ text, par
     onClick={rendered.nodes ? handlePreviewClick : undefined}>{rendered.content}</div>;
 });
 
-const MarkdownPart = memo(function MarkdownPart({ text, inspect, cache }) {
-  const reusable = cache && !inspect && text.length <= cacheTextLimit;
-  const part = (reusable ? cache.entries.get(text) : undefined) ?? renderMarkdown(text, inspect);
+const MarkdownPart = memo(function MarkdownPart({ text, rendered, cache }) {
+  const reusable = cache && text.length <= cacheTextLimit;
+  const part = rendered ?? (reusable ? cache.entries.get(text) : undefined) ?? renderMarkdown(text);
   useLayoutEffect(() => {
     if (!reusable || part.weight > cacheBudget) return;
     const { entries } = cache;
@@ -238,19 +253,15 @@ export const MarkdownContent = memo(function MarkdownContent({ text, streaming, 
   const parts = retained?.parts ?? emptyParts;
   const offset = retained?.prefix.length ?? 0;
   const suffix = text.slice(offset);
-  // Freeze each stable batch as the reply grows, then inspect only the unfinished suffix.
-  const reading = streaming && suffix.length >= 4096 ? {} : null;
-  const inspect = reading ? tree => { reading.end = stablePrefixEnd(tree, suffix); } : undefined;
-  useLayoutEffect(() => {
-    const end = reading?.end;
-    prepared.current = end ? {
-      prefix: text.slice(0, offset + end),
-      parts: [...parts, suffix.slice(0, end)],
-    } : retained;
-  }, [text, offset, parts, suffix, retained, reading]);
+  const live = streaming && suffix.length >= 4096 ? renderStreamingMarkdown(suffix) : null;
+  const next = live?.prefix ? {
+    prefix: text.slice(0, offset + live.prefix.text.length),
+    parts: [...parts, live.prefix],
+  } : retained;
+  useLayoutEffect(() => { prepared.current = next; }, [next]);
   return <div className="prose">
-    {[...parts, suffix].map((part, index) => <Fragment key={index}>
-      {index > 0 && '\n'}<MarkdownPart text={part} inspect={index === parts.length ? inspect : undefined} cache={cache} />
+    {[...(next?.parts ?? parts), live?.suffix ?? { text: suffix }].map((part, index) => <Fragment key={index}>
+      {index > 0 && '\n'}<MarkdownPart text={part.text} rendered={part.rendered} cache={cache} />
     </Fragment>)}
   </div>;
 });
