@@ -3,6 +3,7 @@ import { WrapText } from 'lucide-react';
 
 const CodeFile = lazy(() => import('./code-file.jsx'));
 const maxHighlightedText = 64 * 1024;
+const scrollPositions = new WeakMap();
 const languages = {
   bash: 'bash', c: 'c', cc: 'cpp', cmake: 'cmake', cpp: 'cpp', cs: 'csharp', css: 'css', cxx: 'cpp',
   diff: 'diff', go: 'go', h: 'c', hpp: 'cpp', htm: 'xml', html: 'xml', ini: 'ini', java: 'java',
@@ -39,6 +40,14 @@ export function previewPosition(reader) {
   }
   const block = blocks[start];
   if (block) position.anchor = { index: start, offset: block.getBoundingClientRect().top - viewportTop, width, wrap };
+  return position;
+}
+
+export function previewScrollPosition(event) {
+  const measured = scrollPositions.get(event);
+  if (measured) return measured;
+  const position = previewPosition(event.target);
+  scrollPositions.set(event, position);
   return position;
 }
 

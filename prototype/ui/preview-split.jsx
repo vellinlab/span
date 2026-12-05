@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { previewPosition, restorePreviewPosition } from './text-file.jsx';
+import { previewPosition, previewScrollPosition, restorePreviewPosition } from './text-file.jsx';
 
 const storageKey = 'span.preview.share';
 const previewMinimum = 252;
@@ -14,8 +14,9 @@ function paneReader(pane) {
   return pane.querySelector('.canvas-rendered') ?? pane.querySelector(':scope > .preview-content');
 }
 
-function wrappedSource(body) {
-  return body?.matches('.code-file[data-wrap]') ? body.firstElementChild : null;
+function reflowingContent(body) {
+  if (body?.matches('.code-file[data-wrap]')) return body.firstElementChild;
+  return body?.matches('.prose:not(.markdown-pending, :empty)') ? body : null;
 }
 
 export function PreviewGrip({ hidden }) {
@@ -63,15 +64,22 @@ export function PreviewGrip({ hidden }) {
     if (ratio > 0 && ratio < 1) pane.style.setProperty('--preview-width', `${ratio * 100}%`);
     let width;
     let maximum;
-    const sourcePositions = new WeakMap();
-    function rememberSource(reader, code) {
-      if (reader.scrollTop) sourcePositions.set(code, previewPosition(reader));
-      else sourcePositions.delete(code);
+    const readingPositions = new WeakMap();
+    function rememberReading(reader, content, canvasScroll) {
+      if (!reader.scrollTop) {
+        readingPositions.delete(content);
+        return;
+      }
+      const position = canvasScroll ? previewScrollPosition(canvasScroll) : previewPosition(reader);
+      readingPositions.set(content, position);
     }
-    function onScroll({ target: reader }) {
-      const code = wrappedSource(reader.firstElementChild);
+    function onScroll(event) {
+      const reader = event.target;
+      const canvas = reader.classList.contains('canvas-rendered');
+      if (!canvas && !reader.classList.contains('preview-content')) return;
+      const content = reflowingContent(reader.firstElementChild);
       // A scroll adjustment can arrive after layout but before the resize observer.
-      if (code && pane.offsetWidth === width) rememberSource(reader, code);
+      if (content && pane.offsetWidth === width) rememberReading(reader, content, canvas ? event : undefined);
     }
     // Geometry is already committed by CSS. Publish it directly to the separator.
     const measure = () => {
@@ -81,13 +89,13 @@ export function PreviewGrip({ hidden }) {
         width = nextWidth;
         const reader = paneReader(pane);
         const body = reader?.firstElementChild;
-        const code = wrappedSource(body);
+        const content = reflowingContent(body);
         const saved = takeReading();
-        const position = saved && saved.reader === reader && saved.body === body ? saved.position : sourcePositions.get(code);
-        if (position) {
-          restorePreviewPosition(reader, position);
-          if (code) rememberSource(reader, code);
-        }
+        const position = saved && saved.reader === reader && saved.body === body
+          ? saved.position : readingPositions.get(content);
+        if (position) restorePreviewPosition(reader, position);
+        // The first scroll of a new reader can arrive before this width is published.
+        if (content) rememberReading(reader, content);
         handle.setAttribute('aria-valuenow', String(width));
         handle.setAttribute('aria-valuetext', `${width} 像素`);
       }

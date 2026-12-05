@@ -204,6 +204,39 @@ async function verifyWrappedCodeReuse(page, show, resume) {
   }
 }
 
+async function verifyCanvasScrollMeasurement(reader) {
+  const samples = await reader.evaluate(async element => {
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    await nextFrame();
+    await nextFrame();
+    const start = element.scrollTop;
+    const original = element.getBoundingClientRect;
+    let measured = 0;
+    element.getBoundingClientRect = function () {
+      measured++;
+      return original.call(this);
+    };
+    try {
+      const samples = [];
+      for (const offset of [140, 280, 100, 460, 250, 0]) {
+        measured = 0;
+        element.scrollTop = start + offset;
+        await nextFrame();
+        await nextFrame();
+        samples.push({ offset, actual: element.scrollTop - start, measured });
+      }
+      return samples;
+    } finally {
+      delete element.getBoundingClientRect;
+    }
+  });
+  for (const { offset, actual, measured } of samples) {
+    assert.ok(Math.abs(actual - offset) <= 1, 'The Canvas reader reaches the requested scroll position.');
+    assert.equal(measured, 1, 'The resize and Canvas handlers share one viewport measurement per scroll.');
+  }
+  console.log(`Canvas scroll reading measurements: ${JSON.stringify(samples)}`);
+}
+
 export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspace, screenshot) {
   await verifyBinaryPreviewTransfer(app, page, workspace);
   const captureZoomed = async suffix => {
@@ -313,6 +346,10 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await sidebar.getByRole('button', { name: '上一级', exact: true }).press('Enter');
   const open = name => sidebar.getByRole('button', { name, exact: true }).press('Enter');
   const grip = preview.getByRole('separator', { name: '调整预览宽度', exact: true });
+  const scrollToPreviewBlock = target => target.evaluate(block => {
+    const reader = block.closest('.canvas-rendered, .preview-content');
+    reader.scrollTop += block.getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
+  });
   assert.ok(await page.evaluate(async () => {
     const [cmap, font] = await Promise.all([
       window.span.pdfResource('cMapUrl', 'UniGB-UCS2-H.bcmap'),
@@ -734,10 +771,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       first: [...article.children].find(block => block.getBoundingClientRect().bottom > viewportTop)?.textContent,
     };
   };
-  await wordParagraphAtBookmark.evaluate(marker => {
-    const reader = marker.closest('.preview-content');
-    reader.scrollTop += marker.getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
-  });
+  await scrollToPreviewBlock(wordParagraphAtBookmark);
   const beforeWordTabSwitch = await wordParagraphAtBookmark.evaluate(wordReadingPosition);
   assert.equal(beforeWordTabSwitch.first, wordBookmark);
   await open('数据.xlsx');
@@ -1780,13 +1814,10 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   }
   await open('workspace-history.js');
   await wrap.press('Enter');
-  const highlightedLine = source.locator('[data-line="240"] .hljs-keyword');
+  const sourceLine = source.locator('[data-line="240"]');
+  const highlightedLine = sourceLine.locator('.hljs-keyword');
   await highlightedLine.waitFor();
-  const positionSourceLine = () => highlightedLine.evaluate(keyword => {
-    const line = keyword.closest('[data-line]');
-    const reader = line.closest('.canvas-rendered, .preview-content');
-    reader.scrollTop += line.getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
-  });
+  const positionSourceLine = () => scrollToPreviewBlock(sourceLine);
   await positionSourceLine();
   const parkedWidth = await codeReader.evaluate(reader => reader.clientWidth);
   const elements = await source.evaluate(code => code.querySelectorAll('*').length);
@@ -1832,7 +1863,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     await reached.dispose();
     await expectCodeReadingPosition(expectedOffset);
   }
-  async function measureNativeResize(kind) {
+  async function measureNativeResize(kind, anchor, expectedFirst) {
     const viewport = await app.evaluate(({ BrowserWindow, screen }) => {
       const window = BrowserWindow.getAllWindows()[0];
       const original = { bounds: window.getBounds(), size: window.getContentSize() };
@@ -1851,17 +1882,21 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
 
     async function readFrame(stage, started) {
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const dimensions = await highlightedLine.evaluate(mark => {
-        const row = mark.closest('[data-line]');
-        const reader = row.closest('.canvas-rendered, .preview-content');
-        return { viewportWidth: innerWidth, readerWidth: reader.clientWidth, lineHeight: row.offsetHeight,
-          scrollTop: reader.scrollTop, scrollHeight: reader.scrollHeight };
+      const dimensions = await anchor.evaluate(block => {
+        const reader = block.closest('.canvas-rendered, .preview-content');
+        const viewportTop = reader.getBoundingClientRect().top;
+        const blocks = Array.from(block.parentElement.children);
+        const firstIndex = blocks.findIndex(item => item.getBoundingClientRect().bottom > viewportTop);
+        const first = blocks[firstIndex];
+        return { viewportWidth: innerWidth, readerWidth: reader.clientWidth, blockHeight: block.offsetHeight,
+          scrollTop: reader.scrollTop, scrollHeight: reader.scrollHeight, firstIndex,
+          firstBlock: first?.hasAttribute('data-line') ? Number(first.dataset.line) : first?.textContent,
+          offset: block.getBoundingClientRect().top - viewportTop };
       });
-      if (screenshot) {
+      if (screenshot && stage) {
         await captureWindowDesktop(app, screenshot.replace(/\.png$/, `-native-${kind}-${stage}.png`));
       }
-      return { stage, ...dimensions, firstLine: await readingLine(), offset: await codeReadingOffset(),
-        capturedMs: screenshot && started ? Date.now() - started : undefined };
+      return { stage, ...dimensions, capturedMs: screenshot && started ? Date.now() - started : undefined };
     }
 
     async function resize(distance, stage) {
@@ -1878,9 +1913,9 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
 
     try {
       await waitForViewport(viewport.wide);
-      await positionSourceLine();
+      await scrollToPreviewBlock(anchor);
       const before = await readFrame('before');
-      assert.equal(before.firstLine, 240);
+      assert.equal(before.firstBlock, expectedFirst);
       const distance = await page.locator('.workspace-area').evaluate(workspace => {
         const css = getComputedStyle(workspace);
         const minimum = parseInt(css.getPropertyValue('--preview-min'), 10) +
@@ -1894,22 +1929,26 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
         `Both native window drags must resize the visible ${kind} reader.`);
       console.log(`Native preview resize ${kind}: ${JSON.stringify({ before, narrower, wider })}`);
       assert.ok(narrower.scrollHeight > before.scrollHeight,
-        `The narrower native window must rewrap the source in the ${kind} reader.`);
-      for (const frame of [narrower, wider]) {
-        assert.equal(frame.firstLine, before.firstLine, `Native window resizing keeps the visible ${kind} source line.`);
+        `The narrower native window must rewrap the content in the ${kind} reader.`);
+      const expectReadingPosition = frame => {
+        assert.equal(frame.firstBlock, expectedFirst, `Resizing keeps the first visible ${kind} block.`);
         assert.ok(Math.abs(frame.offset - before.offset) <= 1,
-          `Native window resizing keeps the ${kind} line offset: ${before.offset} → ${frame.offset}`);
+          `Resizing keeps the ${kind} block offset: ${before.offset} → ${frame.offset}`);
+      };
+      for (const frame of [narrower, wider]) expectReadingPosition(frame);
+      // The shorter Word fixture can reach its scroll limit in the fully expanded reader.
+      if (kind !== 'word') {
+        await preview.getByRole('button', { name: '展开预览', exact: true }).click();
+        await grip.waitFor({ state: 'hidden' });
+        expectReadingPosition(await readFrame());
+        await preview.getByRole('button', { name: '恢复并排', exact: true }).click();
+        await grip.waitFor({ state: 'visible' });
+        expectReadingPosition(await readFrame());
       }
-      await preview.getByRole('button', { name: '展开预览', exact: true }).click();
-      await grip.waitFor({ state: 'hidden' });
-      await expectCodeReadingPosition(before.offset);
-      await preview.getByRole('button', { name: '恢复并排', exact: true }).click();
-      await grip.waitFor({ state: 'visible' });
-      await expectCodeReadingPosition(before.offset);
     } finally {
       await app.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), viewport.original.bounds);
       await waitForViewport(viewport.original.size[0]);
-      await positionSourceLine();
+      await scrollToPreviewBlock(anchor);
     }
   }
   const readOnlyOffset = await codeReadingOffset();
@@ -1931,7 +1970,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await captureZoomed('-code-divider-reading');
   await grip.dblclick();
   await expectCodeReadingPosition(readOnlyOffset);
-  await measureNativeResize('code');
+  await measureNativeResize('code', sourceLine, 240);
 
   const setCanvasViewport = async narrow => {
     await app.evaluate(({ BrowserWindow }, { narrow, wideSize }) => {
@@ -1976,7 +2015,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await narrowCodePane(canvasOffset);
   await grip.dblclick();
   await expectCodeReadingPosition(canvasOffset);
-  await measureNativeResize('canvas-code');
+  await verifyCanvasScrollMeasurement(canvasReader);
+  await measureNativeResize('canvas-code', sourceLine, 240);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
 
   const historyFile = 'workspace-history.md';
@@ -1984,10 +2024,6 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const firstVisibleBlock = reader => reader.evaluate(element => {
     const viewportTop = element.getBoundingClientRect().top;
     return [...element.querySelector('.prose').children].find(block => block.getBoundingClientRect().bottom > viewportTop)?.textContent;
-  });
-  const scrollToHeading = heading => heading.evaluate(block => {
-    const reader = block.closest('.preview-content, .canvas-rendered');
-    reader.scrollTop += block.getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
   });
   const verifyFootnotes = async reader => {
     const reference = reader.locator('a[data-footnote-ref]').nth(1);
@@ -2009,7 +2045,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await pinnedHeading.waitFor();
   await verifyFootnotes(fileReading);
   await pin.press('Enter');
-  await scrollToHeading(pinnedHeading);
+  await measureNativeResize('markdown', pinnedHeading, historyHeading);
   const pinnedReaderWidth = await fileReading.evaluate(reader => reader.clientWidth);
   assert.equal(await firstVisibleBlock(fileReading), historyHeading);
   await open('workspace-history.js');
@@ -2053,12 +2089,19 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await showCanvasReader.press('Enter');
   const heading = canvasReader.getByRole('heading', { name: historyHeading, exact: true });
   await heading.waitFor();
-  await scrollToHeading(heading);
+  await scrollToPreviewBlock(heading);
   assert.equal(await firstVisibleBlock(canvasReader), historyHeading);
   await resumeCanvas(heading);
   assert.equal(await firstVisibleBlock(canvasReader), historyHeading);
   await verifyFootnotes(canvasReader);
+  await scrollToPreviewBlock(heading);
+  await verifyCanvasScrollMeasurement(canvasReader);
+  await measureNativeResize('canvas-markdown', heading, historyHeading);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
+  await open('说明.docx');
+  await wordParagraphAtBookmark.waitFor();
+  await measureNativeResize('word', wordParagraphAtBookmark, wordBookmark);
+  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
   console.log('Verified Canvas reuses the same code and Markdown content and restores reading and focus after resizing.');
   console.log('Verified native workspace previews for PDF, DOCX, XLSX and highlighted code, plus editable Canvas tabs, save, and external file conflicts.');
 }
