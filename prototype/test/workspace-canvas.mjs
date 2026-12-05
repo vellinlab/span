@@ -467,10 +467,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     const canvas = reader.querySelector('canvas');
     const bounds = canvas.getBoundingClientRect();
     const mark = bounds.top - reader.getBoundingClientRect().top + bounds.height * 98 / 640;
-    if (align) reader.scrollTop += mark - 10;
+    const inset = parseFloat(getComputedStyle(reader).paddingBlockStart);
+    if (align) reader.scrollTop += mark - inset;
     const top = canvas.getBoundingClientRect().top;
     return { paneWidth: reader.clientWidth, canvasWidth: bounds.width, canvasHeight: bounds.height,
-      scrollTop: reader.scrollTop, scrollRange: reader.scrollHeight - reader.clientHeight,
+      scrollTop: reader.scrollTop, scrollRange: reader.scrollHeight - reader.clientHeight, inset,
       offset: top - reader.getBoundingClientRect().top + bounds.height * 98 / 640 };
   }, align);
   async function resizePdfReader(change, suffix) {
@@ -487,7 +488,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   try {
     await page.waitForFunction(() => Math.abs(innerHeight * 1.25 - 600) <= 2);
     const initial = await pdfReadingFrame(true);
-    assert.ok(initial.scrollTop > 0 && Math.abs(initial.offset - 10) <= 1, JSON.stringify(initial));
+    assert.ok(initial.scrollTop > 0 && Math.abs(initial.offset - initial.inset) <= 1, JSON.stringify(initial));
     await captureZoomed('-pdf-reading-before-125');
     const narrow = await resizePdfReader(() => grip.press('Home'), 'narrow');
     const restored = await resizePdfReader(() => grip.dblclick(), 'restored');

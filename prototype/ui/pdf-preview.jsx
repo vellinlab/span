@@ -55,8 +55,8 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
         const saved = reading.current;
         let top = reader.scrollTop;
         if (saved?.top && saved.height !== paperHeight) {
-          const inset = surface.offsetTop;
-          top = saved.top > inset ? inset + (saved.top - inset) * paperHeight / saved.height : saved.top;
+          // Scroll distance measures the page position at the reader's fixed top padding.
+          top = saved.top * paperHeight / saved.height;
           reader.scrollTop = top;
         }
         reading.current = { height: paperHeight, top, actualTop: reader.scrollTop };
