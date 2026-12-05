@@ -15,6 +15,7 @@ import { summarizeWindowsResources, windowsDesktopDriver } from './windows-deskt
 
 const following = process.argv.includes('--following');
 const processHistory = process.argv.includes('--process-history');
+const sameProcessHistoryLayout = processHistory && process.argv.includes('--same-process-history-layout');
 const grouped = processHistory || process.argv.includes('--grouped-history');
 const toolOutput = process.argv.includes('--tool-output');
 const reasoningFollowing = process.argv.includes('--reasoning-following');
@@ -352,6 +353,34 @@ async function waitForMarker(file) {
   throw Error('The fixture did not publish all fragments.');
 }
 
+async function observeEl8Resources(app, rendererPid) {
+  const appPid = await app.evaluate(() => process.pid);
+  const script = fileURLToPath(new URL('./el8_resources.py', import.meta.url));
+  const collector = spawn('python3.9', [script, appPid, rendererPid], { stdio: ['pipe', 'pipe', 'inherit'] });
+  await once(collector, 'spawn');
+  const lines = createInterface({ input: collector.stdout });
+  const replies = lines[Symbol.asyncIterator]();
+  async function read() {
+    const { value, done } = await replies.next();
+    assert.ok(!done, 'The EL8 process-tree sampler exited without a report.');
+    return JSON.parse(value);
+  }
+  const close = () => { lines.close(); collector.kill(); };
+  try {
+    assert.equal(await read(), 'sampling');
+  } catch (error) {
+    close();
+    throw error;
+  }
+  return {
+    stop() {
+      collector.stdin.end('stop\n');
+      return read();
+    },
+    close,
+  };
+}
+
 async function observeDesktopDraft(app, area) {
   const origin = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentBounds());
   const script = fileURLToPath(new URL('./observe-draft-x11.py', import.meta.url));
@@ -360,7 +389,14 @@ async function observeDesktopDraft(app, area) {
   await once(observer, 'spawn');
   const lines = createInterface({ input: observer.stdout });
   const replies = lines[Symbol.asyncIterator]();
+  let resources;
   return {
+    async startResources(rendererPid) {
+      resources = await observeEl8Resources(app, rendererPid);
+    },
+    stopResources() {
+      return resources.stop();
+    },
     async request(command) {
       observer.stdin.write(command + '\n');
       const { value, done } = await replies.next();
@@ -368,6 +404,7 @@ async function observeDesktopDraft(app, area) {
       return JSON.parse(value);
     },
     close() {
+      resources?.close();
       lines.close();
       observer.kill();
     },
@@ -1042,6 +1079,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
 }
 
 async function check(binary, label, trial) {
+  const currentProcessLayout = label === 'candidate' || sameProcessHistoryLayout;
   const profile = await mkdtemp(join(tmpdir(), 'span-long-reply-'));
   let app;
   let desktop;
@@ -1095,7 +1133,7 @@ async function check(binary, label, trial) {
       await failure.waitFor();
       assert.equal(await group.getAttribute('aria-expanded'), 'false');
       assert.equal(await progress.count(), 0);
-      if (label === 'candidate') {
+      if (currentProcessLayout) {
         assert.equal(await group.innerText(), '用时 3 分 18 秒');
         assert.ok(await group.evaluate(button => {
           const title = button.querySelector('.card-title').getBoundingClientRect();
@@ -1110,7 +1148,7 @@ async function check(binary, label, trial) {
       await progress.waitFor();
       assert.equal(await group.getAttribute('aria-expanded'), 'true');
       assert.ok(await group.evaluate(element => element === document.activeElement));
-      if (label === 'candidate') {
+      if (currentProcessLayout) {
         await settleFrame(page);
         const spacing = await progress.evaluate(line => {
           const row = line.closest('.message');
@@ -1238,8 +1276,8 @@ async function check(binary, label, trial) {
     const startMemory = await rendererMemory(app, rendererPid);
     const start = await metrics();
     const fragment = transcript.getByText(lastFragment, { exact: true });
-    const sampleWindowsTree = windows && processHistory && desktop;
-    if (sampleWindowsTree) await desktop.startResources(rendererPid);
+    const sampleProcessTree = processHistory && desktop;
+    if (sampleProcessTree) await desktop.startResources(rendererPid);
     await writeFile(join(profile, 'append'), '');
     const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
     if (following) {
@@ -1247,7 +1285,7 @@ async function check(binary, label, trial) {
       await tailInView();
     }
     await settleFrame(page);
-    const processTree = sampleWindowsTree ? await desktop.stopResources() : undefined;
+    const processTree = sampleProcessTree ? await desktop.stopResources() : undefined;
     const end = await metrics();
     const endMemory = await rendererMemory(app, rendererPid);
     const { mutationBatches, maxBatchGapMs } = await observation.evaluate(read => read());
@@ -1290,7 +1328,7 @@ async function check(binary, label, trial) {
     if (grouped) {
       await tailInView();
       const group = transcript.getByRole('button', { name: '40 条命令', exact: true });
-      if (label === 'candidate') {
+      if (currentProcessLayout) {
         const finished = transcript.getByRole('button', { name: '任务过程', exact: true }).last();
         const lastCommand = transcript.getByText('workspace verify --live 40', { exact: true });
         await finished.waitFor();
