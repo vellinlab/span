@@ -52,16 +52,31 @@ if (platform === 'el8') {
   console.log('The working set sums observed processes, counting shared pages for each process. CPU can undercount short-lived processes. Paint timing uses matched desktop pixels. See the Windows verification reports for raw samples.');
 } else if (platform === 'windows-resize') {
   const scenes = [['reflow', 'Line wrapping'], ['centered', 'Fixed-width recentering']];
-  const rows = report.trials.flatMap(({ windowResize }) => scenes.map(([key, label]) => {
+  const measurements = report.trials.flatMap(({ windowResize }) => scenes.map(([key, label]) => {
     const { width, finalMove } = windowResize[key];
-    const count = finalMove.samples.length;
-    return [label, width, count, `${finalMove.beforeRelease.desktop}/${count}`, finalMove.nativeWidthMs.p95, finalMove.viewportMs.p95,
-      finalMove.desktopMs.p95, finalMove.desktopMs.max];
+    return { label, width, finalMove };
   }));
+  const rows = measurements.map(({ label, width, finalMove }) => {
+    const { length: count } = finalMove.samples;
+    const captures = finalMove.samples.reduce((total, sample) => total + sample.captures, 0);
+    return [label, width, count, captures, `${finalMove.beforeRelease.desktop}/${count}`, finalMove.nativeWidthMs.p95, finalMove.viewportMs.p95,
+      finalMove.desktopMs.p95, finalMove.desktopMs.max];
+  });
   console.log('## Windows native window resize\n');
-  printTable(['Scene', 'Final viewport width (CSS px)', 'Live drags', 'Correct frames before release', 'Native client width P95 (ms)',
+  printTable(['Scene', 'Final viewport width (CSS px)', 'Live drags', 'Desktop captures', 'Correct frames before release', 'Native client width P95 (ms)',
     'Renderer viewport P95 (ms)', 'Exact desktop paint P95 (ms)', 'Slowest exact desktop paint (ms)'], rows);
   console.log('Full-window dragging is enabled for the measurements. Intervals start at the final mouse movement. Each drag holds the mouse for 250 ms and reaches the calibrated native client width and desktop pixels. See the Windows verification reports for individual samples.');
+  const resources = measurements.filter(({ finalMove }) => finalMove.processTree)
+    .map(({ label, finalMove: { processTree } }) => [
+      label, mib(processTree.workingSetKiB.p50), mib(processTree.workingSetKiB.p95), processTree.cpuTreeMs.toFixed(1),
+      processTree.cpuPercentOfOneCore.toFixed(2), processTree.nativeRendererCpuMs.toFixed(1), processTree.sampleCount,
+    ]);
+  if (resources.length) {
+    console.log('\n### Windows process tree during native resize\n');
+    printTable(['Scene', 'Working set P50 (MiB)', 'Working set P95 (MiB)', 'Tree CPU (ms)', 'CPU (% of one core)',
+      'Renderer CPU (ms)', 'Working set samples'], resources);
+    console.log('Resource samples span the repeated drags and their starting-position resets. The working set sums per-process resident pages. CPU can undercount short-lived processes.');
+  }
 } else {
   throw new Error(`Unknown resource report platform ${platform}`);
 }
