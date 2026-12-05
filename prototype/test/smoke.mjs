@@ -544,6 +544,13 @@ try {
   }
   await page.waitForFunction(() => [...document.querySelectorAll('.xterm-rows > div')]
     .some(line => line.textContent.trim() === 'span_local_pty'), null, { timeout: 10_000 });
+  const terminalRows = page.locator('.terminal-canvas[data-static-row-style] .xterm-rows');
+  const echo = terminalRows.locator('div > span').filter({ hasText: /^span_local_pty$/ }).first();
+  assert.deepEqual(await echo.evaluate(span => {
+    const style = getComputedStyle(span);
+    const height = span.offsetHeight;
+    return [style.display, style.verticalAlign, height > 0 && height === span.parentElement.offsetHeight];
+  }), ['inline-block', 'top', true], 'DOM terminals keep full row height after WebGL fallback.');
   const composer = page.getByRole('textbox', { name: '消息' });
   const insertSelection = page.getByRole('button', { name: '加入选区', exact: true });
   assert.equal(await insertSelection.count(), 0);

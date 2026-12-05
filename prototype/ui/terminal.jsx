@@ -155,6 +155,18 @@ export const TerminalPanel = memo(function TerminalPanel({
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(host);
+    const renderService = terminal._core?._renderService;
+    const keepTerminalRowStyle = () => {
+      const renderer = renderService?._renderer?.value;
+      const style = renderer?._dimensionsStyleElement;
+      // xterm 6 rewrites this same stylesheet on every fit. The workbench rule
+      // matches it, while xterm still owns the per-row dimensions and line heights.
+      const unchanged = style?.tagName === 'STYLE'
+        && style.textContent === `${renderer._terminalSelector} .xterm-rows span { display: inline-block; height: 100%; vertical-align: top;}`;
+      host.toggleAttribute('data-static-row-style', unchanged);
+      if (unchanged) style.remove();
+    };
+    keepTerminalRowStyle();
     fit.fit();
     instance.current = terminal;
     const selection = terminal.onSelectionChange(() => setHasSelection(terminal.hasSelection()));
@@ -165,7 +177,6 @@ export const TerminalPanel = memo(function TerminalPanel({
       fitPending = hidden.current;
       if (!fitPending) fit.fit();
     };
-    const renderService = terminal._core?._renderService;
     const viewport = terminal._core?._viewport;
     let syncViewport;
     let viewportSyncDeferred = false;
@@ -232,14 +243,17 @@ export const TerminalPanel = memo(function TerminalPanel({
           terminal.loadAddon(webgl);
         } catch {
           webgl.dispose();
+          keepTerminalRowStyle();
           return;
         }
         host.dataset.renderer = 'webgl';
+        host.removeAttribute('data-static-row-style');
         flushOutput();
         fitWhenVisible();
         webgl.onContextLoss(() => {
           webgl.dispose();
           host.dataset.renderer = 'dom';
+          keepTerminalRowStyle();
           fitWhenVisible();
         });
       }).catch(() => {
