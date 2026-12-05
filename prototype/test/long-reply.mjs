@@ -412,13 +412,17 @@ async function observeDesktopDraft(app, area) {
   };
 }
 
-async function observeWindowsDraft(app, area) {
-  const handle = await app.evaluate(({ BrowserWindow }) => {
+function focusWindowsDesktop(app) {
+  return app.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows()[0];
     window.center();
     window.focus();
     return String(window.getNativeWindowHandle().readBigUInt64LE());
   });
+}
+
+async function observeWindowsDraft(app, area) {
+  const handle = await focusWindowsDesktop(app);
   const driver = windowsDesktopDriver(handle, area);
   try {
     assert.equal(await driver.request(), 'ready');
@@ -454,6 +458,61 @@ async function observeWindowsDraft(app, area) {
     },
     close: driver.close,
   };
+}
+
+async function recordWindowsOutputOpen(app, page, summary, showOutput) {
+  const handle = await focusWindowsDesktop(app);
+  const timeline = page.getByTestId('transcript');
+  // The live command is the last row. Give its closed card room to reveal output in both builds.
+  await timeline.evaluate(element => {
+    element.style.paddingBlockEnd = '180px';
+    element.scrollTop = element.scrollHeight;
+  });
+  try {
+    return await recordVisibleWindowsOutputOpen(handle, page, summary, showOutput);
+  } finally {
+    await timeline.evaluate(element => { element.style.removeProperty('padding-block-end'); });
+    await settleFrame(page);
+  }
+}
+
+async function recordVisibleWindowsOutputOpen(handle, page, summary, showOutput) {
+  await summary.focus();
+  await settleFrame(page);
+  const area = await summary.evaluate(element => {
+    const column = element.closest('.reading-column').getBoundingClientRect();
+    const transcript = element.closest('.timeline').getBoundingClientRect();
+    const card = element.getBoundingClientRect();
+    if (card.top < transcript.top || card.bottom > transcript.bottom - 140) {
+      throw new Error('The closed output needs a visible heading and 140 pixels below it.');
+    }
+    return { x: Math.ceil(column.left), y: Math.ceil(transcript.top),
+      width: Math.floor(Math.min(425, column.width - 2)), height: Math.floor(transcript.height - 2) };
+  });
+  const driver = windowsDesktopDriver(handle, area);
+  try {
+    assert.equal(await driver.request(), 'ready');
+    const initial = await driver.request('record-frames 1200');
+    const [{ metrics, marker, startedAt }, { captures, changes }] = await Promise.all([
+      showOutput(), driver.request(),
+    ]);
+    const text = await marker.evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const { left, top, width, height } = range.getBoundingClientRect();
+      return { left, top, right: left + width, bottom: top + height };
+    });
+    assert.ok(text.left >= area.x && text.right <= area.x + area.width &&
+      text.top >= area.y && text.bottom <= area.y + area.height,
+      `Expected the first output line in the captured area: ${JSON.stringify({ text, area })}`);
+    const expected = await driver.request('frame');
+    const matched = changes.find(({ frame, shownAt }) => frame === expected && shownAt >= startedAt);
+    assert.ok(expected !== initial && matched,
+      `The desktop did not record the open output: ${JSON.stringify({ startedAt, initial, expected, captures, changes })}`);
+    return { ...metrics, desktopPaintMs: matched.shownAt - startedAt, desktopCaptures: captures };
+  } finally {
+    driver.close();
+  }
 }
 
 async function prepareInputSampling(app, page, composer, area, desktop, measureElectronFrames = true) {
@@ -597,6 +656,7 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
   const command = page.getByTestId('transcript').locator('[data-card="command"]').filter({ hasText: 'workspace verify --all' });
   const summary = command.locator('summary');
   await summary.waitFor();
+  assert.equal(await summary.evaluate(element => element.parentElement.open), false, 'Sample the first open of a closed output card.');
   const output = command.getByLabel('工具输出');
   const next = command.getByRole('button', { name: '下一段' });
   await settleFrame(page);
@@ -604,18 +664,30 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
   await cdp.send('Performance.enable');
   const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics
     .map(({ name, value }) => [name, value]));
-  const readPage = async (button, marker) => {
-    const start = await metrics();
-    await button.press('Enter');
-    await output.getByText(marker, { exact: false }).waitFor();
-    await settleFrame(page);
-    const end = await metrics();
-    return {
-      mainThreadCpuMs: (end.ThreadTime - start.ThreadTime) * 1000,
-      scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000,
+  const readPage = async (button, text, recordOpen = false) => {
+    const marker = output.getByText(text, { exact: false });
+    const press = recordOpen ? () => page.keyboard.press('Enter') : () => button.press('Enter');
+    const showOutput = async () => {
+      const start = await metrics();
+      const startedAt = Date.now();
+      await press();
+      await marker.waitFor();
+      await settleFrame(page);
+      const end = await metrics();
+      return { marker, startedAt, metrics: {
+        mainThreadCpuMs: (end.ThreadTime - start.ThreadTime) * 1000,
+        rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
+        scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000,
+        styleMs: (end.RecalcStyleDuration - start.RecalcStyleDuration) * 1000,
+        layoutMs: (end.LayoutDuration - start.LayoutDuration) * 1000,
+      } };
     };
+    if (recordOpen) return recordWindowsOutputOpen(app, page, button, showOutput);
+    return (await showOutput()).metrics;
   };
-  const openPage = await readPage(summary, 'feature_00001.rs');
+  const openPage = await readPage(summary, 'feature_00001.rs', windows);
+  // After two full pairs, sample additional first opens in fresh Windows renderers.
+  if (trial >= 2) return { label, openPage };
   const nextPages = [await readPage(next, 'feature_08192.rs'), await readPage(next, 'feature_16384.rs')];
   let desktop;
   try {
@@ -1433,10 +1505,12 @@ async function checkBaseline(trial) {
 }
 if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
 const compare = Boolean(baseline || compareHistoryObservers);
-for (let trial = 0; trial < (compare ? 2 : 1); trial++) {
-  if (compare && (!alternate || trial === 0)) trials.push(await checkBaseline(trial));
+const pairs = toolOutput && windows ? 8 : 2;
+for (let trial = 0; trial < (compare ? pairs : 1); trial++) {
+  const baselineFirst = !alternate || trial % 2 === 0;
+  if (compare && baselineFirst) trials.push(await checkBaseline(trial));
   trials.push(await check(candidate, 'candidate', trial));
-  if (compare && alternate && trial === 1) trials.push(await checkBaseline(trial));
+  if (compare && !baselineFirst) trials.push(await checkBaseline(trial));
 }
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
