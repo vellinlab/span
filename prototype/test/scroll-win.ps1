@@ -300,6 +300,23 @@ public sealed class SpanScroll : IDisposable {
         return new { frame = previous, captures, changes, geometryAt, shownAt = (long?)null };
     }
 
+    public object RecordFrames(string previous, int durationMs) {
+        var clock = Stopwatch.StartNew();
+        var changes = new List<object>();
+        int captures = 0;
+        while (clock.ElapsedMilliseconds < durationMs) {
+            string frame = Frame();
+            long shownAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            captures++;
+            if (frame != previous) {
+                changes.Add(new { frame, shownAt });
+                previous = frame;
+            }
+            Thread.Sleep(5);
+        }
+        return new { captures, changes };
+    }
+
     public void Wheel(int direction) {
         mouse_event(0x0800, 0, 0, -direction * 120, UIntPtr.Zero);
     }
@@ -424,6 +441,11 @@ try {
                 $timeoutMs = if ($direction) { [int]$direction } else { 1600 }
                 $targetWidth = if ($count) { [int]$count } else { $null }
                 $driver.WaitForFrame($target, $initial, $timeoutMs, $targetWidth)
+            }
+            'record-frames' {
+                $initial = $driver.Frame()
+                [Console]::WriteLine((ConvertTo-Json -InputObject $initial -Compress))
+                $driver.RecordFrames($initial, [int]$target)
             }
             'cpu' { [SpanScroll]::Cpu() }
             'resources-start' { $driver.StartResources([int]$target); 'sampling' }

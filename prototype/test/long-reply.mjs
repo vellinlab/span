@@ -411,13 +411,17 @@ async function observeDesktopDraft(app, area) {
   };
 }
 
-async function observeWindowsDraft(app, area) {
-  const handle = await app.evaluate(({ BrowserWindow }) => {
+function focusWindowsDesktop(app) {
+  return app.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows()[0];
     window.center();
     window.focus();
     return String(window.getNativeWindowHandle().readBigUInt64LE());
   });
+}
+
+async function observeWindowsDraft(app, area) {
+  const handle = await focusWindowsDesktop(app);
   const driver = windowsDesktopDriver(handle, area);
   try {
     assert.equal(await driver.request(), 'ready');
@@ -453,6 +457,42 @@ async function observeWindowsDraft(app, area) {
     },
     close: driver.close,
   };
+}
+
+async function recordWindowsOutputOpen(app, page, summary, showOutput) {
+  const handle = await focusWindowsDesktop(app);
+  await summary.focus();
+  await settleFrame(page);
+  const area = await summary.evaluate(element => {
+    const column = element.closest('.reading-column').getBoundingClientRect();
+    const transcript = element.closest('.timeline').getBoundingClientRect();
+    return { x: Math.ceil(column.left), y: Math.ceil(transcript.top),
+      width: Math.floor(Math.min(360, column.width - 2)), height: Math.floor(transcript.height - 2) };
+  });
+  const driver = windowsDesktopDriver(handle, area);
+  try {
+    assert.equal(await driver.request(), 'ready');
+    const initial = await driver.request('record-frames 1200');
+    const [{ metrics, marker, startedAt }, { captures, changes }] = await Promise.all([
+      showOutput(), driver.request(),
+    ]);
+    const text = await marker.evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const { left, top, width, height } = range.getBoundingClientRect();
+      return { left, top, right: left + width, bottom: top + height };
+    });
+    assert.ok(text.left >= area.x && text.top >= area.y && text.bottom <= area.y + area.height &&
+      Math.min(160, text.right - text.left) <= area.x + area.width - text.left,
+      `Expected the first output line in the captured area: ${JSON.stringify({ text, area })}`);
+    const expected = await driver.request('frame');
+    const matched = changes.find(({ frame, shownAt }) => frame === expected && shownAt >= startedAt);
+    assert.ok(expected !== initial && matched,
+      `The desktop did not record the open output: ${JSON.stringify({ startedAt, initial, expected, captures, changes })}`);
+    return { ...metrics, desktopPaintMs: matched.shownAt - startedAt, desktopCaptures: captures };
+  } finally {
+    driver.close();
+  }
 }
 
 async function prepareInputSampling(app, page, composer, area, desktop) {
@@ -589,21 +629,28 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
   await cdp.send('Performance.enable');
   const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics
     .map(({ name, value }) => [name, value]));
-  const readPage = async (button, marker) => {
-    const start = await metrics();
-    await button.press('Enter');
-    await output.getByText(marker, { exact: false }).waitFor();
-    await settleFrame(page);
-    const end = await metrics();
-    return {
-      mainThreadCpuMs: (end.ThreadTime - start.ThreadTime) * 1000,
-      rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
-      scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000,
-      styleMs: (end.RecalcStyleDuration - start.RecalcStyleDuration) * 1000,
-      layoutMs: (end.LayoutDuration - start.LayoutDuration) * 1000,
+  const readPage = async (button, text, recordOpen = false) => {
+    const marker = output.getByText(text, { exact: false });
+    const press = recordOpen ? () => page.keyboard.press('Enter') : () => button.press('Enter');
+    const showOutput = async () => {
+      const start = await metrics();
+      const startedAt = Date.now();
+      await press();
+      await marker.waitFor();
+      await settleFrame(page);
+      const end = await metrics();
+      return { marker, startedAt, metrics: {
+        mainThreadCpuMs: (end.ThreadTime - start.ThreadTime) * 1000,
+        rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
+        scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000,
+        styleMs: (end.RecalcStyleDuration - start.RecalcStyleDuration) * 1000,
+        layoutMs: (end.LayoutDuration - start.LayoutDuration) * 1000,
+      } };
     };
+    if (recordOpen) return recordWindowsOutputOpen(app, page, button, showOutput);
+    return (await showOutput()).metrics;
   };
-  const openPage = await readPage(summary, 'feature_00001.rs');
+  const openPage = await readPage(summary, 'feature_00001.rs', windows);
   // After two full pairs, sample additional first opens in fresh Windows renderers.
   if (trial >= 2) return { label, openPage };
   const nextPages = [await readPage(next, 'feature_08192.rs'), await readPage(next, 'feature_16384.rs')];
