@@ -3824,11 +3824,28 @@ try {
     await runtime.press('Enter');
     await quickModel.press('Enter');
     await longModelChoice.click();
-    assert.ok(await quickModel.locator('span').evaluate(name => {
-      const lineHeight = parseFloat(getComputedStyle(name).lineHeight);
-      return name.clientHeight > lineHeight && name.scrollHeight <= name.clientHeight
-        && name.scrollWidth <= name.clientWidth;
-    }), 'The quick card wraps the full model name in a split view at 125%.');
+    const modelCardLayout = () => quickModel.locator('span').evaluate(name => ({
+      width: name.clientWidth,
+      lines: name.clientHeight / parseFloat(getComputedStyle(name).lineHeight),
+      fullNameVisible: name.scrollHeight <= name.clientHeight && name.scrollWidth <= name.clientWidth,
+    }));
+    const modelCard = await modelCardLayout();
+    assert.equal(await quickSpeed.count(), 0);
+    const oldModelCardColumns = await page.addStyleTag({ content: `
+      .runtime-picker-toolbar:not(:has(> .runtime-speed)) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+      }
+      .runtime-model > span { text-wrap: wrap; }
+    ` });
+    try {
+      const oldModelCard = await modelCardLayout();
+      assert.ok(modelCard.width >= oldModelCard.width + 32 && modelCard.lines <= 2 && modelCard.fullNameVisible,
+        `The full model name uses the free space in the quick card at 125%: ${JSON.stringify({ oldModelCard, modelCard })}`);
+      console.log(`Model card at 125%: ${JSON.stringify({ oldModelCard, modelCard })}`);
+      await captureZoomedWindow(page, '-composer-runtime-split-before-125');
+    } finally {
+      await oldModelCardColumns.evaluate(element => element.remove());
+    }
     await captureZoomedWindow(page, '-composer-runtime-split-125');
     await closeCompute.press('Escape');
     await compute.waitFor({ state: 'detached' });
