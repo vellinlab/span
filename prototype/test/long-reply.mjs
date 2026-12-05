@@ -461,13 +461,32 @@ async function observeWindowsDraft(app, area) {
 
 async function recordWindowsOutputOpen(app, page, summary, showOutput) {
   const handle = await focusWindowsDesktop(app);
+  const timeline = page.getByTestId('transcript');
+  // The live command is the last row. Give its closed card room to reveal output in both builds.
+  await timeline.evaluate(element => {
+    element.style.paddingBlockEnd = '180px';
+    element.scrollTop = element.scrollHeight;
+  });
+  try {
+    return await recordVisibleWindowsOutputOpen(handle, page, summary, showOutput);
+  } finally {
+    await timeline.evaluate(element => { element.style.removeProperty('padding-block-end'); });
+    await settleFrame(page);
+  }
+}
+
+async function recordVisibleWindowsOutputOpen(handle, page, summary, showOutput) {
   await summary.focus();
   await settleFrame(page);
   const area = await summary.evaluate(element => {
     const column = element.closest('.reading-column').getBoundingClientRect();
     const transcript = element.closest('.timeline').getBoundingClientRect();
+    const card = element.getBoundingClientRect();
+    if (card.top < transcript.top || card.bottom > transcript.bottom - 140) {
+      throw new Error('The closed output needs a visible heading and 140 pixels below it.');
+    }
     return { x: Math.ceil(column.left), y: Math.ceil(transcript.top),
-      width: Math.floor(Math.min(360, column.width - 2)), height: Math.floor(transcript.height - 2) };
+      width: Math.floor(Math.min(425, column.width - 2)), height: Math.floor(transcript.height - 2) };
   });
   const driver = windowsDesktopDriver(handle, area);
   try {
@@ -482,8 +501,8 @@ async function recordWindowsOutputOpen(app, page, summary, showOutput) {
       const { left, top, width, height } = range.getBoundingClientRect();
       return { left, top, right: left + width, bottom: top + height };
     });
-    assert.ok(text.left >= area.x && text.top >= area.y && text.bottom <= area.y + area.height &&
-      Math.min(160, text.right - text.left) <= area.x + area.width - text.left,
+    assert.ok(text.left >= area.x && text.right <= area.x + area.width &&
+      text.top >= area.y && text.bottom <= area.y + area.height,
       `Expected the first output line in the captured area: ${JSON.stringify({ text, area })}`);
     const expected = await driver.request('frame');
     const matched = changes.find(({ frame, shownAt }) => frame === expected && shownAt >= startedAt);
