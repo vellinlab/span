@@ -4836,6 +4836,33 @@ try {
     assert.deepEqual(artifactLayout, {
       visibleNameLines: 2, totalNameLines: 2, previewLabelHidden: true, fileType: 'image', iconClickable: true,
     }, 'At 200% the full filename wraps ahead of a compact preview action.');
+    await artifactProcess.focus();
+    await page.waitForFunction(() => document.activeElement.matches('.turn-process > button:focus-visible'));
+    const processPadding = await artifactProcess.evaluate(button => {
+      const bounds = button.getBoundingClientRect();
+      const title = button.querySelector('.card-title').getBoundingClientRect();
+      const chevron = button.querySelector('.card-chevron').getBoundingClientRect();
+      const process = button.parentElement.getBoundingClientRect();
+      const viewport = button.closest('.timeline').getBoundingClientRect();
+      const x = bounds.left + (title.left - bounds.left) / 2;
+      const y = bounds.top + bounds.height / 2;
+      return {
+        start: Math.round(title.left - bounds.left),
+        end: Math.round(bounds.right - chevron.right),
+        alignment: Math.round(title.left - process.left),
+        visible: bounds.left >= viewport.left && bounds.right <= viewport.right,
+        insetClickable: button.contains(document.elementFromPoint(x, y)),
+      };
+    });
+    assert.deepEqual(processPadding, { start: 6, end: 6, alignment: 0, visible: true, insetClickable: true },
+      'The focused elapsed-time disclosure has padding on both sides and keeps its text aligned at 200%.');
+    if (screenshot) {
+      const oldProcessPadding = await page.addStyleTag({ content: `
+        .turn-process button.card-heading { max-width: 100%; margin-inline-start: 0; padding-inline-start: 0; }
+      ` });
+      try { await captureZoomedWindow(page, '-delivered-artifact-before-200'); }
+      finally { await oldProcessPadding.evaluate(element => element.remove()); }
+    }
     await captureZoomedWindow(page, '-delivered-artifact-200');
     await delivered.locator('.artifact-result-icon').click();
     await previewedImage.waitFor();
