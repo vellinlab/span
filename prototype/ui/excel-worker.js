@@ -4,8 +4,11 @@ import parseSpreadsheetContents from 'span-excel-contents';
 import parseXml from 'span-excel-xml';
 import { serveOfficeDocument } from './office-worker.js';
 
+const maxColumns = 1024;
+
 function checkSpreadsheet(files) {
   let total = 0;
+  const columnNumbers = new Map();
   for (const [path, bytes] of Object.entries(files)) {
     if (!path.endsWith('.xml')) continue;
     const parser = new Parser();
@@ -14,7 +17,7 @@ function checkSpreadsheet(files) {
     let columns = 0;
     let worksheet;
     parser.on('openTag', (qualified, attributes, decode) => {
-      const name = qualified.split(':').at(-1);
+      const name = qualified.slice(qualified.lastIndexOf(':') + 1);
       worksheet ??= name === 'worksheet';
       if (!worksheet) return;
       if (name === 'row') {
@@ -25,11 +28,17 @@ function checkSpreadsheet(files) {
         const reference = decode(attributes().r ?? '');
         const match = /^([A-Z]+)([0-9]+)$/i.exec(reference);
         if (!match) return;
-        const column = [...match[1].toUpperCase()].reduce((value, letter) => value * 26 + letter.charCodeAt(0) - 64, 0);
+        const label = match[1];
+        let column = columnNumbers.get(label);
+        if (column === undefined) {
+          column = 0;
+          for (const letter of label.toUpperCase()) column = column * 26 + letter.charCodeAt(0) - 64;
+          if (column <= maxColumns) columnNumbers.set(label, column);
+        }
         columns = Math.max(columns, column);
         rows = Math.max(rows, Number(match[2]));
       }
-      if (rows > 100_000 || columns > 1024 || rows * columns + total > 2_000_000) {
+      if (rows > 100_000 || columns > maxColumns || rows * columns + total > 2_000_000) {
         throw new Error('工作簿超出表格预览的行列限制。');
       }
     });
