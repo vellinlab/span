@@ -271,6 +271,14 @@ ipcMain.handle('span:pdf-resource', async (event, kind, name) => {
   throw new Error('无效的 PDF 资源。');
 });
 
+function terminalRenderingMode(commandLine) {
+  const requested = commandLine.getSwitchValue('terminal-renderer');
+  if (requested === 'dom' || requested === 'webgl') return requested;
+  const softwareAngle = commandLine.getSwitchValue('use-gl') === 'angle' &&
+    ['swiftshader', 'swiftshader-webgl'].includes(commandLine.getSwitchValue('use-angle'));
+  return softwareAngle || commandLine.hasSwitch('disable-gpu') || commandLine.hasSwitch('disable-webgl') ? 'dom' : 'auto';
+}
+
 ipcMain.handle('span:workspace', (event, choose) => {
   if (!trusted(event)) throw new Error('无效的工作台请求。');
   if (!choose) return {
@@ -280,7 +288,7 @@ ipcMain.handle('span:workspace', (event, choose) => {
     windowsPty: process.platform === 'win32'
       ? { backend: 'conpty', buildNumber: Number(release().split('.')[2]) || undefined }
       : undefined,
-    terminalRenderer: app.commandLine.getSwitchValue('terminal-renderer') === 'dom' ? 'dom' : 'auto',
+    terminalRenderer: terminalRenderingMode(app.commandLine),
   };
   return dialog.showOpenDialog(window, { properties: ['openDirectory'] })
     .then(result => result.filePaths[0] ?? null);
