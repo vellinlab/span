@@ -1253,7 +1253,13 @@ async function check(binary, label, trial) {
       assert.ok(Math.abs(position - 28) <= 2, `Expected to start reading the reply at 28 pixels, observed ${position}.`);
     }
     const firstLink = following ? await transcript.getByRole('link', { name: '复核链接' }).elementHandle() : undefined;
-    if (following) await transcript.getByText('查看[后补引用][later]的链接。', { exact: true }).waitFor();
+    let originalParagraphs;
+    const paragraphs = heading.locator('xpath=..').locator(':scope > p');
+    if (following) {
+      await transcript.getByText('查看[后补引用][later]的链接。', { exact: true }).waitFor();
+      originalParagraphs = (await paragraphs.allTextContents()).slice(0, -1);
+      assert.equal(originalParagraphs.length, 145);
+    }
 
     const observation = await heading.evaluateHandle(element => {
       const parent = element.closest('.prose');
@@ -1369,6 +1375,10 @@ async function check(binary, label, trial) {
       await tailInView();
       assert.equal(await transcript.getByRole('link', { name: '后补引用' }).getAttribute('href'),
         'https://example.com/span/reference');
+      const completed = await paragraphs.allTextContents();
+      assert.deepEqual(completed.slice(0, 145), originalParagraphs, 'Stable Markdown keeps every original paragraph in order.');
+      assert.deepEqual(completed.slice(146, -1), Array.from({ length: 160 }, (_, index) =>
+        `追加记录 ${String(index + 1).padStart(3, '0')}。继续核对正在生成的结果。`));
       assert.ok(await firstLink.evaluate(element => element.isConnected));
       await firstLink.dispose();
     }
