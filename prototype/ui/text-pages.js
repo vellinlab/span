@@ -68,14 +68,30 @@ export function indexText(text, updateContext, previous) {
   return { text, pages, nextLine: start, lines };
 }
 
+// End each search at a tab, wide character, or at the current line break.
+const columnBreak = /[\t\n\u2e80-\uffff]/g;
+
 function lineWidth(text, start, end) {
   let width = 0;
-  for (let index = start; index < end; index++) {
-    const codePoint = text.codePointAt(index);
-    width += codePoint === 0x09 ? 4 - (width % 4) : codePoint >= 0x2e80 ? 2 : 1;
-    if (codePoint > 0xffff) index++;
+  while (start < end) {
+    // Paths and other runs of narrow characters contribute one column per code unit.
+    columnBreak.lastIndex = start;
+    const next = columnBreak.test(text) ? columnBreak.lastIndex - 1 : end;
+    if (next >= end) break;
+    width += next - start;
+    start = next;
+    if (text.charCodeAt(start) === 0x09) {
+      width += 4 - (width % 4);
+      start++;
+    } else {
+      // Walk a run of wide characters together and count surrogate pairs once.
+      do {
+        width += 2;
+        start += text.codePointAt(start) > 0xffff ? 2 : 1;
+      } while (start < end && text.charCodeAt(start) >= 0x2e80);
+    }
   }
-  return width;
+  return width + end - start;
 }
 
 function lineEnd(text, next) {
