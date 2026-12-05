@@ -246,6 +246,20 @@ def trace_sidebar_drag(app, browser, chromium_roles, origin):
     }
 
 
+def measure_wheel_burst(delivered, expected, inputs):
+    expected_delta = sum(event["deltaY"] for event in expected)
+    delivered_delta = sum(event["deltaY"] for event in delivered)
+    units = {(event["deltaMode"], event["direction"]) for event in expected}
+    correct = (
+        len(inputs) == len(expected)
+        and len(units) == 1
+        and all((event["deltaMode"], event["direction"]) in units for event in delivered)
+        and math.isclose(delivered_delta, expected_delta, rel_tol=0, abs_tol=.001)
+    )
+    return {"events": delivered, "expected_delta": expected_delta, "delivered_delta": delivered_delta,
+            "correct_input": correct}
+
+
 def trace_scroll(app, browser, chromium_roles, area):
     x, y, width, height = area
     display_pid = int(os.environ["SPAN_TEST_DISPLAY_PID"])
@@ -327,6 +341,8 @@ def trace_scroll(app, browser, chromium_roles, area):
     calibration = browser_trace("finish")["events"]
     assert [entry["direction"] for entry in calibration] == directions
     offsets = [entry["top"] for entry in calibration]
+    burst_inputs = {direction: [entry for entry in calibration if entry["direction"] == direction][:3]
+                    for direction in (-1, 1)}
     assert all((right - left) * direction > 0 for left, right, direction in
                zip([calibration_top, *offsets], offsets, directions)), "Scroll calibration must reach each next offset"
     assert all(left != right for left, right in zip([initial, *reference], reference)), "Scroll calibration must move visible text"
@@ -362,15 +378,18 @@ def trace_scroll(app, browser, chromium_roles, area):
             top = browser_trace("start")["top"]
             time.sleep(.18)
             assert pixels() == initial, "The wheel burst must start on the calibrated pixels."
+            event_count = 0
             for direction, target, target_top in ((-1, reference[2], offsets[2]), (1, initial, calibration_top)):
                 _, observed = observe_wheel(direction, target, count=3)
                 state = browser_trace("finish")
-                delivered = state["events"][-3:]
-                assert [entry["direction"] for entry in delivered] == [direction] * 3
-                assert (state["top"] - top) * direction > 0 and observed["pixel_changes"] > 0
-                bursts.append({**observed, "scroll_top": state["top"], "expected_scroll_top": target_top,
-                               "correct_offset": abs(state["top"] - target_top) <= 1,
-                               "correct_pixels": pixels() == target})
+                delivered = state["events"][event_count:]
+                event_count = len(state["events"])
+                # Chromium can combine physical wheel inputs before dispatching to the page.
+                burst = measure_wheel_burst(delivered, burst_inputs[direction], observed["dispatch_offsets_ms"])
+                moved = (state["top"] - top) * direction > 0
+                bursts.append({**observed, **burst, "scroll_top": state["top"], "expected_scroll_top": target_top,
+                               "correct_offset": moved and abs(state["top"] - target_top) <= 1,
+                               "correct_pixels": observed["pixel_changes"] > 0 and pixels() == target})
                 top = state["top"]
     finally:
         screen.damage_destroy(watched)
@@ -697,9 +716,9 @@ if WIDGET_SOCKET in ("--scroll-trace", "--terminal-resize-draw-scroll"):
         print(json.dumps({key: value for key, value in run.items() if key != "samples"}), flush=True)
     if any(run["matched"] < 30 for run in report["runs"]):
         raise SystemExit("Too few scrolls reached the calibrated offset and pixels.")
-    if any(not (burst["correct_offset"] and burst["correct_pixels"])
+    if any(not (burst["correct_input"] and burst["correct_offset"] and burst["correct_pixels"])
            for run in report["runs"] for burst in run["bursts"]):
-        raise SystemExit("A wheel burst settled on a different offset or desktop frame.")
+        raise SystemExit("A wheel burst did not match the input amount, scroll offset and desktop pixels.")
     paths = [[entry["expected_scroll_top"] - run["initial_scroll_top"] for entry in run["samples"]]
              for run in report["runs"]]
     if any(abs(offset - reference) > 1 for path in paths[1:] for offset, reference in zip(path, paths[0])):
