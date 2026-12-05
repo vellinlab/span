@@ -14,6 +14,11 @@ const groupedPrefixByExpansion = new WeakMap();
 const summaryTailsByRow = new WeakMap();
 const summaryRevisionsByRows = new WeakMap();
 const summaryPreviewLength = 240;
+const positionUpdateLimit = 128;
+
+function getPositions(index, key) {
+  return index.recent?.get(key) ?? index.base.get(key);
+}
 
 export function delegatedMembers(rows) {
   let members = membersByRows.get(rows);
@@ -31,7 +36,7 @@ export function delegatedMembers(rows) {
 export function turnReasoning(rows, turnId) {
   if (!turnId) return;
   const positions = positionsByRows.get(rows);
-  return positions ? rows[positions.get(reasoningPositionsKey(turnId))?.at(-1)]
+  return positions ? rows[getPositions(positions, reasoningPositionsKey(turnId))?.at(-1)]
     : rows.findLast(row => row.turnId === turnId && row.kind === 'reasoning' && row.preview);
 }
 
@@ -40,7 +45,7 @@ export function turnReasoningRows(rows, turnId) {
   if (cached && cached.turnId === turnId) return cached.details;
   const positions = positionsByRows.get(rows);
   const details = positions
-    ? (positions.get(reasoningPositionsKey(turnId)) ?? []).map(index => rows[index])
+    ? (getPositions(positions, reasoningPositionsKey(turnId)) ?? []).map(index => rows[index])
     : rows.filter(row => row.turnId === turnId && row.kind === 'reasoning' && row.preview);
   reasoningViewByRows.set(rows, { turnId, details });
   return details;
@@ -742,34 +747,34 @@ export function applyTimeline(previous, events) {
 
 function reduceTimeline(previous, apply, events) {
   let rows = previous;
-  let index = positionsByRows.get(previous);
-  let ownsIndex = !index;
-  if (!index) {
-    index = new Map();
+  const previousIndex = positionsByRows.get(previous);
+  const base = previousIndex?.base ?? new Map();
+  if (!previousIndex) {
     previous.forEach((row, position) => {
       if (row.optimistic) return;
       const key = row.itemKey ?? row.key;
-      const indexes = index.get(key);
+      const indexes = base.get(key);
       if (indexes) indexes.push(position);
-      else index.set(key, [position]);
+      else base.set(key, [position]);
       if (row.kind === 'reasoning' && row.preview) {
         const reasoning = reasoningPositionsKey(row.turnId);
-        const indexes = index.get(reasoning);
+        const indexes = base.get(reasoning);
         if (indexes) indexes.push(position);
-        else index.set(reasoning, [position]);
+        else base.set(reasoning, [position]);
       }
     });
   }
-  // Existing rows retain their positions during streaming. Copy the index only
-  // when adding a position so concurrent reductions can reuse the same input.
+  // Share the saved index between revisions and copy only recent changes.
+  // Compact it periodically so each lookup checks at most two maps.
+  let recent;
   const positions = {
-    get: key => index.get(key),
+    get: key => (recent ?? previousIndex?.recent)?.get(key) ?? base.get(key),
     set(key, indexes) {
-      if (!ownsIndex) {
-        index = new Map(index);
-        ownsIndex = true;
+      if (!previousIndex) {
+        base.set(key, indexes);
+        return;
       }
-      index.set(key, indexes);
+      (recent ??= new Map(previousIndex.recent)).set(key, indexes);
     },
   };
   const layout = layoutByRows.get(previous);
@@ -817,7 +822,15 @@ function reduceTimeline(previous, apply, events) {
     },
   };
   apply(state);
-  positionsByRows.set(rows, index);
+  if (!recent) {
+    positionsByRows.set(rows, previousIndex ?? { base });
+  } else if (recent.size < positionUpdateLimit) {
+    positionsByRows.set(rows, { base, recent });
+  } else {
+    const compacted = new Map(base);
+    for (const [key, indexes] of recent) compacted.set(key, indexes);
+    positionsByRows.set(rows, { base: compacted });
+  }
   if (rows === previous) return previous;
   if (reasoningView) reasoningViewByRows.set(rows, reasoningView);
   const mergedGroups = groupingChangedAt === Infinity ? groups : refreshActivityGroups(groups, rows, groupingChangedAt);

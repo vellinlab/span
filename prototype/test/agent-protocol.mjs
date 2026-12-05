@@ -1376,6 +1376,25 @@ test('timeline updates can branch from the same rows without sharing new positio
   assert.deepEqual(continued.map(row => row.text), ['Start', 'B', 'C', '?']);
 });
 
+test('large batches retain live item positions and leave earlier revisions intact', () => {
+  const update = (id, text) => ({ kind: 'delta', delta: { turnId: 'live', kind: 'command', id, text } });
+  const summary = (id, text) => ({ kind: 'delta', delta: { turnId: 'live', kind: 'reasoning', id, section: 0, text } });
+  const saved = applyTimeline([], [update('saved', 'Old')]);
+  const prior = applyTimeline(saved, [update('first', 'First'), summary('earlier', 'Reading')]);
+  const commands = Array.from({ length: 160 }, (_, index) => update(`command-${index}`, 'New'));
+  const batch = applyTimeline(prior, [...commands, summary('latest', 'Verifying')]);
+  const updated = applyTimeline(batch, [update('saved', '!'), update('first', '!'), update('command-159', '!')]);
+  const branch = applyTimeline(prior, [update('command-159', 'Separate')]);
+
+  assert.equal(updated.length, batch.length);
+  assert.deepEqual(updated.filter(row => row.kind === 'command').slice(0, 2).map(row => row.text), ['Old!', 'First!']);
+  assert.equal(updated.find(row => row.id === 'command-159').text, 'New!');
+  assert.equal(batch.find(row => row.id === 'command-159').text, 'New');
+  assert.equal(branch.at(-1).text, 'Separate');
+  assert.deepEqual(turnReasoningRows(prior, 'live').map(row => row.preview), ['Reading']);
+  assert.deepEqual(turnReasoningRows(updated, 'live').map(row => row.preview), ['Reading', 'Verifying']);
+});
+
 test('late fragments leave the completed transcript and its layout unchanged', () => {
   const message = { kind: 'message', id: 'message', turnId: 't', text: 'Answer' };
   const reasoning = { kind: 'reasoning', id: 'summary', turnId: 't', sections: ['Summary'] };

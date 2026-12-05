@@ -1801,7 +1801,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .runtime-picker-content { padding: 8px; overflow: auto; scrollbar-width: thin; }
 .runtime-picker-toolbar {
   display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr) 26px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
   gap: 5px;
   align-items: center;
 }
@@ -1817,31 +1817,40 @@ button.transcript-jump:is(:hover, :focus-visible) {
 }
 .runtime-speed {
   grid-column: 1;
-  max-width: 76px;
+  justify-self: start;
+  max-width: min(76px, 100%);
   color: var(--muted);
   background: #ffffff09;
   font-size: var(--text-meta);
 }
 .runtime-speed[aria-pressed="true"] { color: var(--accent); background: #c2dbc927; }
-.runtime-model { grid-column: 2; justify-content: center; font-weight: 600; }
+.runtime-model { grid-column: 2; justify-content: center; text-align: center; font-weight: 600; }
 .runtime-model svg, .runtime-dismiss { color: var(--muted); }
 .runtime-dismiss { grid-column: 3; }
-:is(.runtime-speed, .runtime-model) > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runtime-picker-toolbar .runtime-dismiss { justify-self: end; }
+.runtime-speed > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runtime-model > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 .runtime-effort {
-  margin-block-start: 7px;
-  padding: 6px 7px 4px;
-  border-radius: 8px;
-  background: #0000001f;
+  margin-block-start: 4px;
+  padding-inline: 4px;
 }
 .runtime-effort-heading {
   display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding-inline: 2px;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
   color: var(--secondary);
   font-size: var(--text-meta);
+  text-align: center;
 }
-.runtime-effort-heading strong { color: var(--accent); font-weight: 600; }
+.runtime-effort-heading > span { flex: none; }
+.runtime-effort-heading strong { min-width: 0; overflow-wrap: anywhere; color: var(--accent); font-weight: 600; }
 .runtime-effort-heading small { margin-inline-start: 5px; color: var(--muted); font-size: inherit; font-weight: 400; }
 .runtime-effort-rail { --effort-thumb-size: 14px; position: relative; }
 .runtime-effort-marks {
