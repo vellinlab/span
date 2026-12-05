@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { agentBackends, sessionKey, sessionTitle } from './agent.js';
 import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, ComposerContext, ComposerPermission,
-  ComposerRuntime, GoalStrip, SidebarQuota } from './agent-controls.jsx';
+  ComposerRuntime, GoalStrip, nextSpeedTier, SidebarQuota } from './agent-controls.jsx';
 import { contextWindow } from './usage.js';
 import { canvasDirty, CanvasEditor, CanvasTabs, useCanvas } from './canvas.jsx';
 import { memberName } from './agent-members.jsx';
@@ -248,11 +248,12 @@ function App() {
   const contextPercent = contextUsedPercent === undefined ? undefined : Math.round(contextUsedPercent);
   const accountPanel = panel?.usageScope === 'account';
   const model = selectedModel();
+  const fastTier = model?.tiers.find(item => item.id === 'priority' || item.id === 'fast');
   const suggestions = suggesting && !files.length && !panel && !interaction && draft.startsWith('/') && !draft.includes('\n')
     ? commandSuggestions(commands, draft, {
       '/model': model?.label,
       '/reasoning': model?.efforts.find(effort => effort.id === (work.options.effort ?? model.defaultEffort))?.label,
-      '/fast': work.options.tier === 'priority' || work.options.tier === 'fast' ? '已开启' : undefined,
+      '/fast': fastTier && (work.options.tier ?? model.defaultTier) === fastTier.id ? '已开启' : undefined,
       '/plan': work.options.mode === 'plan' ? '已开启' : undefined,
       '/compact': contextPercent === undefined ? undefined : `上下文 ${contextPercent}%`,
       '/pin': session?.pinned ? '取消置顶' : undefined,
@@ -979,9 +980,8 @@ function App() {
         work.setOptions(options => ({ ...options, effort: args }));
         return true;
       case '/fast': {
-        const tier = selectedModel()?.tiers.find(item => item.id === 'priority' || item.id === 'fast');
-        if (!tier) { showPanel(work.models.length ? 'compute' : 'settings'); return true; }
-        work.setOptions(options => ({ ...options, tier: options.tier === tier.id ? 'default' : tier.id }));
+        if (!fastTier) { showPanel(work.models.length ? 'compute' : 'settings'); return true; }
+        work.setOptions(options => ({ ...options, tier: nextSpeedTier(model, options.tier, fastTier.id) }));
         return true;
       }
       case '/plan': {
