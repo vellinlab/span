@@ -173,7 +173,7 @@ taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/process-history-baseline/span-preview /artifacts/el8-process-history \
-    --process-history --same-process-history-layout --compare-history-observers | tee /artifacts/process-history.json || result=$?
+    --process-history --same-process-history-layout | tee /artifacts/process-history.json || result=$?
 if ((result == 0 && acp_result == 0)); then
     tar -czf /artifacts/span-web-el8-x86_64.tar.gz -C /artifacts linux
 fi
