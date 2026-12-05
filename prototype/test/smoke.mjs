@@ -3864,6 +3864,31 @@ try {
     await quickModel.press('Enter');
     assert.ok(await longModelChoice.evaluate(option => option === document.activeElement && option.getAttribute('aria-selected') === 'true'));
     await captureZoomedWindow(page, '-composer-models-split-125');
+    await modelChoices.getByRole('option', { name: 'Fixture Tool-Using Agent Fast Context', exact: true }).click();
+    const fastModelCard = await modelCardLayout();
+    const oldFastModelColumns = await page.addStyleTag({ content: `
+      .runtime-picker-toolbar:has(> .runtime-speed[aria-pressed]) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+      }
+      .runtime-speed[aria-pressed] { width: auto; justify-content: normal; padding-inline: 6px; }
+      .runtime-speed[aria-pressed] > span { display: inline; }
+    ` });
+    try {
+      const oldFastModelCard = await modelCardLayout();
+      assert.ok(fastModelCard.width >= oldFastModelCard.width + 32 && fastModelCard.lines <= 2 && fastModelCard.fullNameVisible,
+        `The Fast toggle leaves room for the full model name at 125%: ${JSON.stringify({ oldFastModelCard, fastModelCard })}`);
+      console.log(`Fast model card at 125%: ${JSON.stringify({ oldFastModelCard, fastModelCard })}`);
+      await captureZoomedWindow(page, '-composer-runtime-fast-before-125');
+    } finally {
+      await oldFastModelColumns.evaluate(element => element.remove());
+    }
+    await captureZoomedWindow(page, '-composer-runtime-fast-125');
+    await quickSpeed.press('Space');
+    assert.equal(await quickSpeed.getAttribute('aria-pressed'), 'true');
+    assert.equal(await quickSpeed.getAttribute('title'), 'Fast 速度');
+    await quickSpeed.press('Space');
+    assert.equal(await quickSpeed.getAttribute('aria-pressed'), 'false');
+    await quickModel.press('Enter');
     await page.keyboard.press('Home');
     await page.keyboard.press('Enter');
     await closeCompute.press('Escape');
