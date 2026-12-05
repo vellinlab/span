@@ -375,21 +375,27 @@ try {
     console.log('Verified moving, maximizing and restoring the window using the integrated title bar.');
   }
   const historyBeforeScroll = Number(await transcript.getAttribute('data-items'));
-  await transcript.evaluate(element => { element.scrollTop = 240; });
   try {
-    // Let resize and scroll observers settle above the history threshold before using the wheel.
+    const point = await transcript.evaluate(element => {
+      const area = element.getBoundingClientRect();
+      const left = area.left + element.clientLeft;
+      const column = element.querySelector('.reading-column').getBoundingClientRect();
+      // Use the gutter so a command or diff card cannot consume the wheel input.
+      const x = Math.floor((left + column.left) / 2);
+      const y = area.top + Math.min(150, area.height / 2);
+      if (document.elementFromPoint(x, y) !== element) throw new Error('The history wheel target is covered.');
+      return { x, y };
+    });
+    await page.mouse.move(point.x, point.y);
+    const approach = await transcript.evaluate(element => Math.round(240 - element.scrollTop));
+    assert.ok(approach < 0, 'History opens below the pagination threshold.');
+    // The first wheel leaves follow mode even if the native window has just been restored.
+    await page.mouse.wheel(0, approach);
     await page.waitForFunction(() => {
       const timeline = document.querySelector('[data-testid="transcript"]');
       return timeline?.dataset.readingHistory === 'true' && timeline.scrollTop >= 160 && timeline.scrollTop <= 320;
     });
-    const point = await transcript.evaluate(element => {
-      const area = element.getBoundingClientRect();
-      const x = area.left + area.width / 2;
-      const y = area.top + Math.min(150, area.height / 2);
-      if (!element.contains(document.elementFromPoint(x, y))) throw new Error('The history wheel target is covered.');
-      return { x, y };
-    });
-    await page.mouse.move(point.x, point.y);
+    assert.equal(Number(await transcript.getAttribute('data-items')), historyBeforeScroll);
     await page.mouse.wheel(0, -420);
     await page.waitForFunction(previous =>
       Number(document.querySelector('[data-testid="transcript"]').dataset.items) >= previous + 20, historyBeforeScroll);
