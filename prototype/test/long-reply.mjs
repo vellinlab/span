@@ -523,12 +523,13 @@ async function prepareInputSampling(app, page, composer, area, desktop, measureE
   }, { append, expected: append ? inserted : removed });
   const input = append => desktop?.observeInput ? desktop.observeInput(append ? 'MMW' : 'MM', () => sendInput(append)) : sendInput(append);
   const continuousDesktop = desktop && !desktop.observeInput;
-  // Verify both paint events and exact pixels before recording timed inputs.
+  // Verify each warmup edit before sending the next one. The timed run uses the scheduled cadence.
   if (continuousDesktop) await desktop.request('observe');
   await input(true);
+  if (continuousDesktop) assert.equal((await desktop.request('wait 1')).value, 'MMW');
   await input(false);
   if (continuousDesktop) {
-    await settleFrame(page);
+    assert.equal((await desktop.request('wait 2')).value, 'MM');
     const warmup = await desktop.request('finish');
     assert.deepEqual(warmup.edits.map(edit => edit.value), ['MMW', 'MM']);
   }
