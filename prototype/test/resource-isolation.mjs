@@ -856,9 +856,36 @@ class IncompleteMemoryTrace extends Error {
   }
 }
 
+async function streamedTerminalMarker(app, page) {
+  await page.locator('.xterm-helper-textarea').focus();
+  await page.keyboard.type(String.raw`n=0; while :; do printf '\033[48;2;190;55;80m                        \033[0m span-bench-%04d\n' "$n"; n=$((n+1)); sleep .055; done`);
+  await page.keyboard.press('Enter');
+  const bounds = await page.locator('.terminal-canvas').boundingBox();
+  const area = { x: Math.ceil(bounds.x), y: Math.ceil(bounds.y),
+    width: Math.min(240, Math.floor(bounds.width)), height: Math.floor(bounds.height) };
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const count = await app.evaluate(async ({ BrowserWindow }, area) => {
+      const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage(area);
+      const pixels = image.toBitmap();
+      let matches = 0;
+      for (let index = 0; index < pixels.length; index += 4) {
+        if (pixels[index + 2] >= 160 && pixels[index + 1] >= 35 && pixels[index + 1] <= 70 &&
+            pixels[index] >= 55 && pixels[index] <= 105) matches++;
+      }
+      return matches;
+    }, area);
+    if (count > 100) return count;
+    await delay(120);
+  }
+  throw new Error('The terminal stream did not paint its color marker.');
+}
+
 async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
   const tracePath = reportPath.replace(/\.json$/, `-${variant}-memory-trace.json`);
   const stages = [];
+  const softwareRenderer = variant.startsWith('swiftshader-') ? variant.slice('swiftshader-'.length) : undefined;
+  let terminalMarkerPixels;
+  let graphics;
   const capture = async stage => {
     const { renderer, dom, usedHeapBytes, terminalElements } = await snapshot(app, page, cdp, pid);
     // The diagnostic GC happens explicitly at the end, after the normal samples.
@@ -884,10 +911,20 @@ async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
     await capture('before-terminal');
     const fit = variant === 'fixed-grid' ? await watchTerminalFit(page) : undefined;
     await openTerminal();
-    await terminalLine(page, "printf '%s_%s\\n' resources ready", 'resources_ready');
+    if (softwareRenderer) {
+      await page.locator(`.terminal-canvas[data-renderer="${softwareRenderer}"]`).waitFor();
+      graphics = await app.evaluate(async ({ app }) => (await app.getGPUInfo('complete')).auxAttributes?.glRenderer);
+      assert.match(graphics ?? '', /SwiftShader/i);
+    } else {
+      await terminalLine(page, "printf '%s_%s\\n' resources ready", 'resources_ready');
+    }
     if (fit) assert.equal(await fit.evaluate(observer => observer.restore()), 1);
     await settle(page);
     await capture('open-idle');
+    if (softwareRenderer) {
+      terminalMarkerPixels = await streamedTerminalMarker(app, page);
+      await capture('stream-primed');
+    }
     sizes = await reflow(page, app, undefined, capture, fit);
     await fit?.dispose();
     await page.getByRole('button', { name: '关闭终端' }).click();
@@ -932,7 +969,7 @@ async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
     // JSON export may assign its own trace IDs. Match the explicitly requested dumps by time.
     stages[index].traceEvent = { id: dump.id, timestampUs: dump.ts };
   }
-  return { variant, rendererPid: pid, tracePath, sizes, stages };
+  return { variant, rendererPid: pid, tracePath, sizes, stages, graphics, terminalMarkerPixels };
 }
 
 async function trial(workload, variant, executable, recordEcho, saveImage) {
@@ -940,9 +977,11 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
   let app;
   let interactionWatchdog;
   try {
+    const terminalArgs = variant.startsWith('swiftshader-')
+      ? ['--use-gl=angle', '--use-angle=swiftshader', `--terminal-renderer=${variant.slice('swiftshader-'.length)}`]
+      : ['--disable-gpu', '--terminal-renderer=dom', ...(linux ? ['--disable-webgl'] : [])];
     app = await electron.launch({ executablePath: executable,
-      args: ['--demo', '--force-device-scale-factor=1', '--disable-gpu', '--terminal-renderer=dom',
-        ...(linux ? ['--no-sandbox', '--disable-webgl'] : [])],
+      args: ['--demo', '--force-device-scale-factor=1', ...terminalArgs, ...(linux ? ['--no-sandbox'] : [])],
       env: { ...process.env, SPAN_PREVIEW_PROFILE: profile,
         ...(workload === 'revisit' && { SPAN_PREVIEW_MARKDOWN_REVISIT: '1' }) },
     });
@@ -1035,6 +1074,29 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
   }
 }
 
+async function memoryTrial(variant) {
+  try {
+    return await trial('reflow-memory', variant, binary);
+  } catch (error) {
+    if (!(error instanceof IncompleteMemoryTrace)) throw error;
+    const incompleteTracePath = error.tracePath.replace(/\.json$/, '-incomplete.json');
+    await rename(error.tracePath, incompleteTracePath);
+    console.warn(`${error.message}; retained ${incompleteTracePath} and repeating the diagnostic in a fresh process.`);
+    const sample = await trial('reflow-memory', variant, binary);
+    return { ...sample, incompleteTracePath };
+  }
+}
+
+if (baselineBinary === '--terminal-renderer-trace') {
+  assert.ok(linux, 'The terminal allocator trace uses the EL8 software-rendered fixture.');
+  const trials = [];
+  for (const variant of ['swiftshader-dom', 'swiftshader-webgl']) {
+    trials.push(await memoryTrial(variant));
+    await writeFile(reportPath, JSON.stringify({ platform: process.platform, trials }, null, 2) + '\n');
+  }
+  process.exit(0);
+}
+
 const report = {
   platform: process.platform, osRelease: release(), availableCpus: availableParallelism(), terminalRenderer: 'dom',
   window: initialSize, coveredWindow: coveredSize, activeWindowMs,
@@ -1079,18 +1141,7 @@ for (const workload of ['idle', 'output', 'scroll', 'revisit', 'files', 'reflow-
 if (linux && reflowBaseline) {
   report.reflowMemory = [];
   for (const variant of ['changing-grid', 'fixed-grid']) {
-    let sample;
-    try {
-      sample = await trial('reflow-memory', variant, binary);
-    } catch (error) {
-      if (!(error instanceof IncompleteMemoryTrace)) throw error;
-      const incompleteTracePath = error.tracePath.replace(/\.json$/, '-incomplete.json');
-      await rename(error.tracePath, incompleteTracePath);
-      console.warn(`${error.message}; retained ${incompleteTracePath} and repeating the diagnostic in a fresh process.`);
-      sample = await trial('reflow-memory', variant, binary);
-      sample.incompleteTracePath = incompleteTracePath;
-    }
-    report.reflowMemory.push(sample);
+    report.reflowMemory.push(await memoryTrial(variant));
     await publish();
   }
 }
