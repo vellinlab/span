@@ -3832,10 +3832,17 @@ try {
     await captureZoomedWindow(page, '-composer-runtime-split-125');
     await closeCompute.press('Escape');
     await compute.waitFor({ state: 'detached' });
-    assert.ok(await splitModel.evaluate(name => name.clientWidth > 24 && name.scrollWidth > name.clientWidth));
-    assert.ok(await runtime.locator('.composer-effort').evaluate(effort => effort.clientWidth > 0
-      && effort.scrollWidth > effort.clientWidth && effort.getBoundingClientRect().right <= effort.parentElement.getBoundingClientRect().right));
+    assert.ok(await runtime.evaluate(button => {
+      const model = button.querySelector('.composer-model-name').getBoundingClientRect();
+      const effort = button.querySelector('.composer-effort').getBoundingClientRect();
+      const bounds = button.getBoundingClientRect();
+      const attach = button.closest('.composer-bar').querySelector('.composer-attach').getBoundingClientRect();
+      return model.width > 80 && effort.width === model.width && effort.left === model.left
+        && model.bottom <= effort.top && effort.bottom <= bounds.bottom && effort.right <= bounds.right
+        && Math.abs(bounds.height - attach.height) <= 1;
+    }), 'The split composer gives the model and effort separate lines in one toolbar-height button.');
     assert.equal(await runtime.getAttribute('title'), `${longModelName} · 推理 Extended Multi-Stage Context Analysis`);
+    await captureZoomedWindow(page, '-composer-runtime-trigger-split-125');
     await runtime.press('Enter');
     await quickModel.press('Enter');
     assert.ok(await longModelChoice.evaluate(option => option === document.activeElement && option.getAttribute('aria-selected') === 'true'));
