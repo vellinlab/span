@@ -47,8 +47,12 @@ async function verifyPreview(app, page, variant, trialNumber) {
     const referenceLine = rows.locator('.hljs-keyword').nth(239);
     await referenceLine.waitFor();
     assert.equal(await rows.count(), rowCount);
-    const layout = await rows.first().evaluate(line => getComputedStyle(line).display);
-    assert.equal(layout, variant === 'baseline' ? 'grid' : 'flex');
+    const layout = await rows.first().evaluate(line => {
+      const style = getComputedStyle(line);
+      if (style.display !== 'grid') throw new Error(`Expected a grid, got ${style.display}.`);
+      return style.gridTemplateColumns.startsWith('subgrid') ? 'subgrid' : 'grid';
+    });
+    assert.equal(layout, variant === 'baseline' ? 'grid' : 'subgrid');
 
     // Verify the copy event across multiple source lines, including CRLF, CJK, and tab indentation.
     await code.evaluate(element => {
@@ -190,7 +194,11 @@ const trials = [];
 for (const variant of ['baseline', 'candidate', 'candidate', 'baseline']) {
   trials.push(await run(variant === 'baseline' ? baseline : candidate, variant, trials.length));
 }
-console.log(JSON.stringify({ platform: process.platform, baselineCommit, candidateCommit, trials }, null, 2));
+const report = JSON.stringify({ platform: process.platform, baselineCommit, candidateCommit, trials }, null, 2);
+await new Promise(resolve => process.stdout.write(report + '\n', resolve));
+for (const trial of trials) {
+  assert.ok(trial.readingLines.every(line => line === 240), `The reading line moved on ${trial.variant}: ${trial.readingLines}.`);
+}
 for (const trial of trials.slice(1)) {
   assert.deepEqual(trial.frames, trials[0].frames, `The wrapped source geometry and visible pixels changed on ${trial.variant}.`);
 }
