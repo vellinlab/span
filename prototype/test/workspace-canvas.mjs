@@ -796,6 +796,35 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await canvasTabs.getByRole('button', { name: '报告.pdf', exact: true }).click();
   await secondPage.waitFor();
   assert.ok(Math.abs(await pdfReader.evaluate(reader => reader.scrollTop) - pinnedPdfTop) <= 1);
+  const pdfTabSize = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const size = window.getContentSize();
+    window.setContentSize(size[0], 600);
+    return size;
+  });
+  try {
+    await page.waitForFunction(() => Math.abs(innerHeight * 1.25 - 600) <= 2);
+    const before = await pdfReadingFrame(true);
+    assert.ok(before.scrollTop > 0 && Math.abs(before.offset - before.inset) <= 1, JSON.stringify(before));
+    await checkPdfRasterReleased(() => canvasTabs.getByRole('button', { name: '数据.xlsx', exact: true }).click());
+    await grid.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
+    await grip.press('Home');
+    await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+    await canvasTabs.getByRole('button', { name: '报告.pdf', exact: true }).click();
+    await secondPage.waitFor();
+    const reopened = await pdfReadingFrame(false);
+    assert.ok(before.canvasWidth - reopened.canvasWidth > 40 &&
+      reopened.scrollRange > before.scrollTop * reopened.canvasHeight / before.canvasHeight,
+    `The narrower PDF can scroll to the original page position: ${JSON.stringify({ before, reopened })}`);
+    console.log(`Pinned PDF reading position after resizing on another tab: ${JSON.stringify({ before, reopened })}`);
+    assert.ok(Math.abs(reopened.offset - before.offset) <= 1,
+      'Reopening the pinned PDF at another width retains the same page line.');
+    await captureZoomed('-pdf-reopened-narrow-125');
+    await grip.dblclick();
+  } finally {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), pdfTabSize);
+    await page.waitForFunction(height => Math.abs(innerHeight * 1.25 - height) <= 2, pdfTabSize[1]);
+  }
   await checkPdfRasterReleased(() => preview.getByRole('button', { name: '关闭预览', exact: true }).click());
   await preview.getByRole('cell', { name: '第二张工作表', exact: true }).waitFor();
   assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [left, top]);

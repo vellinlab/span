@@ -14,10 +14,17 @@ const languages = {
   dockerfile: 'dockerfile', makefile: 'makefile',
 };
 
+function fittedPdfHeight(reader) {
+  return reader.matches('.pdf-page[data-fit="width"]')
+    ? reader.querySelector('.pdf-paper > canvas')?.getBoundingClientRect().height : undefined;
+}
+
 export function previewPosition(reader) {
   const { scrollTop: top, scrollLeft: left } = reader;
   const position = { top, left };
   if (!top) return position;
+  const pdfHeight = fittedPdfHeight(reader);
+  if (pdfHeight) return { ...position, pdfHeight };
   const viewportTop = reader.getBoundingClientRect().top;
   const code = reader.querySelector(':scope > .code-file > code');
   const wrap = code?.parentElement.hasAttribute('data-wrap');
@@ -51,7 +58,11 @@ export function previewScrollPosition(event) {
   return position;
 }
 
-export function restorePreviewPosition(reader, { top, left, anchor }) {
+export function restorePreviewPosition(reader, { top, left, anchor, pdfHeight }) {
+  if (pdfHeight) {
+    const height = fittedPdfHeight(reader);
+    if (height) top *= height / pdfHeight;
+  }
   if (anchor) {
     const code = reader.querySelector(':scope > .code-file > code');
     const wrap = code?.parentElement.hasAttribute('data-wrap');

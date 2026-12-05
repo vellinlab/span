@@ -10,7 +10,7 @@ class PdfResources {
   }
 }
 
-export default function PdfPreview({ data, view, update, scroll, onScroll, onReady }) {
+export default function PdfPreview({ data, view, update, scroll, pinnedTab, onReady }) {
   const pageNumber = view.page ?? 1;
   const fitPage = view.pdfFit === 'page';
   const [pdf, setPdf] = useState(null);
@@ -194,7 +194,6 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
         saved.actualTop = top;
       }
     }
-    onScroll?.(event);
   }
   return <div className="pdf-preview">
     {pdf && <div className="document-toolbar pdf-toolbar">
@@ -213,7 +212,7 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
         <option value="page">整页适应</option>
       </select>
     </div>}
-    <div className="pdf-page" ref={scroll} data-fit={fitPage ? 'page' : 'width'}
+    <div className="pdf-page" ref={scroll} data-fit={fitPage ? 'page' : 'width'} data-pinned-reading-tab={pinnedTab}
       onScroll={rendered ? rememberScroll : undefined} tabIndex={0}
       role="region" aria-label="PDF 页面" aria-busy={rendering || undefined}>
       {error ? <p role="alert">{error}</p> : !paintedPage && <p role="status">正在渲染 PDF…</p>}
