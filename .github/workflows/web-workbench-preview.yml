@@ -22,7 +22,7 @@ env:
   FOLLOWING_REPLY_BASELINE: 28b8963cefc13f084686e0d29127ee4232f4f824
   REASONING_BASELINE: c265e68c8f3435cc8e7ef2c1e8f2ea8723fbe8f9
   STREAMING_OUTPUT_BASELINE: 13b84174e13c50c9f17abb3ac50bd353e8115305
-  PROCESS_HISTORY_BASELINE: 5626dc2111788dcc02a76f4e82d9ebbe1eaab1e5
+  PROCESS_HISTORY_BASELINE: 4831a120a0e87148987b2981a010481ecef0852e
   STARTUP_LOADING_BASELINE: 1e852ca2cd02b03ca57003a0a49bf5b9dfbf3a8c
   MARKDOWN_SCROLL_BASELINE: 26f7e71c81c871da8ba9c2210d3af5a81242b3a1
   TERMINAL_REFLOW_BASELINE: 465237544508957d7b634bce14338777ab3b2ccc
@@ -403,7 +403,7 @@ jobs:
           node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-reasoning-index" --reasoning-index \
             | tee windows-workbench-reasoning-index.json || transcript_result=$?
           node prototype/test/long-reply.mjs "$binary" "$PWD/process-history-baseline/span-preview.exe" \
-            "$PWD/windows-workbench-process-history" --process-history --same-process-history-layout \
+            "$PWD/windows-workbench-process-history" --process-history --same-process-history-layout --repeat-process-history \
             | tee windows-workbench-process-history.json || transcript_result=$?
           node prototype/test/patch-view.mjs "$binary" "$PWD/windows-workbench-patch.png"
           node prototype/test/output-view.mjs "$binary" "$PWD/windows-workbench-output.png"

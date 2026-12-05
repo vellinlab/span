@@ -15,6 +15,7 @@ const summaryTailsByRow = new WeakMap();
 const summaryRevisionsByRows = new WeakMap();
 const summaryPreviewLength = 240;
 const positionUpdateLimit = 128;
+const layoutPageSize = 256;
 
 function getPositions(index, key) {
   return index.recent?.get(key) ?? index.base.get(key);
@@ -204,9 +205,15 @@ function completedProcesses(rows) {
   return processes;
 }
 
-function createTimelineLayout(keys, sizes, groups, processes) {
-  return { count: keys.length, keys, sizes, groups, processes, getItemKey: index => keys[index],
-    estimateSize: (index, hiddenItem) => hiddenItem && keys[index] === hiddenItem ? 0 : sizes[index],
+function createTimelineLayout(pages, count, groups, processes) {
+  const pageAt = index => pages[Math.floor(index / layoutPageSize)];
+  return { count, pages, groups, processes,
+    getItemKey: index => pageAt(index)?.keys[index % layoutPageSize],
+    estimateSize(index, hiddenItem) {
+      const page = pageAt(index);
+      const offset = index % layoutPageSize;
+      return hiddenItem && page?.keys[offset] === hiddenItem ? 0 : page?.sizes[offset];
+    },
     sourceIndex: index => index,
     rowAt: (items, index) => items[index] };
 }
@@ -214,11 +221,17 @@ function createTimelineLayout(keys, sizes, groups, processes) {
 export function timelineLayout(rows) {
   let layout = layoutByRows.get(rows);
   if (!layout) {
-    const keys = new Array(rows.length);
-    const sizes = rows.map((row, index) => {
-      keys[index] = row.key;
-      return estimateRow(row);
-    });
+    const pages = [];
+    for (let start = 0; start < rows.length; start += layoutPageSize) {
+      const end = Math.min(start + layoutPageSize, rows.length);
+      const keys = new Array(end - start);
+      const sizes = new Array(end - start);
+      for (let index = start; index < end; index++) {
+        keys[index - start] = rows[index].key;
+        sizes[index - start] = estimateRow(rows[index]);
+      }
+      pages.push({ keys, sizes });
+    }
     let groups = groupsByRows.get(rows);
     if (!groups) {
       groups = activityGroups(rows);
@@ -226,23 +239,29 @@ export function timelineLayout(rows) {
     }
     const processes = processesByRows.get(rows) ?? completedProcesses(rows);
     processesByRows.set(rows, processes);
-    layout = createTimelineLayout(keys, sizes, groups, processes);
+    layout = createTimelineLayout(pages, rows.length, groups, processes);
     layoutByRows.set(rows, layout);
   }
   return layout;
 }
 
-function updateTimelineLayout(layout, changes, groups, processes) {
+function updateTimelineLayout(layout, changes, count, groups, processes) {
   if (!changes?.size) {
     return groups === layout.groups && processes === layout.processes ? layout : { ...layout, groups, processes };
   }
-  const keys = layout.keys.slice();
-  const sizes = layout.sizes.slice();
+  // Share unchanged row keys and size estimates across revisions.
+  const pages = layout.pages.slice();
   for (const [position, { key, size }] of changes) {
-    keys[position] = key;
-    sizes[position] = size;
+    const index = Math.floor(position / layoutPageSize);
+    const previous = layout.pages[index];
+    if (pages[index] === previous) {
+      pages[index] = { keys: previous?.keys.slice() ?? [], sizes: previous?.sizes.slice() ?? [] };
+    }
+    const offset = position % layoutPageSize;
+    pages[index].keys[offset] = key;
+    pages[index].sizes[offset] = size;
   }
-  return createTimelineLayout(keys, sizes, groups, processes);
+  return createTimelineLayout(pages, count, groups, processes);
 }
 
 function visibleGroups(activity, processes, liveTurnId, ungroupedTurns, openGroups) {
@@ -811,7 +830,7 @@ function reduceTimeline(previous, apply, events) {
       }
       if (layout) {
         const size = estimateRow(row);
-        if (layout.keys[position] !== row.key || layout.sizes[position] !== size) {
+        if (layout.getItemKey(position) !== row.key || layout.estimateSize(position) !== size) {
           (layoutChanges ??= new Map()).set(position, { key: row.key, size });
         } else layoutChanges?.delete(position);
       }
@@ -848,7 +867,7 @@ function reduceTimeline(previous, apply, events) {
   if (nextProcesses) processesByRows.set(rows, nextProcesses);
   // Reuse unchanged measurements and derive only new or changed row metadata.
   if (layout) {
-    const nextLayout = updateTimelineLayout(layout, layoutChanges, mergedGroups, nextProcesses);
+    const nextLayout = updateTimelineLayout(layout, layoutChanges, rows.length, mergedGroups, nextProcesses);
     layoutByRows.set(rows, nextLayout);
     const delta = events?.[0]?.delta;
     const item = delta?.kind === 'reasoning' && itemKey(delta);
