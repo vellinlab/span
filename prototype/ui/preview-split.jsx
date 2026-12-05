@@ -16,6 +16,7 @@ function paneReader(pane) {
 
 function reflowingContent(body) {
   if (body?.matches('.code-file[data-wrap]')) return body.firstElementChild;
+  if (body?.classList.contains('plain-text') && body.parentElement.hasAttribute('data-wrap')) return body;
   return body?.matches('.prose:not(.markdown-pending, :empty)') ? body : null;
 }
 
@@ -42,7 +43,7 @@ export function PreviewGrip({ hidden }) {
     if (!reading.current) {
       const reader = paneReader(pane);
       const body = reader?.firstElementChild;
-      if (reader?.scrollTop && body?.matches('.code-file, .prose:not(.markdown-pending, :empty)')) {
+      if (reader?.scrollTop && reflowingContent(body)) {
         const position = previewPosition(reader);
         if (position.anchor) {
           const saved = { reader, body, position };
