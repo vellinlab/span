@@ -31,6 +31,7 @@ def main():
         previous = "MM"
         edits = []
         captures = 0
+        warmup_wait = None
         assert pixels() == expected[previous], "Initial desktop draft differs from calibration"
         report(True)
         while True:
@@ -48,10 +49,22 @@ def main():
                 if rendered == expected[target]:
                     edits.append({"value": target, "shownAt": time.time_ns() / 1_000_000})
                     previous = target
-            ready, _, _ = select([sys.stdin, screen], [], [])
+            timeout = None
+            if warmup_wait is not None:
+                count, deadline = warmup_wait
+                if len(edits) >= count:
+                    report(edits[count - 1])
+                    warmup_wait = None
+                else:
+                    timeout = deadline - time.monotonic()
+                    assert timeout > 0, f"Desktop warmup observed {len(edits)} of {count} edits after {captures} captures"
+            ready, _, _ = select([sys.stdin, screen], [], [], timeout)
             if sys.stdin in ready:
-                assert sys.stdin.readline().strip() == "finish"
-                return {"edits": edits, "captures": captures}
+                command = sys.stdin.readline().strip()
+                if command == "finish":
+                    return {"edits": edits, "captures": captures}
+                assert warmup_wait is None and command in ("wait 1", "wait 2"), command
+                warmup_wait = int(command.split()[1]), time.monotonic() + 2
 
     expected = {}
     for request in sys.stdin:

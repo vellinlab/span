@@ -16,6 +16,7 @@ import { summarizeWindowsResources, windowsDesktopDriver } from './windows-deskt
 const following = process.argv.includes('--following');
 const processHistory = process.argv.includes('--process-history');
 const sameProcessHistoryLayout = processHistory && process.argv.includes('--same-process-history-layout');
+const compareHistoryObservers = processHistory && process.argv.includes('--compare-history-observers');
 const grouped = processHistory || process.argv.includes('--grouped-history');
 const toolOutput = process.argv.includes('--tool-output');
 const reasoningFollowing = process.argv.includes('--reasoning-following');
@@ -514,21 +515,24 @@ async function recordVisibleWindowsOutputOpen(handle, page, summary, showOutput)
   }
 }
 
-async function prepareInputSampling(app, page, composer, area, desktop) {
+async function prepareInputSampling(app, page, composer, area, desktop, measureElectronFrames = true) {
+  assert.ok(measureElectronFrames || desktop, 'Desktop pixels must be verified outside Electron.');
   await composer.evaluate(element => { element.style.caretColor = 'transparent'; });
   const pixels = async value => {
     await composer.fill(value);
     await settleFrame(page);
-    const captured = await app.evaluate(async ({ BrowserWindow }, rect) => {
+    const captured = measureElectronFrames ? await app.evaluate(async ({ BrowserWindow }, rect) => {
       const capture = await BrowserWindow.getAllWindows()[0].webContents.capturePage(rect);
       return capture.toBitmap().toString('hex');
-    }, area);
+    }, area) : undefined;
     if (desktop) await desktop.request(value);
     return captured;
   };
   const inserted = await pixels('MMW');
   const removed = await pixels('MM');
-  assert.ok(inserted.length && removed.length && inserted !== removed, 'Composer pixels must reflect the input.');
+  if (measureElectronFrames) {
+    assert.ok(inserted.length && removed.length && inserted !== removed, 'Composer pixels must reflect the input.');
+  }
   await composer.press('End');
   await composer.evaluate(element => {
     element.spanInputStages = [];
@@ -538,7 +542,7 @@ async function prepareInputSampling(app, page, composer, area, desktop) {
       requestAnimationFrame(() => { stage.frameRequestedAt = performance.timeOrigin + performance.now(); });
     });
   });
-  await app.evaluate(({ BrowserWindow }, rect) => {
+  if (measureElectronFrames) await app.evaluate(({ BrowserWindow }, rect) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents;
     const state = { frames: 0, pending: null };
     globalThis.spanLongReplyInput = state;
@@ -549,53 +553,61 @@ async function prepareInputSampling(app, page, composer, area, desktop) {
       }
     });
   }, area);
-  const sendInput = append => app.evaluate(({ BrowserWindow }, { append, expected }) => new Promise((resolve, reject) => {
+  const sendInput = append => app.evaluate(({ BrowserWindow }, { append, expected }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents;
-    const state = globalThis.spanLongReplyInput;
-    const timer = setTimeout(() => {
-      state.pending = null;
-      reject(Error('The frame observer did not see the expected draft pixels.'));
-    }, 2_000);
     const start = performance.now();
-    state.pending = {
-      pixels: Buffer.from(expected, 'hex'),
-      start,
-      resolve(latency) {
-        clearTimeout(timer);
+    const sentAt = performance.timeOrigin + start;
+    const observed = expected && new Promise((resolve, reject) => {
+      const state = globalThis.spanLongReplyInput;
+      const timer = setTimeout(() => {
         state.pending = null;
-        resolve({ latency, sentAt: performance.timeOrigin + start });
-      },
-    };
+        reject(Error('The frame observer did not see the expected draft pixels.'));
+      }, 2_000);
+      state.pending = {
+        pixels: Buffer.from(expected, 'hex'),
+        start,
+        resolve(latency) {
+          clearTimeout(timer);
+          state.pending = null;
+          resolve({ latency, sentAt });
+        },
+      };
+    });
     if (append) contents.sendInputEvent({ type: 'char', keyCode: 'W' });
     else {
       contents.sendInputEvent({ type: 'keyDown', keyCode: 'Backspace' });
       contents.sendInputEvent({ type: 'keyUp', keyCode: 'Backspace' });
     }
-  }), { append, expected: append ? inserted : removed });
+    return observed ?? { sentAt };
+  }, { append, expected: append ? inserted : removed });
   const input = append => desktop?.observeInput ? desktop.observeInput(append ? 'MMW' : 'MM', () => sendInput(append)) : sendInput(append);
   const continuousDesktop = desktop && !desktop.observeInput;
-  // Verify both paint events and exact pixels before recording timed inputs.
+  // Verify each warmup edit before sending the next one. The timed run uses the scheduled cadence.
   if (continuousDesktop) await desktop.request('observe');
   await input(true);
+  if (continuousDesktop) assert.equal((await desktop.request('wait 1')).value, 'MMW');
   await input(false);
   if (continuousDesktop) {
-    await settleFrame(page);
+    assert.equal((await desktop.request('wait 2')).value, 'MM');
     const warmup = await desktop.request('finish');
     assert.deepEqual(warmup.edits.map(edit => edit.value), ['MMW', 'MM']);
   }
   return async () => {
-    const startFrames = await app.evaluate(() => globalThis.spanLongReplyInput.frames);
+    const startFrames = measureElectronFrames ? await app.evaluate(() => globalThis.spanLongReplyInput.frames) : undefined;
     await composer.evaluate(element => { element.spanInputStages.length = 0; });
     if (continuousDesktop) await desktop.request('observe');
     const samples = [];
+    let scheduled = performance.now();
     for (let index = 0; index < 14; index++) {
-      await delay(index % 2 ? 139 : 73);
+      const interval = index % 2 ? 139 : 73;
+      scheduled += interval;
+      await delay(processHistory || !measureElectronFrames ? Math.max(0, scheduled - performance.now()) : interval);
       samples.push(await input(index % 2 === 0));
     }
-    const frames = await app.evaluate(({ BrowserWindow }) => {
+    const frames = measureElectronFrames ? await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0].webContents.endFrameSubscription();
       return globalThis.spanLongReplyInput.frames;
-    });
+    }) : undefined;
     await settleFrame(page);
     const received = await composer.evaluate(element => element.spanInputStages);
     assert.deepEqual(received.map(event => event.value), samples.map((_, index) => index % 2 ? 'MM' : 'MMW'));
@@ -605,17 +617,21 @@ async function prepareInputSampling(app, page, composer, area, desktop) {
       const { receivedAt, frameRequestedAt } = received[index];
       assert.ok(Number.isFinite(frameRequestedAt), 'Each edit must reach a renderer animation frame.');
       const shownAt = desktopPaint?.shownAt ?? desktopPaints?.edits[index].shownAt;
+      if (desktop) assert.ok(Number.isFinite(shownAt) && shownAt >= Math.floor(sentAt),
+        'The correct desktop pixels must appear after the edit was sent.');
       return {
+        inputSpacingMs: index ? sentAt - samples[index - 1].sentAt : undefined,
         inputMs: receivedAt - sentAt,
         animationFrameMs: frameRequestedAt - sentAt,
         desktopMs: shownAt === undefined ? undefined : shownAt - sentAt,
       };
     });
-    const latencies = samples.map(({ latency }) => latency);
+    const latencies = measureElectronFrames ? samples.map(({ latency }) => latency) : undefined;
     const p95 = values => [...values].sort((a, b) => a - b)[Math.ceil(values.length * .95) - 1];
     return {
-      samples: latencies, stages, p95Ms: p95(latencies),
-      observedFrames: frames - startFrames,
+      observation: [measureElectronFrames && 'electron', desktop && 'desktop'].filter(Boolean).join('-and-'),
+      samples: latencies, stages, p95Ms: latencies && p95(latencies),
+      observedFrames: measureElectronFrames ? frames - startFrames : undefined,
       desktopCaptures: desktop?.observeInput ? samples.reduce((count, sample) => count + sample.desktopPaint.captures, 0) : desktopPaints?.captures,
       desktopP95Ms: desktop ? p95(stages.map(stage => stage.desktopMs)) : undefined,
     };
@@ -1151,7 +1167,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
 }
 
 async function check(binary, label, trial) {
-  const currentProcessLayout = label === 'candidate' || sameProcessHistoryLayout;
+  const currentProcessLayout = label === 'candidate' || sameProcessHistoryLayout || compareHistoryObservers;
   const profile = await mkdtemp(join(tmpdir(), 'span-long-reply-'));
   let app;
   let desktop;
@@ -1307,12 +1323,13 @@ async function check(binary, label, trial) {
     await initialTail.waitFor();
     await tailInView();
     let sampleInput;
-    if (baseline && (linux || (windows && following) || processHistory)) {
+    if ((baseline || compareHistoryObservers) && (linux || (windows && following) || processHistory)) {
       const box = await composer.boundingBox();
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
       if (linux && (following || grouped)) desktop = await observeDesktopDraft(app, area);
       if (windows && (following || processHistory)) desktop = await observeWindowsDraft(app, area);
-      sampleInput = await prepareInputSampling(app, page, composer, area, desktop);
+      const measureElectronFrames = !(processHistory || following) || (compareHistoryObservers && label === 'baseline');
+      sampleInput = await prepareInputSampling(app, page, composer, area, desktop, measureElectronFrames);
     }
     await settleFrame(page);
     const headingOffset = () => heading.evaluate(element =>
@@ -1348,7 +1365,7 @@ async function check(binary, label, trial) {
     const startMemory = await rendererMemory(app, rendererPid);
     const start = await metrics();
     const fragment = transcript.getByText(lastFragment, { exact: true });
-    const sampleProcessTree = processHistory && desktop;
+    const sampleProcessTree = (processHistory || following) && desktop;
     if (sampleProcessTree) await desktop.startResources(rendererPid);
     await writeFile(join(profile, 'append'), '');
     const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
@@ -1482,21 +1499,24 @@ const trials = [];
 const alternate = following || grouped || toolOutput || streamedReasoning;
 async function checkBaseline(trial) {
   // The refresh comparison uses two builds with the same UI, including its accessibility names.
-  const report = await check(baseline, compareReasoningRefresh ? 'candidate' : 'baseline', trial);
+  const report = await check(compareHistoryObservers ? candidate : baseline,
+    compareReasoningRefresh ? 'candidate' : 'baseline', trial);
   return { ...report, label: 'baseline' };
 }
 if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
+const compare = Boolean(baseline || compareHistoryObservers);
 const pairs = toolOutput && windows ? 8 : 2;
-for (let trial = 0; trial < (baseline ? pairs : 1); trial++) {
+for (let trial = 0; trial < (compare ? pairs : 1); trial++) {
   const baselineFirst = !alternate || trial % 2 === 0;
-  if (baseline && baselineFirst) trials.push(await checkBaseline(trial));
+  if (compare && baselineFirst) trials.push(await checkBaseline(trial));
   trials.push(await check(candidate, 'candidate', trial));
-  if (baseline && !baselineFirst) trials.push(await checkBaseline(trial));
+  if (compare && !baselineFirst) trials.push(await checkBaseline(trial));
 }
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
   reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
-  processHistory ? 'process-history' : undefined;
+  compareHistoryObservers ? 'process-history-observers' : processHistory ? 'process-history' :
+  following ? 'following-reply' : undefined;
 console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, trials }, null, 2));
 if (compareReasoningRefresh) {
   const original = trials.filter(trial => trial.label === 'baseline');
