@@ -2202,6 +2202,15 @@ try {
       Math.abs(field.right - bounds.right - thumb / 2) <= 0.5 &&
       getComputedStyle(element, '::before').backgroundImage.startsWith('linear-gradient');
   }), 'The effort track follows the native thumb travel at 125%.');
+  assert.ok(await compute.evaluate(panel => {
+    const model = panel.querySelector('.runtime-model').getBoundingClientRect();
+    const effort = panel.querySelector('.runtime-effort');
+    const heading = effort.querySelector('.runtime-effort-heading');
+    const bounds = panel.getBoundingClientRect();
+    return Math.abs((model.left + model.right) / 2 - (bounds.left + bounds.right) / 2) <= 1
+      && getComputedStyle(heading).justifyContent === 'center'
+      && getComputedStyle(effort).backgroundColor === 'rgba(0, 0, 0, 0)';
+  }), 'The compact runtime card keeps its controls centered over one surface at 125%.');
   await captureZoomedWindow(page, '-composer-runtime-125');
   await quickEffort.press('End');
   assert.equal(await quickEffort.getAttribute('aria-valuetext'), '最高');
@@ -3811,6 +3820,12 @@ try {
     await runtime.press('Enter');
     await quickModel.press('Enter');
     await longModelChoice.click();
+    assert.ok(await quickModel.locator('span').evaluate(name => {
+      const lineHeight = parseFloat(getComputedStyle(name).lineHeight);
+      return name.clientHeight > lineHeight && name.scrollHeight <= name.clientHeight
+        && name.scrollWidth <= name.clientWidth;
+    }), 'The quick card wraps the full model name in a split view at 125%.');
+    await captureZoomedWindow(page, '-composer-runtime-split-125');
     await closeCompute.press('Escape');
     await compute.waitFor({ state: 'detached' });
     assert.ok(await splitModel.evaluate(name => name.clientWidth > 24 && name.scrollWidth > name.clientWidth));
