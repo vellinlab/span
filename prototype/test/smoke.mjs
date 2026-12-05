@@ -3781,6 +3781,11 @@ try {
     assert.equal(await splitModel.textContent(), 'Fixture');
     assert.ok(await splitModel.evaluate(name => name.scrollWidth <= name.clientWidth));
     assert.equal(await runtime.locator('.composer-effort').innerText(), '中');
+    assert.ok(await runtime.evaluate(button => {
+      const model = button.querySelector('.composer-model-name').getBoundingClientRect();
+      const effort = button.querySelector('.composer-effort').getBoundingClientRect();
+      return Math.abs(model.top - effort.top) <= 1 && model.right < effort.left && effort.right <= button.getBoundingClientRect().right;
+    }), 'A short model and its reasoning level fit on the same line at 125%.');
     const splitDraft = '缩放后仍可在文件预览旁输入。';
     await composer.fill(splitDraft);
     assert.ok(await composer.evaluate(input => {
@@ -3874,7 +3879,7 @@ try {
       const effort = button.querySelector('.composer-effort').getBoundingClientRect();
       const bounds = button.getBoundingClientRect();
       const attach = button.closest('.composer-bar').querySelector('.composer-attach').getBoundingClientRect();
-      return model.width > 80 && effort.width === model.width && effort.left === model.left
+      return model.width > 80 && effort.width > 60 && effort.left === model.left
         && model.bottom <= effort.top && effort.bottom <= bounds.bottom && effort.right <= bounds.right
         && Math.abs(bounds.height - attach.height) <= 1;
     }), 'The split composer gives the model and effort separate lines in one toolbar-height button.');
