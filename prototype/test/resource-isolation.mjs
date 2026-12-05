@@ -856,6 +856,79 @@ class IncompleteMemoryTrace extends Error {
   }
 }
 
+async function finishTrace(cdp, tracePath) {
+  const complete = once(cdp, 'Tracing.tracingComplete', { signal: AbortSignal.timeout(15_000) });
+  const [, [{ stream, dataLossOccurred }]] = await Promise.all([cdp.send('Tracing.end'), complete]);
+  if (!stream) return { dataLossOccurred };
+  const chunks = [];
+  try {
+    let end;
+    do {
+      const { data, base64Encoded, eof } = await cdp.send('IO.read', { handle: stream, size: 256 * 1024 });
+      chunks.push(Buffer.from(data, base64Encoded ? 'base64' : 'utf8'));
+      end = eof;
+    } while (!end);
+  } finally {
+    await cdp.send('IO.close', { handle: stream });
+  }
+  const trace = Buffer.concat(chunks);
+  await writeFile(tracePath, trace);
+  return { trace, dataLossOccurred };
+}
+
+function summarizeScrollStyles(events, pid) {
+  const selectors = new Map();
+  const invalidations = new Map();
+  let stylePasses = 0;
+  let restyledElements = 0;
+  for (const event of events) {
+    if (event.pid !== pid) continue;
+    if (event.name === 'UpdateLayoutTree' && event.ph === 'X') {
+      stylePasses++;
+      restyledElements += event.args?.elementCount ?? 0;
+    }
+    if (event.name === 'StyleRecalcInvalidationTracking') {
+      const reason = event.args?.data?.reason ?? 'Unknown';
+      invalidations.set(reason, (invalidations.get(reason) ?? 0) + 1);
+    }
+    for (const rule of event.args?.selector_stats?.selector_timings ?? []) {
+      const selector = rule.selector;
+      const stats = selectors.get(selector) ?? { selector, elapsedUs: 0, attempts: 0, matches: 0, fastRejects: 0 };
+      stats.elapsedUs += rule['elapsed (us)'];
+      stats.attempts += rule.match_attempts;
+      stats.matches += rule.match_count;
+      stats.fastRejects += rule.fast_reject_count;
+      selectors.set(selector, stats);
+    }
+  }
+  assert.ok(stylePasses > 0 && selectors.size > 0, 'The renderer trace must show actual style updates and selector matches.');
+  return { stylePasses, restyledElements, distinctSelectors: selectors.size,
+    invalidations: Object.fromEntries([...invalidations].sort((a, b) => b[1] - a[1])),
+    expensiveSelectors: [...selectors.values()].sort((a, b) => b.elapsedUs - a.elapsedUs).slice(0, 25) };
+}
+
+async function traceScrollStyles(page, cdp, pid, variant) {
+  const tracePath = reportPath.replace(/\.json$/, `-scroll-style-${variant}-trace.json`);
+  // Keep the instrumented run separate from CPU, memory and latency comparisons.
+  await cdp.send('Tracing.start', {
+    transferMode: 'ReturnAsStream', streamFormat: 'json',
+    traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-blink.debug',
+      'disabled-by-default-devtools.timeline.invalidationTracking'] },
+  });
+  let events;
+  let result;
+  try {
+    events = await scroll(page);
+    await settle(page);
+  } finally {
+    result = await finishTrace(cdp, tracePath);
+  }
+  assert.ok(result.trace?.length, 'Chromium returned a style trace stream.');
+  assert.equal(result.dataLossOccurred, false, 'The selector comparison requires a complete trace.');
+  return { variant, rendererPid: pid, tracePath, ...events,
+    ...summarizeScrollStyles(JSON.parse(result.trace).traceEvents, pid) };
+}
+
 async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
   const tracePath = reportPath.replace(/\.json$/, `-${variant}-memory-trace.json`);
   const stages = [];
@@ -899,25 +972,7 @@ async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
     await cdp.send('HeapProfiler.collectGarbage');
     await capture('after-diagnostic-gc');
   } finally {
-    const complete = once(cdp, 'Tracing.tracingComplete', { signal: AbortSignal.timeout(15_000) });
-    const [, [completion]] = await Promise.all([cdp.send('Tracing.end'), complete]);
-    const { stream } = completion;
-    dataLossOccurred = completion.dataLossOccurred;
-    if (stream) {
-      const chunks = [];
-      try {
-        let end;
-        do {
-          const { data, base64Encoded, eof } = await cdp.send('IO.read', { handle: stream, size: 256 * 1024 });
-          chunks.push(Buffer.from(data, base64Encoded ? 'base64' : 'utf8'));
-          end = eof;
-        } while (!end);
-      } finally {
-        await cdp.send('IO.close', { handle: stream });
-      }
-      trace = Buffer.concat(chunks);
-      await writeFile(tracePath, trace);
-    }
+    ({ trace, dataLossOccurred } = await finishTrace(cdp, tracePath));
     console.log(JSON.stringify({ memoryTrace: variant, stages: stages.map(sample => sample.stage),
       bytes: trace?.length ?? 0, dataLossOccurred }));
   }
@@ -1001,6 +1056,7 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
         'The control identifies one terminal-host resize subscription.');
     }
     await settle(page);
+    if (workload === 'scroll-style') return await traceScrollStyles(page, cdp, pid, variant);
     const beforeWorkload = await capture();
     assert.ok(beforeWorkload.terminalElements > 0);
     const sampleAllocations = workload === 'scroll' && Boolean(markdownBaseline);
@@ -1107,5 +1163,14 @@ if (baselineBinary) {
     });
     report.palettes.push({ variant, pair, samples });
     await publish();
+  }
+}
+if (linux && markdownBaseline && process.env.SPAN_SCROLL_STYLE_TRACE === '1') {
+  report.scrollStyle = [];
+  for (const [variant, executable] of [['baseline', markdownBaseline], ['candidate', binary]]) {
+    const sample = await trial('scroll-style', variant, executable);
+    report.scrollStyle.push(sample);
+    await publish();
+    console.log(`${variant} scroll style trace: ${sample.stylePasses} style passes, ${sample.distinctSelectors} selectors`);
   }
 }
