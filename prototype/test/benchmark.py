@@ -417,8 +417,8 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
             args.extend(["--use-gl=angle", "--use-angle=swiftshader"])
         elif electron:
             args.append("--disable-gpu")
-        if electron and terminal_renderer != "webgl":
-            args.append("--terminal-renderer=dom")
+        if electron and terminal_renderer != "dom":
+            args.append(f"--terminal-renderer={terminal_renderer or 'dom'}")
         if animate_scroll:
             args.append("--enable-smooth-scrolling")
         output = (r"\033[48;2;190;55;80m                        \033[0m span-bench-%04d\n"
@@ -470,6 +470,11 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 if electron:
                     open_terminal = f"--open-terminal-{terminal_renderer}" if terminal_renderer else "--open-terminal"
                     chromium_roles, quiet_terminal = terminal_memory(app.pid, browser, open_terminal)
+                    if terminal_renderer:
+                        graphics = quiet_terminal["graphics"] or {}
+                        gl_renderer = (graphics.get("auxAttributes") or {}).get("glRenderer", "")
+                        if "swiftshader" not in gl_renderer.lower():
+                            raise RuntimeError(f"{name}: expected SwiftShader, observed {gl_renderer!r}")
                     subprocess.run([*browser, command], check=True, timeout=28)
                 else:
                     widget("click", "会话页终端面板")
@@ -578,6 +583,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                         marker = terminal_marker(active_terminal["terminal"])
                         if active_terminal["terminal"]["renderer"] != terminal_renderer or marker <= 100:
                             raise RuntimeError(f"{name}: expected renderer and output after the interaction")
+                        record["terminal_renderer_override"] = "webgl" if terminal_renderer == "webgl" else None
                         record["terminal_marker_pixels"] = marker
                     _, after_close = terminal_memory(app.pid, browser, "--close-terminal")
                     time.sleep(2)
@@ -719,7 +725,7 @@ elif WIDGET_SOCKET == "--catalog":
 else:
     terminal_comparison = WIDGET_SOCKET == "--terminal-renderers"
     if terminal_comparison:
-        report["comparison"] = "Same Electron binary and SwiftShader backend, DOM or xterm WebGL"
+        report["comparison"] = "Same Electron binary and SwiftShader backend, automatic DOM or explicit xterm WebGL"
         targets = [(renderer, PREVIEW, renderer) for renderer in ("dom", "webgl", "webgl", "dom")]
     else:
         report["baseline"] = "Span 0.1.0 EL8 x86_64"
