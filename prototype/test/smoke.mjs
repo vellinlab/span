@@ -356,7 +356,7 @@ try {
     });
     assert.match(await readFile(`/proc/${rendererPid}/status`, 'utf8'), /^Seccomp:\s+2$/m);
     console.log('Verified the installed preview as a regular user with the renderer sandbox enabled.');
-    const position = await page.evaluate(() => ({ x: screenX, y: screenY }));
+    const position = await page.evaluate(() => ({ x: screenX, y: screenY, width: innerWidth, height: innerHeight }));
     const dragPoint = await page.evaluate(() => {
       const region = navigator.windowControlsOverlay.getTitlebarAreaRect();
       return [region.x + Math.floor(region.width / 2), region.y + Math.floor(region.height / 2)];
@@ -370,16 +370,36 @@ try {
     doubleClickTitlebar();
     await page.waitForFunction(() => outerWidth >= screen.availWidth - 2, null, { timeout: 5000 });
     doubleClickTitlebar();
-    await page.waitForFunction(() => outerWidth < screen.availWidth - 2, null, { timeout: 5000 });
+    await page.waitForFunction(({ width, height }) =>
+      outerWidth < screen.availWidth - 2 && innerWidth === width && innerHeight === height, position, { timeout: 5000 });
     console.log('Verified moving, maximizing and restoring the window using the integrated title bar.');
   }
   const historyBeforeScroll = Number(await transcript.getAttribute('data-items'));
-  const area = await transcript.boundingBox();
-  await page.mouse.move(area.x + area.width / 2, area.y + 150);
-  await transcript.evaluate(element => { element.scrollTop = 25; });
-  await page.mouse.wheel(0, -300);
-  await page.waitForFunction(previous =>
-    Number(document.querySelector('[data-testid="transcript"]').dataset.items) >= previous + 20, historyBeforeScroll);
+  await transcript.evaluate(element => { element.scrollTop = 240; });
+  try {
+    // Let resize and scroll observers settle above the history threshold before using the wheel.
+    await page.waitForFunction(() => {
+      const timeline = document.querySelector('[data-testid="transcript"]');
+      return timeline?.dataset.readingHistory === 'true' && timeline.scrollTop >= 160 && timeline.scrollTop <= 320;
+    });
+    const point = await transcript.evaluate(element => {
+      const area = element.getBoundingClientRect();
+      const x = area.left + area.width / 2;
+      const y = area.top + Math.min(150, area.height / 2);
+      if (!element.contains(document.elementFromPoint(x, y))) throw new Error('The history wheel target is covered.');
+      return { x, y };
+    });
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.wheel(0, -420);
+    await page.waitForFunction(previous =>
+      Number(document.querySelector('[data-testid="transcript"]').dataset.items) >= previous + 20, historyBeforeScroll);
+  } catch (error) {
+    console.log('History pagination state:', await transcript.evaluate((element, before) => ({
+      before, items: element.dataset.items, top: element.scrollTop,
+      viewport: [element.clientWidth, element.clientHeight], readingHistory: element.dataset.readingHistory,
+    }), historyBeforeScroll));
+    throw error;
+  }
   assert.ok(await transcript.locator('.message').count() < 30);
 
   await page.getByRole('button', { name: '文件', exact: true }).click();
