@@ -317,6 +317,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   });
   const sharedName = '交付清单.md';
   const deliveryFolder = '发布验收';
+  const largeSourceFile = 'workspace-large-source.js';
+  const largeSource = Array.from({ length: 720 }, (_, index) =>
+    `const record${index + 1} = verifyWorkspaceArtifact(workspace, ${index + 1}, 'Review the record, compare installation results and keep this source line visible when the file pane changes size.');`,
+  ).join('\n');
+  assert.ok(largeSource.length > 64 * 1024 && largeSource.length < 256 * 1024);
   await Promise.all(['Windows', 'EL8'].map(async platform => {
     const folder = join(workspace, deliveryFolder, platform);
     await mkdir(folder, { recursive: true });
@@ -325,6 +330,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await Promise.all([
     writeFile(join(workspace, 'runner.js'), script.replaceAll('\n', '\r\n')),
     writeFile(join(workspace, 'release-check.js'), longCode.replaceAll('\n', '\r\n')),
+    writeFile(join(workspace, largeSourceFile), largeSource),
     writeFile(join(workspace, '验收配置.toml'), '[workbench]\nready = true\n'),
     writeFile(join(workspace, '嵌入代码.html'), '<style>body { color: green; }</style>\n<script>const ready = true;</script>\n'),
     writeFile(join(workspace, '报告.pdf'), testPdf()),
@@ -1938,7 +1944,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     await reached.dispose();
     await expectCodeReadingPosition(expectedOffset);
   }
-  async function measureNativeResize(kind, anchor, expectedFirst) {
+  async function measureNativeResize(kind, anchor, expectedFirst, plainSource = false) {
+    const positionAnchor = () => plainSource ? plainSourceFrame(anchor, true) : scrollToPreviewBlock(anchor);
     const viewport = await app.evaluate(({ BrowserWindow, screen }) => {
       const window = BrowserWindow.getAllWindows()[0];
       const original = { bounds: window.getBounds(), size: window.getContentSize() };
@@ -1950,14 +1957,18 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       return { original, wide };
     });
     async function waitForViewport(width) {
-      const settled = await page.waitForFunction(width => innerWidth === width &&
-        document.querySelector('.workspace-area:not([data-preview-overlay])'), width, { timeout: 8000 });
+      const settled = await page.waitForFunction(width => {
+        if (innerWidth !== width) return false;
+        const pane = document.querySelector('.workspace-area:not([data-preview-overlay]) #file-preview');
+        // The separator publishes its width after restoring the reader for that layout.
+        return pane?.querySelector('.preview-grip')?.getAttribute('aria-valuenow') === String(pane?.offsetWidth);
+      }, width, { timeout: 8000 });
       await settled.dispose();
     }
 
     async function readFrame(stage, started) {
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const dimensions = await anchor.evaluate(block => {
+      const dimensions = plainSource ? await plainSourceFrame(anchor) : await anchor.evaluate(block => {
         const reader = block.closest('.canvas-rendered, .preview-content');
         const viewportTop = reader.getBoundingClientRect().top;
         const blocks = Array.from(block.parentElement.children);
@@ -1988,9 +1999,9 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
 
     try {
       await waitForViewport(viewport.wide);
-      await scrollToPreviewBlock(anchor);
+      await positionAnchor();
       const before = await readFrame('before');
-      assert.equal(before.firstBlock, expectedFirst);
+      assert.equal(before.firstBlock, expectedFirst, `Position the ${kind} reader after the native layout settles.`);
       const distance = await page.locator('.workspace-area').evaluate(workspace => {
         const css = getComputedStyle(workspace);
         const minimum = parseInt(css.getPropertyValue('--preview-min'), 10) +
@@ -2023,7 +2034,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     } finally {
       await app.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), viewport.original.bounds);
       await waitForViewport(viewport.original.size[0]);
-      await scrollToPreviewBlock(anchor);
+      await positionAnchor();
     }
   }
   const readOnlyOffset = await codeReadingOffset();
@@ -2177,6 +2188,67 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await wordParagraphAtBookmark.waitFor();
   await measureNativeResize('word', wordParagraphAtBookmark, wordBookmark);
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+
+  function plainSourceFrame(pre, position = false) {
+    return pre.evaluate((element, position) => {
+      const reader = element.parentElement;
+      const viewportTop = reader.getBoundingClientRect().top;
+      const node = element.firstChild;
+      const offsets = [0, ...Array.from(node.data.matchAll(/\n/g), match => match.index + 1)];
+      const range = document.createRange();
+      const lineTop = index => {
+        range.setStart(node, offsets[index]);
+        range.setEnd(node, offsets[index] + 1);
+        return range.getBoundingClientRect().top;
+      };
+      const target = 249;
+      if (position) reader.scrollTop += lineTop(target) - viewportTop + 2;
+      let first = 0;
+      let end = offsets.length;
+      while (first + 1 < end) {
+        const middle = Math.floor((first + end) / 2);
+        if (lineTop(middle) <= viewportTop) first = middle;
+        else end = middle;
+      }
+      return { viewportWidth: innerWidth, readerWidth: reader.clientWidth,
+        scrollTop: reader.scrollTop, scrollHeight: reader.scrollHeight, firstBlock: first + 1,
+        offset: lineTop(target) - viewportTop, childElements: element.childElementCount };
+    }, position);
+  }
+  async function measurePlainSource(reader, kind) {
+    const pre = reader.locator(':scope > pre:not(.code-file)');
+    const read = async (stage, position = false) => {
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const frame = await plainSourceFrame(pre, position);
+      await captureZoomed(`-plain-source-${kind}-${stage}`);
+      return frame;
+    };
+    await grip.press('End');
+    const before = await read('before', true);
+    await grip.press('Home');
+    await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+    const narrower = await read('narrower');
+    await grip.press('End');
+    const restored = await read('restored');
+    console.log(`Plain source resize ${kind}: ${JSON.stringify({ before, narrower, restored })}`);
+    assert.equal(before.firstBlock, 250);
+    assert.equal(before.childElements, 0, 'The large source file stays in the plain-text preview.');
+    assert.ok(narrower.readerWidth < before.readerWidth && narrower.scrollHeight > before.scrollHeight);
+    assert.equal(restored.readerWidth, before.readerWidth);
+    for (const frame of [narrower, restored]) {
+      assert.equal(frame.firstBlock, 250, 'Moving the divider keeps the source line in view.');
+      assert.ok(Math.abs(frame.offset - before.offset) <= 1, `Moving the divider keeps the offset: ${before.offset} → ${frame.offset}`);
+    }
+    await grip.dblclick();
+    await measureNativeResize(`plain-${kind}`, pre, 250, true);
+  }
+  await open(largeSourceFile);
+  await wrap.press('Enter');
+  await measurePlainSource(preview.locator('.preview-content[data-kind="text"]'), 'file');
+  await editInCanvas.press('Enter');
+  await showCanvasReader.press('Enter');
+  await measurePlainSource(canvasReader, 'canvas');
+  await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   console.log('Verified Canvas reuses the same code and Markdown content and restores reading and focus after resizing.');
   console.log('Verified native workspace previews for PDF, DOCX, XLSX and highlighted code, plus editable Canvas tabs, save, and external file conflicts.');
 }
