@@ -1,4 +1,7 @@
-import { codexAdapter, clueAdapter } from './codex.js';
+function codexAdapter(id, label) {
+  return { id, label, locations: ['local', 'ssh'],
+    load: () => import('./codex.js').then(({ createCodex }) => context => createCodex(id, context)) };
+}
 
 function acpAdapter(id, label, childSessionKey) {
   return { id, label, locations: ['local', 'ssh'], load: async () => {
@@ -8,7 +11,7 @@ function acpAdapter(id, label, childSessionKey) {
 }
 
 /** @type {import('./agent-protocol').AdapterDefinition[]} */
-const definitions = [codexAdapter, clueAdapter, {
+const definitions = [codexAdapter('codex', 'Codex'), codexAdapter('clue', 'Clue'), {
   id: 'pi', label: 'Pi', locations: ['local', 'ssh'],
   load: () => import('./pi.js').then(module => module.createPi),
 }, acpAdapter('opencode', 'OpenCode', 'opencode/child-session'), acpAdapter('kilo', 'Kilo'),
