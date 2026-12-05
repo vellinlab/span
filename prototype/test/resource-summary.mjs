@@ -50,6 +50,17 @@ if (platform === 'el8') {
       `${trial.matched}/${trial.samples.length}`, trial.exactPixelP95Ms];
   }));
   console.log('The working set sums observed processes, counting shared pages for each process. CPU can undercount short-lived processes. Paint timing uses matched desktop pixels. See the Windows verification reports for raw samples.');
+} else if (platform === 'windows-process-history') {
+  console.log('## Windows typing while a long conversation receives tool updates\n');
+  console.log(`Windows 2025 runner. Preview \`${process.env.GITHUB_SHA}\`, baseline \`${process.env.STREAMING_OUTPUT_BASELINE}\`.\n`);
+  printTable(['Trial', 'Build', 'Working set P50 (MiB)', 'Working set P95 (MiB)', 'Tree CPU (ms)',
+    'CPU (% of one core)', 'Working set samples', 'Desktop captures', 'Electron frame P95 (ms)', 'Desktop paint P95 (ms)'],
+  report.trials.map(({ label, processTree, typing }, index) => [
+    index + 1, label, mib(processTree.workingSetKiB.p50), mib(processTree.workingSetKiB.p95),
+    processTree.cpuTreeMs.toFixed(1), processTree.cpuPercentOfOneCore.toFixed(2), processTree.sampleCount,
+    typing.desktopCaptures, typing.p95Ms.toFixed(2), typing.desktopP95Ms.toFixed(2),
+  ]));
+  console.log('Working sets and CPU are sampled over the full 40-command stream. Each trial times 14 inputs sent to Electron and matches the expected pixels in both Electron and the Windows desktop. CPU covers the Span process tree and excludes the desktop compositor and observer.');
 } else if (platform === 'windows-resize') {
   const scenes = [['reflow', 'Line wrapping'], ['centered', 'Fixed-width recentering']];
   const measurements = report.trials.flatMap(({ windowResize }) => scenes.map(([key, label]) => {

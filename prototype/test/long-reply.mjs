@@ -390,6 +390,12 @@ async function observeWindowsDraft(app, area) {
   }
   const reference = new Map();
   return {
+    async startResources(rendererPid) {
+      assert.equal(await driver.request(`resources-start ${rendererPid}`), 'sampling');
+    },
+    async stopResources() {
+      return summarizeWindowsResources(await driver.request('resources-stop'));
+    },
     async request(value) {
       // Wait for the system compositor after the frame used for Electron's calibration.
       await delay(60);
@@ -1195,7 +1201,7 @@ async function check(binary, label, trial) {
       const box = await composer.boundingBox();
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
       if (linux && (following || grouped)) desktop = await observeDesktopDraft(app, area);
-      if (windows && following) desktop = await observeWindowsDraft(app, area);
+      if (windows && (following || processHistory)) desktop = await observeWindowsDraft(app, area);
       sampleInput = await prepareInputSampling(app, page, composer, area, desktop);
     }
     await settleFrame(page);
@@ -1232,6 +1238,8 @@ async function check(binary, label, trial) {
     const startMemory = await rendererMemory(app, rendererPid);
     const start = await metrics();
     const fragment = transcript.getByText(lastFragment, { exact: true });
+    const sampleWindowsTree = windows && processHistory && desktop;
+    if (sampleWindowsTree) await desktop.startResources(rendererPid);
     await writeFile(join(profile, 'append'), '');
     const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
     if (following) {
@@ -1239,6 +1247,7 @@ async function check(binary, label, trial) {
       await tailInView();
     }
     await settleFrame(page);
+    const processTree = sampleWindowsTree ? await desktop.stopResources() : undefined;
     const end = await metrics();
     const endMemory = await rendererMemory(app, rendererPid);
     const { mutationBatches, maxBatchGapMs } = await observation.evaluate(read => read());
@@ -1343,7 +1352,7 @@ async function check(binary, label, trial) {
       await settleFrame(page);
       afterGcMemory = { ...await rendererMemory(app, rendererPid), usedHeapBytes: (await metrics()).JSHeapUsedSize };
     }
-    return { label, following, grouped, mutationBatches, maxBatchGapMs, typing, windowResize,
+    return { label, following, grouped, mutationBatches, maxBatchGapMs, typing, windowResize, processTree,
       startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
       startMemory: { ...startMemory, usedHeapBytes: start.JSHeapUsedSize },
       endMemory: { ...endMemory, usedHeapBytes: end.JSHeapUsedSize },
