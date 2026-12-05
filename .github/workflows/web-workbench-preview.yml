@@ -19,6 +19,7 @@ permissions:
   contents: read
 
 env:
+  WORKBOOK_PREVIEW_BASELINE: 292747987b6abb6cc299e3505cc37eaebca92dec
   FOLLOWING_REPLY_BASELINE: 28b8963cefc13f084686e0d29127ee4232f4f824
   REASONING_BASELINE: c265e68c8f3435cc8e7ef2c1e8f2ea8723fbe8f9
   STREAMING_OUTPUT_BASELINE: 13b84174e13c50c9f17abb3ac50bd353e8115305
@@ -163,7 +164,8 @@ jobs:
             terminal:"$TERMINAL_RENDERER_BASELINE" \
             terminal-cover:"$TERMINAL_COVER_BASELINE" \
             terminal-window:"$TERMINAL_WINDOW_BASELINE" \
-            terminal-collapse:"$TERMINAL_COLLAPSE_BASELINE"
+            terminal-collapse:"$TERMINAL_COLLAPSE_BASELINE" \
+            workbook-preview:"$WORKBOOK_PREVIEW_BASELINE"
           do
             target="${spec%%:*}-baseline"
             baseline="${spec#*:}"
@@ -334,6 +336,7 @@ jobs:
           for spec in terminal:"$TERMINAL_RENDERER_BASELINE" terminal-cover:"$TERMINAL_COVER_BASELINE" \
             terminal-window:"$TERMINAL_WINDOW_BASELINE" terminal-collapse:"$TERMINAL_COLLAPSE_BASELINE" \
             following-reply:"$FOLLOWING_REPLY_BASELINE" \
+            workbook-preview:"$WORKBOOK_PREVIEW_BASELINE" \
             streaming-output:"$STREAMING_OUTPUT_BASELINE" reasoning:"$REASONING_BASELINE" \
             process-history:"$PROCESS_HISTORY_BASELINE" \
             startup-loading:"$STARTUP_LOADING_BASELINE" markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
@@ -379,6 +382,9 @@ jobs:
             "$PWD/windows-workbench-startup.png" | tee windows-workbench-startup.json
           transcript_result=0
           node prototype/test/smoke.mjs "$binary" "$PWD/windows-workbench.png" || transcript_result=$?
+          SPAN_BENCHMARK_COMMIT="$(git rev-parse HEAD)" node prototype/test/workbook-preview.mjs \
+            "$binary" "$PWD/workbook-preview-baseline/span-preview.exe" "$WORKBOOK_PREVIEW_BASELINE" \
+            "$PWD/windows-workbench-workbook.json" || transcript_result=$?
           resource_result=0
           node prototype/test/resource-isolation.mjs "$binary" "$PWD/windows-workbench-resource-isolation.json" \
             "$PWD/terminal-baseline/span-preview.exe" "$TERMINAL_RENDERER_BASELINE" \
@@ -454,6 +460,7 @@ jobs:
             windows-workbench-reasoning-*.json
             windows-workbench-process-history.json
             windows-workbench-resource-isolation.json
+            windows-workbench-workbook.json
             windows-workbench-long-reply.json
             windows-workbench-following-reply.json
             windows-workbench-streaming-output.json

@@ -128,6 +128,12 @@ taskset -c "$pressure_cpu" /artifacts/node prototype/test/resource-isolation.mjs
     /artifacts/terminal-reflow-baseline/span-preview "$(cat /artifacts/terminal-reflow-baseline-commit.txt)" || resource_result=$?
 result=0
 /artifacts/node prototype/test/smoke.mjs /artifacts/linux/span-preview /artifacts/el8-workbench.png || result=$?
+if [[ -x /artifacts/workbook-preview-baseline/span-preview ]]; then
+    SPAN_RESOURCE_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
+        taskset -c "$pressure_cpu" /artifacts/node prototype/test/workbook-preview.mjs \
+        /artifacts/linux/span-preview /artifacts/workbook-preview-baseline/span-preview \
+        "$(cat /artifacts/workbook-preview-baseline-commit.txt)" /artifacts/el8-workbook-preview.json || result=$?
+fi
 /artifacts/node prototype/test/catalog.mjs /artifacts/linux/span-preview /artifacts/el8-catalog.png
 SPAN_TEST_SSH_ALIAS= /artifacts/node prototype/test/smoke.mjs /artifacts/linux/span-preview /artifacts/el8-workbench-local.png webgl || result=$?
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/covered-transcript.mjs \
