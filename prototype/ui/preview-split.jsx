@@ -10,7 +10,15 @@ export const splitLimits = {
   '--conversation-min': `${conversationMinimum}px`,
 };
 
-export function PreviewGrip() {
+function paneReader(pane) {
+  return pane.querySelector('.canvas-rendered') ?? pane.querySelector(':scope > .preview-content');
+}
+
+function wrappedSource(body) {
+  return body?.matches('.code-file[data-wrap]') ? body.firstElementChild : null;
+}
+
+export function PreviewGrip({ hidden }) {
   const grip = useRef(null);
   const drag = useRef(null);
   const reading = useRef(null);
@@ -31,7 +39,7 @@ export function PreviewGrip() {
   function writeWidth(pane, value) {
     if (pane.style.getPropertyValue('--preview-width') === value) return;
     if (!reading.current) {
-      const reader = pane.querySelector('.canvas-rendered') ?? pane.querySelector(':scope > .preview-content');
+      const reader = paneReader(pane);
       const body = reader?.firstElementChild;
       if (reader?.scrollTop && body?.matches('.code-file, .prose:not(.markdown-pending, :empty)')) {
         const position = previewPosition(reader);
@@ -55,16 +63,31 @@ export function PreviewGrip() {
     if (ratio > 0 && ratio < 1) pane.style.setProperty('--preview-width', `${ratio * 100}%`);
     let width;
     let maximum;
+    const sourcePositions = new WeakMap();
+    function rememberSource(reader, code) {
+      if (reader.scrollTop) sourcePositions.set(code, previewPosition(reader));
+      else sourcePositions.delete(code);
+    }
+    function onScroll({ target: reader }) {
+      const code = wrappedSource(reader.firstElementChild);
+      // A scroll adjustment can arrive after layout but before the resize observer.
+      if (code && pane.offsetWidth === width) rememberSource(reader, code);
+    }
     // Geometry is already committed by CSS. Publish it directly to the separator.
     const measure = () => {
       const nextWidth = pane.offsetWidth;
       const nextMaximum = Math.max(previewMinimum, workspace.clientWidth - conversationMinimum);
       if (width !== nextWidth) {
-        const saved = takeReading();
-        if (saved && saved.reader.firstElementChild === saved.body && pane.contains(saved.reader)) {
-          restorePreviewPosition(saved.reader, saved.position);
-        }
         width = nextWidth;
+        const reader = paneReader(pane);
+        const body = reader?.firstElementChild;
+        const code = wrappedSource(body);
+        const saved = takeReading();
+        const position = saved && saved.reader === reader && saved.body === body ? saved.position : sourcePositions.get(code);
+        if (position) {
+          restorePreviewPosition(reader, position);
+          if (code) rememberSource(reader, code);
+        }
         handle.setAttribute('aria-valuenow', String(width));
         handle.setAttribute('aria-valuetext', `${width} 像素`);
       }
@@ -77,7 +100,9 @@ export function PreviewGrip() {
     const observer = new ResizeObserver(measure);
     observer.observe(pane);
     observer.observe(workspace);
+    pane.addEventListener('scroll', onScroll, { capture: true, passive: true });
     return () => {
+      pane.removeEventListener('scroll', onScroll, true);
       observer.disconnect();
       finishDrag(pane);
       takeReading();
@@ -107,7 +132,7 @@ export function PreviewGrip() {
     else writeWidth(pane, active.previous);
   }
 
-  return <div ref={grip} className="preview-grip" role="separator" tabIndex={0} aria-label="调整预览宽度"
+  return <div ref={grip} hidden={hidden} className="preview-grip" role="separator" tabIndex={0} aria-label="调整预览宽度"
     aria-controls="file-preview" aria-orientation="vertical" aria-valuemin={previewMinimum}
     data-dragging={dragging} title="拖动调整宽度，双击恢复默认"
     onPointerDown={event => {

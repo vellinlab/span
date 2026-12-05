@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { strToU8, zipSync } from 'fflate';
 import { samplePng } from './clipboard-image.mjs';
+import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
 
 const packageRels = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const documentRels = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -297,8 +298,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     writeFile(join(workspace, '说明.docx'), wordFile),
     writeFile(join(workspace, '数据.xlsx'), sheetFile),
     writeFile(join(workspace, '截图.PNG'), samplePng),
-    writeFile(join(workspace, 'workspace-history.js'), Array.from({ length: 550 }, (_, index) =>
-      `const operation${index + 1} = recordWorkspaceVerification(workspace, ${index + 1});`).join('\n')),
+    writeFile(join(workspace, 'workspace-history.js'), Array.from({ length: 550 }, (_, index) => {
+      // Vary the line widths so even the smaller Windows desktop rewraps part of the file.
+      const note = 'field'.repeat(index % 13);
+      return `const operation${index + 1} = recordWorkspaceVerification(workspace, ${index + 1}, '${note}');`;
+    }).join('\n')),
     writeFile(join(workspace, 'workspace-history.md'), [
       '先了解验收口径。[^验收] 保存发布记录时也采用同一口径。[^验收]',
       ...Array.from({ length: 240 }, (_, index) =>
@@ -1780,7 +1784,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await highlightedLine.waitFor();
   const positionSourceLine = () => highlightedLine.evaluate(keyword => {
     const line = keyword.closest('[data-line]');
-    const reader = line.closest('.preview-content');
+    const reader = line.closest('.canvas-rendered, .preview-content');
     reader.scrollTop += line.getBoundingClientRect().top - reader.getBoundingClientRect().top + 2;
   });
   await positionSourceLine();
@@ -1828,6 +1832,86 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     await reached.dispose();
     await expectCodeReadingPosition(expectedOffset);
   }
+  async function measureNativeResize(kind) {
+    const viewport = await app.evaluate(({ BrowserWindow, screen }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      const original = { bounds: window.getBounds(), size: window.getContentSize() };
+      const desktop = screen.getDisplayMatching(original.bounds).workArea;
+      const wide = Math.min(1360, desktop.width - 44);
+      window.setPosition(desktop.x + 20, desktop.y + 20);
+      window.setContentSize(wide, 640);
+      window.focus();
+      return { original, wide };
+    });
+    async function waitForViewport(width) {
+      const settled = await page.waitForFunction(width => innerWidth === width &&
+        document.querySelector('.workspace-area:not([data-preview-overlay])'), width, { timeout: 8000 });
+      await settled.dispose();
+    }
+
+    async function readFrame(stage, started) {
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const dimensions = await highlightedLine.evaluate(mark => {
+        const row = mark.closest('[data-line]');
+        const reader = row.closest('.canvas-rendered, .preview-content');
+        return { viewportWidth: innerWidth, readerWidth: reader.clientWidth, lineHeight: row.offsetHeight,
+          scrollTop: reader.scrollTop, scrollHeight: reader.scrollHeight };
+      });
+      if (screenshot) {
+        await captureWindowDesktop(app, screenshot.replace(/\.png$/, `-native-${kind}-${stage}.png`));
+      }
+      return { stage, ...dimensions, firstLine: await readingLine(), offset: await codeReadingOffset(),
+        capturedMs: screenshot && started ? Date.now() - started : undefined };
+    }
+
+    async function resize(distance, stage) {
+      const target = await page.evaluate(distance => innerWidth + distance, distance);
+      const started = Date.now();
+      const [geometry, movement] = await Promise.all([
+        page.waitForFunction(target => Math.abs(innerWidth - target) <= 4 && Date.now(), target, { timeout: 8000 }),
+        dragWindowEdge(app, distance),
+      ]);
+      const reachedAt = await geometry.jsonValue();
+      await geometry.dispose();
+      return { ...await readFrame(stage, started), geometryMs: reachedAt - started, ...movement };
+    }
+
+    try {
+      await waitForViewport(viewport.wide);
+      await positionSourceLine();
+      const before = await readFrame('before');
+      assert.equal(before.firstLine, 240);
+      const distance = await page.locator('.workspace-area').evaluate(workspace => {
+        const css = getComputedStyle(workspace);
+        const minimum = parseInt(css.getPropertyValue('--preview-min'), 10) +
+          parseInt(css.getPropertyValue('--conversation-min'), 10);
+        return Math.min(320, workspace.clientWidth - minimum - 8);
+      });
+      assert.ok(distance > 30, 'The CI desktop must fit two distinct split layout widths.');
+      const narrower = await resize(-distance, 'narrower');
+      const wider = await resize(distance, 'wider');
+      assert.ok(before.readerWidth > narrower.readerWidth && wider.readerWidth > narrower.readerWidth,
+        `Both native window drags must resize the visible ${kind} reader.`);
+      console.log(`Native preview resize ${kind}: ${JSON.stringify({ before, narrower, wider })}`);
+      assert.ok(narrower.scrollHeight > before.scrollHeight,
+        `The narrower native window must rewrap the source in the ${kind} reader.`);
+      for (const frame of [narrower, wider]) {
+        assert.equal(frame.firstLine, before.firstLine, `Native window resizing keeps the visible ${kind} source line.`);
+        assert.ok(Math.abs(frame.offset - before.offset) <= 1,
+          `Native window resizing keeps the ${kind} line offset: ${before.offset} → ${frame.offset}`);
+      }
+      await preview.getByRole('button', { name: '展开预览', exact: true }).click();
+      await grip.waitFor({ state: 'hidden' });
+      await expectCodeReadingPosition(before.offset);
+      await preview.getByRole('button', { name: '恢复并排', exact: true }).click();
+      await grip.waitFor({ state: 'visible' });
+      await expectCodeReadingPosition(before.offset);
+    } finally {
+      await app.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), viewport.original.bounds);
+      await waitForViewport(viewport.original.size[0]);
+      await positionSourceLine();
+    }
+  }
   const readOnlyOffset = await codeReadingOffset();
   await narrowCodePane(readOnlyOffset);
   const bounds = await grip.boundingBox();
@@ -1847,6 +1931,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await captureZoomed('-code-divider-reading');
   await grip.dblclick();
   await expectCodeReadingPosition(readOnlyOffset);
+  await measureNativeResize('code');
 
   const setCanvasViewport = async narrow => {
     await app.evaluate(({ BrowserWindow }, { narrow, wideSize }) => {
@@ -1891,6 +1976,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await narrowCodePane(canvasOffset);
   await grip.dblclick();
   await expectCodeReadingPosition(canvasOffset);
+  await measureNativeResize('canvas-code');
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
 
   const historyFile = 'workspace-history.md';
