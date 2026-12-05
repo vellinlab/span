@@ -1282,7 +1282,7 @@ async function check(binary, label, trial) {
     const startMemory = await rendererMemory(app, rendererPid);
     const start = await metrics();
     const fragment = transcript.getByText(lastFragment, { exact: true });
-    const sampleProcessTree = processHistory && desktop;
+    const sampleProcessTree = (processHistory || following) && desktop;
     if (sampleProcessTree) await desktop.startResources(rendererPid);
     await writeFile(join(profile, 'append'), '');
     const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
