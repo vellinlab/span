@@ -109,6 +109,10 @@ taskset -c "$pressure_cpu" /artifacts/node prototype/test/terminal-pressure.mjs 
     /artifacts/span-workbench-pty-baseline | tee /artifacts/terminal-pressure.json
 resource_result=0
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/resource-isolation.mjs \
+    /artifacts/linux/span-preview /artifacts/composer-scroll.json \
+    /artifacts/composer-scroll-baseline/span-preview "$(cat /artifacts/composer-scroll-baseline-commit.txt)" \
+    --compare-composer-scroll || resource_result=$?
+taskset -c "$pressure_cpu" /artifacts/node prototype/test/resource-isolation.mjs \
     /artifacts/linux/span-preview /artifacts/resource-isolation.json \
     /artifacts/terminal-baseline/span-preview "$(cat /artifacts/terminal-baseline-commit.txt)" \
     /artifacts/terminal-cover-baseline/span-preview "$(cat /artifacts/terminal-cover-baseline-commit.txt)" \
