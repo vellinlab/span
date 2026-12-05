@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { captureWindowDesktop, dragWindowEdge, windowsFullWindowDrag } from './window-edge.mjs';
-import { windowsDesktopDriver } from './windows-desktop.mjs';
+import { summarizeWindowsResources, windowsDesktopDriver } from './windows-desktop.mjs';
 
 const following = process.argv.includes('--following');
 const processHistory = process.argv.includes('--process-history');
@@ -26,6 +26,7 @@ const [candidate, baseline, screenshot] = process.argv.slice(2).filter(arg => !a
 const linux = process.platform === 'linux';
 const windows = process.platform === 'win32';
 const compareFullWindowDrag = process.argv.includes('--compare-full-window-drag');
+const compareWorkbenchLayout = process.argv.includes('--compare-workbench-layout');
 const deviceScaleFactor = Number(process.env.SPAN_TEST_DEVICE_SCALE ?? 1);
 const lastFragment = `追加记录 ${following ? '160' : '040'}。继续核对正在生成的结果。`;
 
@@ -143,9 +144,10 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
   };
 
   async function sampleWindowsResizePaint(startWidth, distance, finalWidth) {
-    const handle = await app.evaluate(({ BrowserWindow }) => {
+    const { handle, rendererPid } = await app.evaluate(({ BrowserWindow }) => {
       const window = BrowserWindow.getAllWindows()[0];
-      return String(window.getNativeWindowHandle().readBigUInt64LE());
+      return { handle: String(window.getNativeWindowHandle().readBigUInt64LE()),
+        rendererPid: window.webContents.getOSProcessId() };
     });
     const area = await passage.evaluate(element => {
       const bounds = element.getBoundingClientRect();
@@ -184,6 +186,9 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
           viewportMs: timing.geometryAt - timing.finalMoveAt, desktopMs: paint.shownAt - timing.finalMoveAt,
           captures: paint.captures, changes: paint.changes, initial };
       };
+      if (compareWorkbenchLayout) {
+        assert.equal(await driver.request(`resources-start ${rendererPid}`), 'sampling');
+      }
       for (let index = 0; index < 20; index++) {
         // Keep the button held so the compositor can paint the resize before releasing it.
         samples.push(await sampleDrag());
@@ -196,6 +201,8 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
           }
         }
       }
+      const processTree = compareWorkbenchLayout
+        ? summarizeWindowsResources(await driver.request('resources-stop')) : undefined;
       const summarize = key => {
         const values = samples.map(sample => sample[key]).sort((a, b) => a - b);
         return { p95: values[Math.ceil(.95 * values.length) - 1], max: values.at(-1) };
@@ -208,7 +215,7 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
       });
       const liveFrames = beforeRelease(samples);
       assert.ok(liveFrames.desktop > 0, 'Full-window dragging should paint at least one exact frame before mouse release.');
-      return { nativeWidth, expected, fullWindowDrag, originalFullWindowDrag, holdMs, samples, nativeWidthMs: summarize('nativeWidthMs'),
+      return { nativeWidth, expected, fullWindowDrag, originalFullWindowDrag, holdMs, samples, processTree, nativeWidthMs: summarize('nativeWidthMs'),
         viewportMs: summarize('viewportMs'), desktopMs: summarize('desktopMs'),
         beforeRelease: liveFrames,
         alternateFullWindowDrag: compareFullWindowDrag ? {
@@ -1247,7 +1254,7 @@ async function check(binary, label, trial) {
         await latest.click();
         await tailInView();
         await transcript.getByText('workspace verify --live 40', { exact: true }).waitFor();
-      } else if (label === 'baseline') assert.ok(mutationBatches > 0);
+      } else if (label === 'baseline' && !compareWorkbenchLayout) assert.ok(mutationBatches > 0);
       else {
         assert.equal(mutationBatches, 0);
         assert.equal(await fragment.count(), 0);
@@ -1318,7 +1325,7 @@ async function check(binary, label, trial) {
       await firstLink.dispose();
     }
     let windowResize;
-    if (!following && !grouped && label === 'candidate' && trial === 0) {
+    if (compareWorkbenchLayout || (!following && !grouped && label === 'candidate' && trial === 0)) {
       windowResize = await checkWindowReflow(app, page, transcript, latest, tailInView);
       await checkSidebarReflow(app, page, transcript, latest, tailInView);
     }
@@ -1352,13 +1359,17 @@ async function check(binary, label, trial) {
 }
 
 const trials = [];
-const alternate = following || grouped || toolOutput || streamedReasoning;
+const alternate = following || grouped || toolOutput || streamedReasoning || compareWorkbenchLayout;
 async function checkBaseline(trial) {
   // The refresh comparison uses two builds with the same UI, including its accessibility names.
   const report = await check(baseline, compareReasoningRefresh ? 'candidate' : 'baseline', trial);
   return { ...report, label: 'baseline' };
 }
 if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
+if (compareWorkbenchLayout) {
+  assert.ok(windows && baseline && deviceScaleFactor === 1 && !compareFullWindowDrag,
+    'The layout comparison requires two Windows packages at 100% with live window dragging.');
+}
 for (let trial = 0; trial < (baseline ? 2 : 1); trial++) {
   if (baseline && (!alternate || trial === 0)) trials.push(await checkBaseline(trial));
   trials.push(await check(candidate, 'candidate', trial));
@@ -1367,8 +1378,19 @@ for (let trial = 0; trial < (baseline ? 2 : 1); trial++) {
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
   reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
-  processHistory ? 'process-history' : undefined;
+  processHistory ? 'process-history' : compareWorkbenchLayout ? 'workbench-layout' : undefined;
 console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, trials }, null, 2));
+if (compareWorkbenchLayout) {
+  for (const scene of ['reflow', 'centered']) {
+    const reference = trials[0].windowResize[scene].finalMove;
+    for (const trial of trials) {
+      const result = trial.windowResize[scene].finalMove;
+      assert.equal(result.samples.length, 20);
+      assert.equal(result.nativeWidth, reference.nativeWidth);
+      assert.equal(result.expected, reference.expected, `The ${scene} desktop pixels must match across trials.`);
+    }
+  }
+}
 if (compareReasoningRefresh) {
   const original = trials.filter(trial => trial.label === 'baseline');
   const batched = trials.filter(trial => trial.label === 'candidate');

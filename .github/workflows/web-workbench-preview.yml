@@ -258,7 +258,7 @@ jobs:
 
   windows:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: ${{ github.head_ref == 'codex/compare-windows-workbench-layout' && 35 || 25 }}
     defaults:
       run:
         shell: bash
@@ -289,6 +289,25 @@ jobs:
           '
           cmp preview/span-preview.exe verified-preview/preview/span-preview.exe
           diff -qr preview/resources/app verified-preview/preview/resources/app
+      - name: Compare workbench layouts during native Windows resizing
+        if: github.head_ref == 'codex/compare-windows-workbench-layout'
+        timeout-minutes: 12
+        run: |
+          baseline=654b7941afb657afbf74b2b6ab09f20bb666ee97
+          git fetch --no-tags --depth=1 origin "$baseline"
+          source_dir=$(mktemp -d "$PWD/prototype/.ci-layout.XXXXXX")
+          git archive "$baseline" prototype | tar -x -C "$source_dir"
+          node -e 'const fs = require("node:fs"); const assert = require("node:assert/strict");
+            const [current, baseline] = process.argv.slice(1).map(file => JSON.parse(fs.readFileSync(file, "utf8")));
+            assert.deepEqual(current, baseline);' prototype/package-lock.json "$source_dir/prototype/package-lock.json"
+          npm --prefix "$source_dir/prototype" run build
+          cp -R verified-preview/preview workbench-layout-baseline
+          rm -r workbench-layout-baseline/resources/app/dist
+          cp -R "$source_dir/prototype/dist" workbench-layout-baseline/resources/app/
+          printf 'baseline=%s\ncandidate=%s\n' "$baseline" "$(git rev-parse HEAD)" > windows-workbench-layout-commits.txt
+          node prototype/test/long-reply.mjs "$PWD/verified-preview/preview/span-preview.exe" \
+            "$PWD/workbench-layout-baseline/span-preview.exe" --compare-workbench-layout \
+            | tee windows-workbench-layout-resize.json
       - name: Verify native Codex on Windows
         id: native_codex
         if: ${{ !cancelled() && steps.package_preview.outcome == 'success' }}
@@ -450,4 +469,6 @@ jobs:
             windows-workbench-following-reply.json
             windows-workbench-streaming-output.json
             windows-workbench-scroll.json
+            windows-workbench-layout-resize.json
+            windows-workbench-layout-commits.txt
           if-no-files-found: warn
