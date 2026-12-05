@@ -1068,7 +1068,7 @@ pub fn run() -> Result<()> {
                         &output,
                         "item/completed",
                         json!({"threadId":thread_id,"turnId":turn,"item":{"type":"reasoning","id":format!("{turn}-activity-reasoning"),
-                            "summary":["已核对记录。\n\n- 读取复核文件\n  - 确认记录格式"]}}),
+                            "summary":["## 已核对记录\n\n- 读取复核文件\n  - 确认记录格式"]}}),
                     )?;
                     for index in 1..=6 {
                         notice(

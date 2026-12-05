@@ -3244,6 +3244,7 @@ try {
   await composer.fill('验证连续工具活动。');
   await composer.press('Enter');
   const progressHeading = transcript.getByRole('heading', { name: '正在核对工作区', level: 1 });
+  const reasoningHeading = transcript.getByRole('heading', { name: '已核对记录', level: 2, exact: true });
   const group = transcript.getByRole('button', { name: '任务过程，用时 3 分 18 秒', exact: true }).last();
   const progressDetail = transcript.locator('[data-card="reasoning"] ul ul').getByText('确认记录格式', { exact: true });
   const groupAnswer = transcript.getByRole('heading', { name: '连续工具活动验收完成。', level: 2 });
@@ -3298,6 +3299,8 @@ try {
     };
   };
   const progressType = await progressHeading.evaluate(messageType);
+  const reasoningType = await reasoningHeading.evaluate(messageType);
+  assert.deepEqual(reasoningType, progressType, 'Structured reasoning and commentary use the same typography in the expanded process.');
   const progressGuide = heading => {
     const row = heading.closest('.message');
     const next = row.nextElementSibling;
@@ -3353,6 +3356,7 @@ try {
   assert.equal(progressType.bodySize, answerType.bodySize);
   assert.ok(progressType.headingSize < answerType.headingSize && progressType.lineHeight < answerType.lineHeight,
     `Expected a clear reading hierarchy in view. ${JSON.stringify({ progressType, answerType })}`);
+  console.log(`Process and answer typography: ${JSON.stringify({ progressType, reasoningType, answerType })}`);
   assert.ok(progressIndex < await failedCommand.evaluate(rowIndex));
   assert.ok((await failedCommand.boundingBox()).y < (await groupAnswer.boundingBox()).y);
   await transcript.evaluate((element, top) => { element.scrollTop = top; }, processTop);

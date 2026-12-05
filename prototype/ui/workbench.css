@@ -711,18 +711,6 @@ button.transcript-jump:is(:hover, :focus-visible) {
   line-height: 19px;
 }
 :is(.agent-reply, .agent-commentary) .prose :not(pre) > code { font-size: 1em; }
-.agent-commentary .prose { line-height: 18px; }
-.agent-commentary > .prose :is(h1, h2, h3, h4, h5, h6) {
-  margin-block: 10px 4px;
-  font-size: inherit;
-  font-weight: 600;
-  line-height: inherit;
-}
-.agent-commentary > .prose :is(p, ul, ol) { margin-block: 0 6px; }
-.agent-commentary > .prose :is(ul, ol) { padding-inline-start: 1.45em; }
-.agent-commentary > .prose li > :is(ul, ol) { margin-block: 0; }
-.agent-commentary > .prose > :first-child { margin-block-start: 0; }
-.agent-commentary > .prose > :last-child { margin-block-end: 0; }
 .agent-reply > .prose strong { font-weight: 600; }
 .agent-reply > .prose :is(h1, h2, h3, h4, h5, h6) {
   font-size: 14px;
@@ -1019,6 +1007,20 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .reasoning-text .prose :is(h1, h2) { font-size: 15px; }
 .reasoning-text .prose > :first-child { margin-block-start: 0; }
 .reasoning-text .prose > :last-child { margin-block-end: 0; }
+.agent-commentary .prose {
+  line-height: 18px;
+  & :is(h1, h2, h3, h4, h5, h6) {
+    margin-block: 10px 4px;
+    font-size: inherit;
+    font-weight: 600;
+    line-height: inherit;
+  }
+  & :is(p, ul, ol) { margin-block: 0 6px; }
+  & :is(ul, ol) { padding-inline-start: 1.45em; }
+  & li > :is(ul, ol) { margin-block: 0; }
+  & > :first-child { margin-block-start: 0; }
+  & > :last-child { margin-block-end: 0; }
+}
 .card-body > a, .artifact-list a { display: inline-flex; align-items: center; gap: 4px; overflow-wrap: anywhere; }
 .card-body pre {
   max-height: 250px;
