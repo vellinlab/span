@@ -403,7 +403,7 @@ jobs:
           node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-reasoning-index" --reasoning-index \
             | tee windows-workbench-reasoning-index.json || transcript_result=$?
           node prototype/test/long-reply.mjs "$binary" "$PWD/process-history-baseline/span-preview.exe" \
-            "$PWD/windows-workbench-process-history" --process-history --same-process-history-layout \
+            "$PWD/windows-workbench-process-history" --process-history --same-process-history-layout --compare-history-observers \
             | tee windows-workbench-process-history.json || transcript_result=$?
           node prototype/test/patch-view.mjs "$binary" "$PWD/windows-workbench-patch.png"
           node prototype/test/output-view.mjs "$binary" "$PWD/windows-workbench-output.png"
