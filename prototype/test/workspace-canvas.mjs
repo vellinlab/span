@@ -495,6 +495,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       `Both PDF widths can scroll to the measured position: ${JSON.stringify({ initial, narrow })}`);
     assert.equal(restored.canvasWidth, initial.canvasWidth);
     console.log(`PDF fit-width reading position at 125%: ${JSON.stringify({ initial, narrow, restored })}`);
+    assert.ok(Math.abs(narrow.offset - initial.offset) <= 1 && Math.abs(restored.offset - initial.offset) <= 1,
+      'Fit-width resizing retains the PDF line at the same position in the viewport.');
   } finally {
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), originalPdfSize);
     await page.waitForFunction(height => Math.abs(innerHeight * 1.25 - height) <= 2, originalPdfSize[1]);
