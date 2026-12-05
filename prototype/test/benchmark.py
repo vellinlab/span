@@ -851,8 +851,8 @@ else:
         targets = [(renderer, PREVIEW, renderer) for renderer in ("dom", "webgl", "webgl", "dom")]
     elif WIDGET_SOCKET == "--terminal-row-style":
         report["comparison"] = "Packaged DOM terminals on SwiftShader with dynamic or static row styles"
-        report["baseline_commit"] = Path("/artifacts/terminal-reflow-baseline-commit.txt").read_text().strip()
-        baseline = ("baseline", "/artifacts/terminal-reflow-baseline/span-preview")
+        report["baseline_commit"] = Path("/artifacts/terminal-row-style-baseline-commit.txt").read_text().strip()
+        baseline = ("baseline", "/artifacts/terminal-row-style-baseline/span-preview")
         targets = [(name, binary, "dom") for name, binary in (baseline, NEXT, NEXT, baseline)]
     else:
         report["baseline"] = "Span 0.1.0 EL8 x86_64"
