@@ -1511,7 +1511,7 @@ pub fn run() -> Result<()> {
                 {"id":"fixture-long-fast","displayName":"Fixture Tool-Using Agent Fast Context",
                     "defaultReasoningEffort":"medium",
                     "supportedReasoningEfforts":[{"reasoningEffort":"medium"},{"reasoningEffort":"high"}],
-                    "serviceTiers":[{"id":"priority","name":"Fast"}]},
+                    "defaultServiceTier":"priority","serviceTiers":[{"id":"priority","name":"Fast"}]},
                 {"id":"fixture-coding","displayName":"Fixture Coding"},
                 {"id":"fixture-vision","displayName":"Fixture Vision"},
                 {"id":"fixture-research","displayName":"Fixture Research"},
