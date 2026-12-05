@@ -1869,7 +1869,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     await reached.dispose();
     await expectCodeReadingPosition(expectedOffset);
   }
-  async function measureNativeResize(kind, anchor, expectedFirst) {
+  async function measureNativeResize(kind, anchor, expectedFirst, plainSource = false) {
+    const positionAnchor = () => plainSource ? plainSourceFrame(anchor, true) : scrollToPreviewBlock(anchor);
     const viewport = await app.evaluate(({ BrowserWindow, screen }) => {
       const window = BrowserWindow.getAllWindows()[0];
       const original = { bounds: window.getBounds(), size: window.getContentSize() };
@@ -1888,7 +1889,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
 
     async function readFrame(stage, started) {
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const dimensions = await anchor.evaluate(block => {
+      const dimensions = plainSource ? await plainSourceFrame(anchor) : await anchor.evaluate(block => {
         const reader = block.closest('.canvas-rendered, .preview-content');
         const viewportTop = reader.getBoundingClientRect().top;
         const blocks = Array.from(block.parentElement.children);
@@ -1919,7 +1920,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
 
     try {
       await waitForViewport(viewport.wide);
-      await scrollToPreviewBlock(anchor);
+      await positionAnchor();
       const before = await readFrame('before');
       assert.equal(before.firstBlock, expectedFirst);
       const distance = await page.locator('.workspace-area').evaluate(workspace => {
@@ -1954,7 +1955,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     } finally {
       await app.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), viewport.original.bounds);
       await waitForViewport(viewport.original.size[0]);
-      await scrollToPreviewBlock(anchor);
+      await positionAnchor();
     }
   }
   const readOnlyOffset = await codeReadingOffset();
@@ -2109,33 +2110,37 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await measureNativeResize('word', wordParagraphAtBookmark, wordBookmark);
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
 
+  function plainSourceFrame(pre, position = false) {
+    return pre.evaluate((element, position) => {
+      const reader = element.parentElement;
+      const viewportTop = reader.getBoundingClientRect().top;
+      const node = element.firstChild;
+      const offsets = [0, ...Array.from(node.data.matchAll(/\n/g), match => match.index + 1)];
+      const range = document.createRange();
+      const lineTop = index => {
+        range.setStart(node, offsets[index]);
+        range.setEnd(node, offsets[index] + 1);
+        return range.getBoundingClientRect().top;
+      };
+      const target = 249;
+      if (position) reader.scrollTop += lineTop(target) - viewportTop + 2;
+      let first = 0;
+      let end = offsets.length;
+      while (first + 1 < end) {
+        const middle = Math.floor((first + end) / 2);
+        if (lineTop(middle) <= viewportTop) first = middle;
+        else end = middle;
+      }
+      return { viewportWidth: innerWidth, readerWidth: reader.clientWidth,
+        scrollTop: reader.scrollTop, scrollHeight: reader.scrollHeight, firstBlock: first + 1,
+        offset: lineTop(target) - viewportTop, childElements: element.childElementCount };
+    }, position);
+  }
   async function measurePlainSource(reader, kind) {
     const pre = reader.locator(':scope > pre:not(.code-file)');
     const read = async (stage, position = false) => {
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const frame = await pre.evaluate((element, position) => {
-        const reader = element.parentElement;
-        const viewportTop = reader.getBoundingClientRect().top;
-        const node = element.firstChild;
-        const offsets = [0, ...Array.from(node.data.matchAll(/\n/g), match => match.index + 1)];
-        const range = document.createRange();
-        const lineTop = index => {
-          range.setStart(node, offsets[index]);
-          range.setEnd(node, offsets[index] + 1);
-          return range.getBoundingClientRect().top;
-        };
-        const target = 249;
-        if (position) reader.scrollTop += lineTop(target) - viewportTop + 2;
-        let first = 0;
-        let end = offsets.length;
-        while (first + 1 < end) {
-          const middle = Math.floor((first + end) / 2);
-          if (lineTop(middle) <= viewportTop) first = middle;
-          else end = middle;
-        }
-        return { firstLine: first + 1, targetOffset: lineTop(target) - viewportTop, width: reader.clientWidth,
-          scrollTop: reader.scrollTop, scrollHeight: reader.scrollHeight, childElements: element.childElementCount };
-      }, position);
+      const frame = await plainSourceFrame(pre, position);
       await captureZoomed(`-plain-source-${kind}-${stage}`);
       return frame;
     };
@@ -2147,11 +2152,16 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     await grip.press('End');
     const restored = await read('restored');
     console.log(`Plain source resize ${kind}: ${JSON.stringify({ before, narrower, restored })}`);
-    assert.equal(before.firstLine, 250);
+    assert.equal(before.firstBlock, 250);
     assert.equal(before.childElements, 0, 'The large source file stays in the plain-text preview.');
-    assert.ok(narrower.width < before.width && narrower.scrollHeight > before.scrollHeight);
-    assert.equal(restored.width, before.width);
+    assert.ok(narrower.readerWidth < before.readerWidth && narrower.scrollHeight > before.scrollHeight);
+    assert.equal(restored.readerWidth, before.readerWidth);
+    for (const frame of [narrower, restored]) {
+      assert.equal(frame.firstBlock, 250, 'Moving the divider keeps the source line in view.');
+      assert.ok(Math.abs(frame.offset - before.offset) <= 1, `Moving the divider keeps the offset: ${before.offset} → ${frame.offset}`);
+    }
     await grip.dblclick();
+    await measureNativeResize(`plain-${kind}`, pre, 250, true);
   }
   await open(largeSourceFile);
   await wrap.press('Enter');
