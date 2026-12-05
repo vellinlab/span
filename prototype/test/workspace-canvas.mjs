@@ -204,6 +204,39 @@ async function verifyWrappedCodeReuse(page, show, resume) {
   }
 }
 
+async function verifyCanvasScrollMeasurement(reader) {
+  const samples = await reader.evaluate(async element => {
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    await nextFrame();
+    await nextFrame();
+    const start = element.scrollTop;
+    const original = element.getBoundingClientRect;
+    let measured = 0;
+    element.getBoundingClientRect = function () {
+      measured++;
+      return original.call(this);
+    };
+    try {
+      const samples = [];
+      for (const offset of [140, 280, 100, 460, 250, 0]) {
+        measured = 0;
+        element.scrollTop = start + offset;
+        await nextFrame();
+        await nextFrame();
+        samples.push({ offset, actual: element.scrollTop - start, measured });
+      }
+      return samples;
+    } finally {
+      delete element.getBoundingClientRect;
+    }
+  });
+  for (const { offset, actual, measured } of samples) {
+    assert.ok(Math.abs(actual - offset) <= 1, 'The Canvas reader reaches the requested scroll position.');
+    assert.equal(measured, 1, 'The resize and Canvas handlers share one viewport measurement per scroll.');
+  }
+  console.log(`Canvas scroll reading measurements: ${JSON.stringify(samples)}`);
+}
+
 export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspace, screenshot) {
   await verifyBinaryPreviewTransfer(app, page, workspace);
   const captureZoomed = async suffix => {
@@ -1982,6 +2015,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await narrowCodePane(canvasOffset);
   await grip.dblclick();
   await expectCodeReadingPosition(canvasOffset);
+  await verifyCanvasScrollMeasurement(canvasReader);
   await measureNativeResize('canvas-code', sourceLine, 240);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
 
@@ -2060,6 +2094,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await resumeCanvas(heading);
   assert.equal(await firstVisibleBlock(canvasReader), historyHeading);
   await verifyFootnotes(canvasReader);
+  await scrollToPreviewBlock(heading);
+  await verifyCanvasScrollMeasurement(canvasReader);
   await measureNativeResize('canvas-markdown', heading, historyHeading);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   await open('说明.docx');

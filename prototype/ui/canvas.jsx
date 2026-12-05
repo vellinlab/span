@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState 
 import { Check, ChevronDown, Copy, Eye, Pencil, Save, X } from 'lucide-react';
 import { FileReferenceName, WorkspaceFileIcon } from './file-reference-name.jsx';
 import { FileMarkdown } from './markdown.jsx';
-import { copyWrappedCode, previewPosition, restorePreviewPosition, TextFile, TextWrapButton } from './text-file.jsx';
+import { copyWrappedCode, previewPosition, previewScrollPosition, restorePreviewPosition, TextFile, TextWrapButton } from './text-file.jsx';
 import { windowsPath } from './workspace-path.js';
 
 const tabLimit = 8;
@@ -325,7 +325,7 @@ export function CanvasEditor({ tab, position, update, save, parked, closing, can
         onScroll={parked ? undefined : event => {
           const reader = event.currentTarget;
           if (reader.firstElementChild?.matches('pre, .prose:not(.markdown-pending)')) {
-            position.rendered = previewPosition(reader);
+            position.rendered = previewScrollPosition(event.nativeEvent);
           }
         }}
         onCopy={wrapCode ? copyWrappedCode : undefined}>

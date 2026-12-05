@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { previewPosition, restorePreviewPosition } from './text-file.jsx';
+import { previewPosition, previewScrollPosition, restorePreviewPosition } from './text-file.jsx';
 
 const storageKey = 'span.preview.share';
 const previewMinimum = 252;
@@ -65,15 +65,21 @@ export function PreviewGrip({ hidden }) {
     let width;
     let maximum;
     const readingPositions = new WeakMap();
-    function rememberReading(reader, content) {
-      if (reader.scrollTop) readingPositions.set(content, previewPosition(reader));
-      else readingPositions.delete(content);
+    function rememberReading(reader, content, canvasScroll) {
+      if (!reader.scrollTop) {
+        readingPositions.delete(content);
+        return;
+      }
+      const position = canvasScroll ? previewScrollPosition(canvasScroll) : previewPosition(reader);
+      readingPositions.set(content, position);
     }
-    function onScroll({ target: reader }) {
-      if (!reader.matches('.preview-content, .canvas-rendered')) return;
+    function onScroll(event) {
+      const reader = event.target;
+      const canvas = reader.classList.contains('canvas-rendered');
+      if (!canvas && !reader.classList.contains('preview-content')) return;
       const content = reflowingContent(reader.firstElementChild);
       // A scroll adjustment can arrive after layout but before the resize observer.
-      if (content && pane.offsetWidth === width) rememberReading(reader, content);
+      if (content && pane.offsetWidth === width) rememberReading(reader, content, canvas ? event : undefined);
     }
     // Geometry is already committed by CSS. Publish it directly to the separator.
     const measure = () => {
@@ -87,10 +93,9 @@ export function PreviewGrip({ hidden }) {
         const saved = takeReading();
         const position = saved && saved.reader === reader && saved.body === body
           ? saved.position : readingPositions.get(content);
-        if (position) {
-          restorePreviewPosition(reader, position);
-          if (content) rememberReading(reader, content);
-        }
+        if (position) restorePreviewPosition(reader, position);
+        // The first scroll of a new reader can arrive before this width is published.
+        if (content) rememberReading(reader, content);
         handle.setAttribute('aria-valuenow', String(width));
         handle.setAttribute('aria-valuetext', `${width} 像素`);
       }
