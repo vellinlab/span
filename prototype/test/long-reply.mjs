@@ -1443,10 +1443,12 @@ async function checkBaseline(trial) {
 }
 if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
 const compare = Boolean(baseline || compareHistoryObservers);
-for (let trial = 0; trial < (compare ? 2 : 1); trial++) {
-  if (compare && (!alternate || trial === 0)) trials.push(await checkBaseline(trial));
+const pairs = following ? 4 : 2;
+for (let trial = 0; trial < (compare ? pairs : 1); trial++) {
+  const baselineFirst = !alternate || trial % 2 === 0;
+  if (compare && baselineFirst) trials.push(await checkBaseline(trial));
   trials.push(await check(candidate, 'candidate', trial));
-  if (compare && alternate && trial === 1) trials.push(await checkBaseline(trial));
+  if (compare && !baselineFirst) trials.push(await checkBaseline(trial));
 }
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
