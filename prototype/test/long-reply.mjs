@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { captureWindowDesktop, dragWindowEdge, windowsFullWindowDrag } from './window-edge.mjs';
-import { windowsDesktopDriver } from './windows-desktop.mjs';
+import { summarizeWindowsResources, windowsDesktopDriver } from './windows-desktop.mjs';
 
 const following = process.argv.includes('--following');
 const processHistory = process.argv.includes('--process-history');
@@ -143,9 +143,12 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
   };
 
   async function sampleWindowsResizePaint(startWidth, distance, finalWidth) {
-    const handle = await app.evaluate(({ BrowserWindow }) => {
+    const { handle, rendererPid } = await app.evaluate(({ BrowserWindow }) => {
       const window = BrowserWindow.getAllWindows()[0];
-      return String(window.getNativeWindowHandle().readBigUInt64LE());
+      return {
+        handle: String(window.getNativeWindowHandle().readBigUInt64LE()),
+        rendererPid: window.webContents.getOSProcessId(),
+      };
     });
     const area = await passage.evaluate(element => {
       const bounds = element.getBoundingClientRect();
@@ -184,6 +187,8 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
           viewportMs: timing.geometryAt - timing.finalMoveAt, desktopMs: paint.shownAt - timing.finalMoveAt,
           captures: paint.captures, changes: paint.changes, initial };
       };
+      // Keep the resource interval confined to the standard full-window drags.
+      if (!compareFullWindowDrag) assert.equal(await driver.request(`resources-start ${rendererPid}`), 'sampling');
       for (let index = 0; index < 20; index++) {
         // Keep the button held so the compositor can paint the resize before releasing it.
         samples.push(await sampleDrag());
@@ -196,6 +201,8 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
           }
         }
       }
+      const processTree = compareFullWindowDrag
+        ? undefined : summarizeWindowsResources(await driver.request('resources-stop'));
       const summarize = key => {
         const values = samples.map(sample => sample[key]).sort((a, b) => a - b);
         return { p95: values[Math.ceil(.95 * values.length) - 1], max: values.at(-1) };
@@ -208,7 +215,8 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
       });
       const liveFrames = beforeRelease(samples);
       assert.ok(liveFrames.desktop > 0, 'Full-window dragging should paint at least one exact frame before mouse release.');
-      return { nativeWidth, expected, fullWindowDrag, originalFullWindowDrag, holdMs, samples, nativeWidthMs: summarize('nativeWidthMs'),
+      return { nativeWidth, expected, fullWindowDrag, originalFullWindowDrag, holdMs, samples, processTree,
+        nativeWidthMs: summarize('nativeWidthMs'),
         viewportMs: summarize('viewportMs'), desktopMs: summarize('desktopMs'),
         beforeRelease: liveFrames,
         alternateFullWindowDrag: compareFullWindowDrag ? {
