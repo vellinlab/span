@@ -167,6 +167,27 @@ export const TerminalPanel = memo(function TerminalPanel({
     };
     const renderService = terminal._core?._renderService;
     const viewport = terminal._core?._viewport;
+    if (typeof renderService?.handleResize === 'function') {
+      const resize = renderService.handleResize.bind(renderService);
+      const skipDraw = () => {};
+      renderService.handleResize = (cols, rows) => {
+        const dom = host.dataset.renderer === 'dom' ? renderService._renderer?.value : undefined;
+        const draw = dom?.renderRows;
+        if (typeof draw !== 'function' || renderService._isPaused || terminal.hasSelection() ||
+            terminal.modes.synchronizedOutputMode !== false) {
+          resize(cols, rows);
+          return;
+        }
+        // xterm's DOM resize draws every row inside its selection update. The render
+        // service then queues a full redraw, which can also include pending output.
+        dom.renderRows = skipDraw;
+        try {
+          resize(cols, rows);
+        } finally {
+          dom.renderRows = draw;
+        }
+      };
+    }
     let syncViewport;
     let viewportSyncDeferred = false;
     let intersection = { isIntersecting: true };
