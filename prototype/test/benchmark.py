@@ -400,7 +400,8 @@ def trace_scroll(app, browser, chromium_roles, area):
             "captures": sum(entry["captures"] for entry in samples), "samples": samples, "bursts": bursts}
 
 
-def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, sidebar_drag=False):
+def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, sidebar_drag=False,
+              verify_terminal_resize=False):
     electron = scroll_trace or sidebar_drag or name == "prototype" or terminal_renderer is not None
     with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
         workspace = Path(tmp)
@@ -521,6 +522,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
 
                 drag = []
                 geometry = []
+                terminal_paints = []
                 # Request Openbox's normal interactive right-edge resize.
                 # Subsequent positions are real pointer motions, not ConfigureWindow.
                 pos = origin()
@@ -556,6 +558,8 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                             geometry.append((now - start) * 1000)
                             if painted:
                                 drag.append((time.monotonic() - start) * 1000)
+                        if verify_terminal_resize:
+                            terminal_paints.append(terminal_marker(quiet_terminal["terminal"]))
                         time.sleep(.045)
                 finally:
                     mouse(1, False)
@@ -579,6 +583,10 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                         if active_terminal["terminal"]["renderer"] != terminal_renderer or marker <= 100:
                             raise RuntimeError(f"{name}: expected renderer and output after the interaction")
                         record["terminal_marker_pixels"] = marker
+                    if verify_terminal_resize:
+                        if len(terminal_paints) != 28 or min(terminal_paints) <= 100:
+                            raise RuntimeError(f"{name}: missing terminal pixels during window resize: {terminal_paints}")
+                        record["terminal_resize_marker_pixels"] = terminal_paints
                     _, after_close = terminal_memory(app.pid, browser, "--close-terminal")
                     time.sleep(2)
                     _, after_settle = terminal_memory(app.pid, browser, "--snapshot")
@@ -718,9 +726,15 @@ elif WIDGET_SOCKET == "--catalog":
             raise SystemExit("Catalog comparison did not reach the expected endpoints or paint.")
 else:
     terminal_comparison = WIDGET_SOCKET == "--terminal-renderers"
+    verify_terminal_resize = WIDGET_SOCKET == "--terminal-resize-draw"
     if terminal_comparison:
         report["comparison"] = "Same Electron binary and SwiftShader backend, DOM or xterm WebGL"
         targets = [(renderer, PREVIEW, renderer) for renderer in ("dom", "webgl", "webgl", "dom")]
+    elif verify_terminal_resize:
+        report["comparison"] = "SwiftShader DOM terminals with and without the immediate resize redraw"
+        report["baseline_commit"] = Path("/artifacts/terminal-resize-draw-baseline-commit.txt").read_text().strip()
+        baseline = ("baseline", "/artifacts/terminal-resize-draw-baseline/span-preview")
+        targets = [(name, binary, "dom") for name, binary in (baseline, NEXT, NEXT, baseline)]
     else:
         report["baseline"] = "Span 0.1.0 EL8 x86_64"
         targets = [(name, binary, None) for name, binary in (BASE, NEXT, NEXT, BASE)]
@@ -732,7 +746,8 @@ else:
         "cpu": "Process-tree CPU time including reaped children divided by wall-clock phase duration",
     }
     for name, binary, renderer in targets:
-        report["runs"].append(benchmark(name, binary, terminal_renderer=renderer))
+        report["runs"].append(benchmark(name, binary, terminal_renderer=renderer,
+                                        verify_terminal_resize=verify_terminal_resize))
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
     if any(run["resize_error"] or not run["resize_visible"] or not run["scroll"] for run in report["runs"]):
         raise SystemExit("One or more interactive runs did not reach their expected resize or paint.")
