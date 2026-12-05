@@ -2609,6 +2609,11 @@ summary.extension-heading { cursor: pointer; }
   overflow: hidden;
   padding: 5px 8px 3px;
 }
+:where(.terminal-canvas[data-static-row-style]) .xterm .xterm-rows span {
+  display: inline-block;
+  height: 100%;
+  vertical-align: top;
+}
 .terminal-error { color: #eed1c8; padding: 4px 9px; }
 .preview {
   --table-label-background: var(--pane-background);
