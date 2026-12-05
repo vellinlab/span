@@ -1414,10 +1414,14 @@ async function checkBaseline(trial) {
   return { ...report, label: 'baseline' };
 }
 if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
-for (let trial = 0; trial < (baseline ? 2 : 1); trial++) {
-  if (baseline && (!alternate || trial === 0)) trials.push(await checkBaseline(trial));
+const repeatProcessHistory = processHistory && process.argv.includes('--repeat-process-history');
+const trialCount = baseline ? (repeatProcessHistory ? 4 : 2) : 1;
+for (let trial = 0; trial < trialCount; trial++) {
+  // The extended history comparison follows ABBA with the opposite order, BAAB.
+  const candidateFirst = alternate && (trial === 1 || trial === 2);
+  if (baseline && !candidateFirst) trials.push(await checkBaseline(trial));
   trials.push(await check(candidate, 'candidate', trial));
-  if (baseline && alternate && trial === 1) trials.push(await checkBaseline(trial));
+  if (baseline && candidateFirst) trials.push(await checkBaseline(trial));
 }
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
