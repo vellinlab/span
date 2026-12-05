@@ -5,7 +5,7 @@ import { availableParallelism, release, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { _electron as electron } from 'playwright';
+import { _electron as electron, chromium } from 'playwright';
 import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
 
 const [binary, reportPath, baselineBinary, baselineCommit, coveredBaseline, coveredBaselineCommit,
@@ -880,7 +880,22 @@ async function streamedTerminalMarker(app, page) {
   throw new Error('The terminal stream did not paint its color marker.');
 }
 
-async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
+async function readSoftwareGraphics(profile) {
+  // Playwright launches Electron with an ephemeral DevTools port.
+  const [port] = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n');
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { noDefaults: true, timeout: 12_000 });
+  try {
+    const session = await browser.newBrowserCDPSession();
+    const { gpu } = await session.send('SystemInfo.getInfo');
+    const graphics = gpu.auxAttributes?.glRenderer;
+    assert.match(graphics ?? '', /SwiftShader/i, 'The browser reports SwiftShader as its active renderer.');
+    return graphics;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant, profile) {
   const tracePath = reportPath.replace(/\.json$/, `-${variant}-memory-trace.json`);
   const stages = [];
   const softwareRenderer = variant.startsWith('swiftshader-') ? variant.slice('swiftshader-'.length) : undefined;
@@ -913,8 +928,7 @@ async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
     await openTerminal();
     if (softwareRenderer) {
       await page.locator(`.terminal-canvas[data-renderer="${softwareRenderer}"]`).waitFor();
-      graphics = await app.evaluate(async ({ app }) => (await app.getGPUInfo('complete')).auxAttributes?.glRenderer);
-      assert.match(graphics ?? '', /SwiftShader/i);
+      graphics = await readSoftwareGraphics(profile);
     } else {
       await terminalLine(page, "printf '%s_%s\\n' resources ready", 'resources_ready');
     }
@@ -978,7 +992,8 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
   let interactionWatchdog;
   try {
     const terminalArgs = variant.startsWith('swiftshader-')
-      ? ['--use-gl=angle', '--use-angle=swiftshader', `--terminal-renderer=${variant.slice('swiftshader-'.length)}`]
+      ? ['--use-gl=angle', '--use-angle=swiftshader', `--user-data-dir=${profile}`,
+        `--terminal-renderer=${variant.slice('swiftshader-'.length)}`]
       : ['--disable-gpu', '--terminal-renderer=dom', ...(linux ? ['--disable-webgl'] : [])];
     app = await electron.launch({ executablePath: executable,
       args: ['--demo', '--force-device-scale-factor=1', ...terminalArgs, ...(linux ? ['--no-sandbox'] : [])],
@@ -1016,7 +1031,7 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
       page.context().newCDPSession(page),
     ]);
     await cdp.send('Performance.enable');
-    if (workload === 'reflow-memory') return await traceReflowMemory(app, page, cdp, pid, openTerminal, variant);
+    if (workload === 'reflow-memory') return await traceReflowMemory(app, page, cdp, pid, openTerminal, variant, profile);
     const capture = () => snapshot(app, page, cdp, pid);
     if (workload === 'files') {
       const screenshot = saveImage ? reportPath.replace(/\.json$/, `-${variant}-directory.png`) : undefined;
