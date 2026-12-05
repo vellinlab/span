@@ -2737,6 +2737,7 @@ summary.extension-heading { cursor: pointer; }
   font-size: var(--text-ui);
   line-height: 20px;
 }
+.canvas-tab-list > :only-child { max-inline-size: 100%; }
 .canvas-tab-list button:focus-visible { outline-offset: -2px; }
 .canvas-tab-list button[aria-pressed="false"] { flex-shrink: 1; min-inline-size: min(44px, 100%); }
 .canvas-tab-list button[aria-pressed="true"], .canvas-preview-tab { background: var(--selected); color: var(--foreground); }
