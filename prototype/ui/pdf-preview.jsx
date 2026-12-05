@@ -19,8 +19,15 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
   const [size, setSize] = useState(null);
   const paper = useRef(null);
   const paintedRaster = useRef(null);
+  const reading = useRef(null);
+
+  useLayoutEffect(() => {
+    reading.current = null;
+  }, [data, pageNumber, fitPage]);
 
   useEffect(() => {
+    const reader = scroll.current;
+    const surface = paper.current;
     let pending;
     let bounds;
     let resolution;
@@ -42,13 +49,27 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
       schedule();
     };
     watchResolution();
-    const observer = new ResizeObserver(([{ contentRect }]) => {
+    const observer = new ResizeObserver(entries => {
+      const paperHeight = entries.find(entry => entry.target === surface)?.contentRect.height;
+      if (paperHeight && reader.dataset.fit === 'width' && reader.ariaBusy !== 'true') {
+        const saved = reading.current;
+        let top = reader.scrollTop;
+        if (saved?.top && saved.height !== paperHeight) {
+          // Scroll distance measures the page position at the reader's fixed top padding.
+          top = saved.top * paperHeight / saved.height;
+          reader.scrollTop = top;
+        }
+        reading.current = { height: paperHeight, top, actualTop: reader.scrollTop };
+      }
+      const contentRect = entries.find(entry => entry.target === reader)?.contentRect;
+      if (!contentRect) return;
       const first = !bounds;
       bounds = contentRect;
       if (first) publish();
       else schedule();
     });
-    observer.observe(scroll.current);
+    observer.observe(reader);
+    observer.observe(surface);
     return () => {
       clearTimeout(pending);
       resolution.removeEventListener('change', watchResolution);
@@ -108,20 +129,22 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
     pdf.getPage(pageNumber).then(result => {
       if (!active) return;
       const base = result.getViewport({ scale: 1 });
-      const zoom = Math.min(width / base.width, height / base.height, 1.5);
+      const maxZoom = Math.min(height / base.height, 1.5);
+      const zoom = Math.min(width / base.width, maxZoom);
       const painted = paintedRaster.current;
       // A taller page can keep the same fit when the pane gains horizontal space.
       if (painted?.pdf === pdf && painted.pageNumber === pageNumber
-        && painted.zoom === zoom && painted.pixelRatio === pixelRatio) return;
+        && painted.fitPage === fitPage && painted.zoom === zoom && painted.pixelRatio === pixelRatio) return;
       page = result;
-      raster = { pdf, pageNumber, zoom, pixelRatio };
+      raster = { pdf, pageNumber, fitPage, zoom, pixelRatio };
       const viewport = page.getViewport({ scale: zoom });
       // Keep the existing page visible while a new size is rasterized.
       target = document.createElement('canvas');
       target.setAttribute('aria-label', `PDF 第 ${pageNumber} 页`);
       target.width = Math.ceil(viewport.width * pixelRatio);
       target.height = Math.ceil(viewport.height * pixelRatio);
-      target.style.width = `${viewport.width}px`;
+      // Let CSS size the visible page during a drag while the next raster is pending.
+      target.style.width = `${fitPage ? viewport.width : base.width * maxZoom}px`;
       target.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
       renderTask = page.render({ canvas: target, viewport, transform: [pixelRatio, 0, 0, pixelRatio, 0, 0],
         annotationMode: AnnotationMode.DISABLE });
@@ -132,7 +155,10 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
       const changedPage = previous && paintedRaster.current?.pageNumber !== pageNumber;
       paper.current.replaceChildren(target);
       if (previous) previous.width = 0;
-      if (changedPage) scroll.current?.scrollTo(0, 0);
+      if (changedPage) {
+        reading.current = null;
+        scroll.current?.scrollTo(0, 0);
+      }
       paintedRaster.current = raster;
       setPaintedPage(pageNumber);
     }).catch(() => {
@@ -145,13 +171,31 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
       active = false;
       renderTask?.cancel();
     };
-  }, [pdf, pageNumber, width, height, pixelRatio, scroll]);
+  }, [pdf, pageNumber, fitPage, width, height, pixelRatio, scroll]);
 
   const rendered = paintedPage === pageNumber;
   const rendering = !rendered && !error;
   useLayoutEffect(() => {
     if (rendered) onReady?.();
   }, [onReady, rendered]);
+
+  function rememberScroll(event) {
+    const reader = event.currentTarget;
+    const saved = reading.current;
+    const top = reader.scrollTop;
+    const surface = paper.current;
+    // A resize can clamp the old scroll offset before its observer runs.
+    if (reader.dataset.fit === 'width' && top !== saved?.actualTop) {
+      if (!saved) {
+        const height = surface.getBoundingClientRect().height;
+        if (height) reading.current = { height, top, actualTop: top };
+      } else if (surface.offsetHeight === Math.round(saved.height)) {
+        saved.top = top;
+        saved.actualTop = top;
+      }
+    }
+    onScroll?.(event);
+  }
   return <div className="pdf-preview">
     {pdf && <div className="document-toolbar pdf-toolbar">
       <div className="document-pagination">
@@ -169,7 +213,8 @@ export default function PdfPreview({ data, view, update, scroll, onScroll, onRea
         <option value="page">整页适应</option>
       </select>
     </div>}
-    <div className="pdf-page" ref={scroll} onScroll={rendered ? onScroll : undefined} tabIndex={0}
+    <div className="pdf-page" ref={scroll} data-fit={fitPage ? 'page' : 'width'}
+      onScroll={rendered ? rememberScroll : undefined} tabIndex={0}
       role="region" aria-label="PDF 页面" aria-busy={rendering || undefined}>
       {error ? <p role="alert">{error}</p> : !paintedPage && <p role="status">正在渲染 PDF…</p>}
       <div className="pdf-paper" ref={paper} hidden={!paintedPage || Boolean(error)} aria-hidden={!rendered || undefined} />
