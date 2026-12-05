@@ -126,7 +126,7 @@ function reviewFallback(review) {
  * @param {import('./agent-protocol').AdapterContext} context
  * @returns {import('./agent-protocol').AgentAdapter}
  */
-function createCodex(backend, { generation, cwd, location, onEvent }) {
+export function createCodex(backend, { generation, cwd, location, onEvent }) {
   const native = backend === featureBackend;
   const pending = new Map();
   const active = new Set();
@@ -676,10 +676,3 @@ function createCodex(backend, { generation, cwd, location, onEvent }) {
     }),
   };
 }
-
-/** @type {import('./agent-protocol').AgentLocation['kind'][]} */
-const locations = ['local', 'ssh'];
-/** @type {import('./agent-protocol').AdapterDefinition} */
-export const codexAdapter = { id: 'codex', label: 'Codex', locations, create: context => createCodex('codex', context) };
-/** @type {import('./agent-protocol').AdapterDefinition} */
-export const clueAdapter = { id: 'clue', label: 'Clue', locations, create: context => createCodex('clue', context) };

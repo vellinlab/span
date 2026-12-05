@@ -172,8 +172,12 @@ async function check(binary, label, display, firstOnDisplay, exercise, captureBa
       return { name: path.split(/[/\\]/).at(-1), bytes: (await stat(path)).size };
     }));
     assert.ok(scripts.length > 0, 'Observe the packaged entry script before checking optional modules.');
+    const entryScriptBytes = scripts.find(script => /^index-/.test(script.name))?.bytes;
+    const codexScriptBytes = scripts.find(script => /^codex-/.test(script.name))?.bytes;
+    assert.ok(entryScriptBytes > 0, 'Measure the workbench entry script independently');
     const transcriptChunk = /(?:^|\/)transcript-(?!navigation-)[^/]+\.js$/;
     if (label === 'candidate') {
+      assert.ok(codexScriptBytes > 0, 'The selected Codex connection loads its separate adapter chunk.');
       assert.equal(scripts.some(script => /^(?:pi|markdown-content|agent-inspector)-/.test(script.name) || transcriptChunk.test(script.name)), false);
     }
     await cdp.send('DOM.enable');
@@ -217,6 +221,7 @@ async function check(binary, label, display, firstOnDisplay, exercise, captureBa
     }
     assert.deepEqual(errors, []);
     return { label, firstOnDisplay, ...paint, renderer, rendererReady, chromiumProcesses, fileMappings, scripts, fonts,
+      entryScriptBytes, codexScriptBytes,
       firstPanelMs, reopenPanelMs, firstMessageFrameMs, inspectorLoaded,
       scriptBytes: scripts.reduce((sum, script) => sum + script.bytes, 0) };
   } finally {
