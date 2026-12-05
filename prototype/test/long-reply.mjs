@@ -542,7 +542,7 @@ async function prepareInputSampling(app, page, composer, area, desktop, measureE
     for (let index = 0; index < 14; index++) {
       const interval = index % 2 ? 139 : 73;
       scheduled += interval;
-      await delay(processHistory ? Math.max(0, scheduled - performance.now()) : interval);
+      await delay(processHistory || !measureElectronFrames ? Math.max(0, scheduled - performance.now()) : interval);
       samples.push(await input(index % 2 === 0));
     }
     const frames = measureElectronFrames ? await app.evaluate(({ BrowserWindow }) => {
@@ -1256,7 +1256,7 @@ async function check(binary, label, trial) {
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
       if (linux && (following || grouped)) desktop = await observeDesktopDraft(app, area);
       if (windows && (following || processHistory)) desktop = await observeWindowsDraft(app, area);
-      const measureElectronFrames = !processHistory || (compareHistoryObservers && label === 'baseline');
+      const measureElectronFrames = !(processHistory || following) || (compareHistoryObservers && label === 'baseline');
       sampleInput = await prepareInputSampling(app, page, composer, area, desktop, measureElectronFrames);
     }
     await settleFrame(page);
@@ -1293,7 +1293,7 @@ async function check(binary, label, trial) {
     const startMemory = await rendererMemory(app, rendererPid);
     const start = await metrics();
     const fragment = transcript.getByText(lastFragment, { exact: true });
-    const sampleProcessTree = processHistory && desktop;
+    const sampleProcessTree = (processHistory || following) && desktop;
     if (sampleProcessTree) await desktop.startResources(rendererPid);
     await writeFile(join(profile, 'append'), '');
     const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
@@ -1441,7 +1441,8 @@ for (let trial = 0; trial < (compare ? 2 : 1); trial++) {
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
   reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
-  compareHistoryObservers ? 'process-history-observers' : processHistory ? 'process-history' : undefined;
+  compareHistoryObservers ? 'process-history-observers' : processHistory ? 'process-history' :
+  following ? 'following-reply' : undefined;
 console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, trials }, null, 2));
 if (compareReasoningRefresh) {
   const original = trials.filter(trial => trial.label === 'baseline');

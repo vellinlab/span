@@ -56,11 +56,14 @@ if (platform === 'el8') {
   const runner = el8 ? 'AlmaLinux 8 X11, pinned application CPU' : 'Windows 2025 runner';
   const resident = el8 ? 'RSS' : 'Working set';
   const compareObservers = report.scenario === 'process-history-observers';
-  console.log(`## ${desktop} typing while a long conversation receives tool updates\n`);
+  const following = report.scenario === 'following-reply';
+  const scene = following ? 'typing while following a long reply' : 'typing while a long conversation receives tool updates';
+  console.log(`## ${desktop} ${scene}\n`);
   if (compareObservers) {
     console.log(`${runner}. Each trial uses preview \`${process.env.GITHUB_SHA}\`.\n`);
   } else {
-    console.log(`${runner}. Preview \`${process.env.GITHUB_SHA}\`, baseline \`${process.env.PROCESS_HISTORY_BASELINE}\`.\n`);
+    const baseline = following ? process.env.FOLLOWING_REPLY_BASELINE : process.env.PROCESS_HISTORY_BASELINE;
+    console.log(`${runner}. Preview \`${process.env.GITHUB_SHA}\`, baseline \`${baseline}\`.\n`);
   }
   printTable(['Trial', compareObservers ? 'Observer' : 'Build', `${resident} P50 (MiB)`, `${resident} P95 (MiB)`, 'Tree CPU (ms)',
     'CPU (% of one core)', `${resident} samples`, 'Desktop captures', 'Electron frame P95 (ms)', 'Desktop paint P95 (ms)'],
@@ -73,7 +76,8 @@ if (platform === 'el8') {
     return [index + 1, measured, mib(p50), mib(p95), cpuMs.toFixed(1), cpuPercent.toFixed(2), samples,
       typing.desktopCaptures, typing.p95Ms?.toFixed(2) ?? '—', typing.desktopP95Ms.toFixed(2)];
   }));
-  console.log(`${resident} and CPU are sampled over the full 40-command stream. Each trial times 14 edits and matches the expected desktop pixels. The Electron frame observer is enabled only for trials that show an Electron frame percentile. CPU covers the Span process tree and excludes the external desktop observer and display server.`);
+  const stream = following ? '160-paragraph' : '40-command';
+  console.log(`${resident} and CPU are sampled over the full ${stream} stream. Each trial times 14 edits and matches the expected desktop pixels. The Electron frame observer is enabled only for trials that show an Electron frame percentile. CPU covers the Span process tree and excludes the external desktop observer and display server.`);
 } else if (platform === 'windows-resize') {
   const scenes = [['reflow', 'Line wrapping'], ['centered', 'Fixed-width recentering']];
   const measurements = report.trials.flatMap(({ windowResize }) => scenes.map(([key, label]) => {
