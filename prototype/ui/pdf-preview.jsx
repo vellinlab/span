@@ -54,9 +54,13 @@ export default function PdfPreview({ data, view, update, scroll, pinnedTab, onRe
       if (paperHeight && reader.dataset.fit === 'width' && reader.ariaBusy !== 'true') {
         const saved = reading.current;
         let top = reader.scrollTop;
-        if (saved?.top && saved.height !== paperHeight) {
+        if (saved && saved.height !== paperHeight) {
+          // A scroll and a split resize can land in the same frame. Use the live
+          // offset for a new scroll unless layout clamped the saved position.
+          const clamped = top < saved.actualTop && top >= reader.scrollHeight - reader.clientHeight - 1;
+          const offset = top === saved.actualTop || clamped ? saved.top : top;
           // Scroll distance measures the page position at the reader's fixed top padding.
-          top = saved.top * paperHeight / saved.height;
+          top = offset * paperHeight / saved.height;
           reader.scrollTop = top;
         }
         reading.current = { height: paperHeight, top, actualTop: reader.scrollTop };

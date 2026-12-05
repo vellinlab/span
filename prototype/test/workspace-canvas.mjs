@@ -496,7 +496,16 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     const initial = await pdfReadingFrame(true);
     assert.ok(initial.scrollTop > 0 && Math.abs(initial.offset - initial.inset) <= 1, JSON.stringify(initial));
     await captureZoomed('-pdf-reading-before-125');
-    const narrow = await resizePdfReader(() => grip.press('Home'), 'narrow');
+    await pdfReader.evaluate(async reader => {
+      reader.scrollTop = 0;
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    const narrow = await resizePdfReader(() => grip.evaluate((handle, scrollTop) => {
+      // The resize must handle a scroll whose notification has not been delivered yet.
+      handle.parentElement.querySelector('.pdf-page').scrollTop = scrollTop;
+      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
+    }, initial.scrollTop), 'narrow');
     const restored = await resizePdfReader(() => grip.dblclick(), 'restored');
     assert.ok(initial.canvasWidth - narrow.canvasWidth > 40 && narrow.scrollRange > initial.scrollTop,
       `Both PDF widths can scroll to the measured position: ${JSON.stringify({ initial, narrow })}`);
