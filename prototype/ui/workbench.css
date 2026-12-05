@@ -888,9 +888,11 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .turn-process { margin-inline-start: 0; border-inline-start: 0; }
 .turn-process button.card-heading {
   width: fit-content;
-  max-width: 100%;
+  max-width: calc(100% + 6px);
   gap: 5px;
-  padding: 3px 6px 3px 0;
+  /* Keep the label aligned with the reply while giving focus and hover an inset. */
+  margin-inline-start: -6px;
+  padding: 3px 6px;
   border-radius: 5px;
   color: var(--muted);
   font-size: var(--text-ui);
