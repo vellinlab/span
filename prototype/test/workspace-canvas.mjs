@@ -1882,8 +1882,12 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       return { original, wide };
     });
     async function waitForViewport(width) {
-      const settled = await page.waitForFunction(width => innerWidth === width &&
-        document.querySelector('.workspace-area:not([data-preview-overlay])'), width, { timeout: 8000 });
+      const settled = await page.waitForFunction(width => {
+        if (innerWidth !== width) return false;
+        const pane = document.querySelector('.workspace-area:not([data-preview-overlay]) #file-preview');
+        // The separator publishes its width after restoring the reader for that layout.
+        return pane?.querySelector('.preview-grip')?.getAttribute('aria-valuenow') === String(pane?.offsetWidth);
+      }, width, { timeout: 8000 });
       await settled.dispose();
     }
 
@@ -1922,7 +1926,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       await waitForViewport(viewport.wide);
       await positionAnchor();
       const before = await readFrame('before');
-      assert.equal(before.firstBlock, expectedFirst);
+      assert.equal(before.firstBlock, expectedFirst, `Position the ${kind} reader after the native layout settles.`);
       const distance = await page.locator('.workspace-area').evaluate(workspace => {
         const css = getComputedStyle(workspace);
         const minimum = parseInt(css.getPropertyValue('--preview-min'), 10) +
