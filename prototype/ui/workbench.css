@@ -1850,6 +1850,13 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .runtime-dismiss { grid-column: 3; }
 .runtime-picker-toolbar .runtime-dismiss { justify-self: end; }
 .runtime-speed > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container conversation (max-width: 390px) {
+  .runtime-picker-toolbar:has(> .runtime-speed[aria-pressed]) {
+    grid-template-columns: 26px minmax(0, 1fr) 26px;
+  }
+  .runtime-speed[aria-pressed] { width: 26px; justify-content: center; padding-inline: 0; }
+  .runtime-speed[aria-pressed] > span { display: none; }
+}
 .runtime-model > span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
