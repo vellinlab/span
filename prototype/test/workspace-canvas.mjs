@@ -317,7 +317,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   });
   const sharedName = '交付清单.md';
   const deliveryFolder = '发布验收';
-  const largeSourceFile = 'workspace-large-source.js';
+  const largeSourceFile = 'workspace-large-source-reading-position.js';
   const largeSource = Array.from({ length: 720 }, (_, index) =>
     `const record${index + 1} = verifyWorkspaceArtifact(workspace, ${index + 1}, 'Review the record, compare installation results and keep this source line visible when the file pane changes size.');`,
   ).join('\n');
@@ -2140,6 +2140,29 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
         offset: lineTop(target) - viewportTop, childElements: element.childElementCount };
     }, position);
   }
+  function singleCanvasTabGeometry() {
+    return canvasTabs.getByRole('button', { name: largeSourceFile, exact: true }).evaluate(tab => {
+      const list = tab.parentElement;
+      const label = tab.querySelector('.file-reference-name');
+      const prefix = label.firstElementChild;
+      const extension = document.createRange();
+      extension.selectNode(label.lastChild);
+      const tabBounds = tab.getBoundingClientRect();
+      const listBounds = list.getBoundingClientRect();
+      const header = tab.closest('.preview-tab-header');
+      const controls = [...header.querySelectorAll('.preview-actions button')];
+      return {
+        singleTab: list.childElementCount === 1 && tab.getAttribute('aria-pressed') === 'true',
+        prefixClipped: prefix.scrollWidth > prefix.clientWidth,
+        extensionVisible: label.lastChild.textContent === '.js' && extension.getBoundingClientRect().right <= tabBounds.right,
+        fits: list.scrollWidth === list.clientWidth && tabBounds.left >= listBounds.left && tabBounds.right <= listBounds.right,
+        controlsAccessible: controls.length >= 3 && controls.every(button => {
+          const bounds = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
+        }),
+      };
+    });
+  }
   async function measurePlainSource(reader, kind) {
     const pre = reader.locator(':scope > pre:not(.code-file)');
     const read = async (stage, position = false) => {
@@ -2150,9 +2173,30 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     };
     await grip.press('End');
     const before = await read('before', true);
+    if (kind === 'canvas') {
+      assert.deepEqual(await singleCanvasTabGeometry(), {
+        singleTab: true, prefixClipped: false, extensionVisible: true, fits: true, controlsAccessible: true,
+      });
+      if (screenshot) {
+        const previousWidth = await page.addStyleTag({
+          content: '.canvas-tab-list > :only-child { max-inline-size: min(160px, 100%); }',
+        });
+        try {
+          assert.ok((await singleCanvasTabGeometry()).prefixClipped, 'The same filename clipped under the old width cap.');
+          await captureZoomed('-single-canvas-tab-width-before');
+        } finally {
+          await previousWidth.evaluate(element => element.remove());
+        }
+      }
+    }
     await grip.press('Home');
     await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
     const narrower = await read('narrower');
+    if (kind === 'canvas') {
+      assert.deepEqual(await singleCanvasTabGeometry(), {
+        singleTab: true, prefixClipped: true, extensionVisible: true, fits: true, controlsAccessible: true,
+      });
+    }
     await grip.press('End');
     const restored = await read('restored');
     console.log(`Plain source resize ${kind}: ${JSON.stringify({ before, narrower, restored })}`);
