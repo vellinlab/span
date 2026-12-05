@@ -30,8 +30,10 @@ try {
       const now = () => performance.timeOrigin + performance.now();
       if (!timeline.spanScrollTrace) {
         timeline.addEventListener('wheel', event => {
-          const entry = { direction: Math.sign(event.deltaY), dispatchedAt: performance.timeOrigin + event.timeStamp,
-            receivedAt: now() };
+          const deltaMode = event.deltaMode;
+          const deltaY = event.deltaY;
+          const entry = { direction: Math.sign(deltaY), deltaMode, deltaY,
+            dispatchedAt: performance.timeOrigin + event.timeStamp, receivedAt: now() };
           timeline.spanScrollTrace.push(entry);
           requestAnimationFrame(() => { entry.frameAt = now(); });
         }, { passive: true, capture: true });

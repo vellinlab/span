@@ -160,13 +160,36 @@ export const TerminalPanel = memo(function TerminalPanel({
     const selection = terminal.onSelectionChange(() => setHasSelection(terminal.hasSelection()));
     let frame;
     let fitPending = false;
-    // Keep the PTY at its last visible size until the terminal is revealed.
-    const fitWhenVisible = () => {
-      fitPending = hidden.current;
-      if (!fitPending) fit.fit();
-    };
+    let fitPaint;
     const renderService = terminal._core?._renderService;
     const viewport = terminal._core?._viewport;
+    const canCoalesceFitPaint = typeof renderService?.refreshRows === 'function' &&
+      typeof renderService._renderRows === 'function' && typeof renderService._handleIntersectionChange === 'function';
+    const clearFitPaint = () => {
+      if (!fitPaint) return;
+      renderService.refreshRows = fitPaint.refreshRows;
+      fitPaint = undefined;
+    };
+    // Keep the PTY at its last visible size until the terminal is revealed.
+    const fitWhenVisible = (resized = false) => {
+      fitPending = hidden.current;
+      if (fitPending) return;
+      clearFitPaint();
+      const { cols, rows } = terminal;
+      const dom = resized && canCoalesceFitPaint && host.dataset.renderer === 'dom' && !renderService._isPaused
+        ? renderService._renderer?.value : undefined;
+      fit.fit();
+      if (dom && (cols !== terminal.cols || rows !== terminal.rows)) {
+        // xterm 6 already paints all DOM rows synchronously when its grid changes.
+        const refreshRows = renderService.refreshRows;
+        fitPaint = { renderer: dom, viewportY: terminal.buffer.active.viewportY, refreshRows };
+        // Invalidate only the pending resize paint if another refresh is requested.
+        renderService.refreshRows = (start, end, redrawOnly) => {
+          clearFitPaint();
+          refreshRows.call(renderService, start, end, redrawOnly);
+        };
+      }
+    };
     let syncViewport;
     let viewportSyncDeferred = false;
     let intersection = { isIntersecting: true };
@@ -196,7 +219,28 @@ export const TerminalPanel = memo(function TerminalPanel({
             viewportSyncDeferred = false;
             viewport.queueSync();
           }
-          drawRows(start, end);
+          const paint = fitPaint;
+          if (!paint) {
+            drawRows(start, end);
+            return;
+          }
+          clearFitPaint();
+          const dom = renderService._renderer?.value;
+          if (!dom || paint.renderer !== dom || host.dataset.renderer !== 'dom' ||
+              paint.viewportY !== terminal.buffer.active.viewportY || renderService._isPaused ||
+              renderService._needsSelectionRefresh || terminal.hasSelection() ||
+              terminal.modes.synchronizedOutputMode !== false || typeof dom.renderRows !== 'function') {
+            drawRows(start, end);
+            return;
+          }
+          // Let xterm deliver its normal render events and viewport callbacks.
+          const renderRows = dom.renderRows;
+          dom.renderRows = () => { dom.renderRows = renderRows; };
+          try {
+            drawRows(start, end);
+          } finally {
+            dom.renderRows = renderRows;
+          }
         };
       }
     }
@@ -335,12 +379,16 @@ export const TerminalPanel = memo(function TerminalPanel({
       if (syncViewport && renderService._isPaused) viewportSyncDeferred = true;
       update('resize', value);
     });
-    const observer = new ResizeObserver(() => {
+    let hostSize;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      const resized = hostSize && (hostSize.width !== width || hostSize.height !== height);
+      hostSize = entry.contentRect;
       fitPending = true;
       if (hidden.current) return;
       // Fit the DOM grid after layout so it can paint with the resized window.
       if (host.dataset.renderer === 'dom') {
-        fitWhenVisible();
+        fitWhenVisible(resized);
         return;
       }
       // Resizing the WebGL canvas can trigger a second resize observation.
@@ -353,6 +401,7 @@ export const TerminalPanel = memo(function TerminalPanel({
     observer.observe(host);
     return () => {
       closed = true;
+      clearFitPaint();
       instance.current = null;
       applyRenderVisibility.current = null;
       clearTimeout(outputTimer);

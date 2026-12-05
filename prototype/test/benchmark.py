@@ -246,6 +246,20 @@ def trace_sidebar_drag(app, browser, chromium_roles, origin):
     }
 
 
+def measure_wheel_burst(delivered, expected, inputs):
+    expected_delta = sum(event["deltaY"] for event in expected)
+    delivered_delta = sum(event["deltaY"] for event in delivered)
+    units = {(event["deltaMode"], event["direction"]) for event in expected}
+    correct = (
+        len(inputs) == len(expected)
+        and len(units) == 1
+        and all((event["deltaMode"], event["direction"]) in units for event in delivered)
+        and math.isclose(delivered_delta, expected_delta, rel_tol=0, abs_tol=.001)
+    )
+    return {"events": delivered, "expected_delta": expected_delta, "delivered_delta": delivered_delta,
+            "correct_input": correct}
+
+
 def trace_scroll(app, browser, chromium_roles, area):
     x, y, width, height = area
     display_pid = int(os.environ["SPAN_TEST_DISPLAY_PID"])
@@ -327,6 +341,8 @@ def trace_scroll(app, browser, chromium_roles, area):
     calibration = browser_trace("finish")["events"]
     assert [entry["direction"] for entry in calibration] == directions
     offsets = [entry["top"] for entry in calibration]
+    burst_inputs = {direction: [entry for entry in calibration if entry["direction"] == direction][:3]
+                    for direction in (-1, 1)}
     assert all((right - left) * direction > 0 for left, right, direction in
                zip([calibration_top, *offsets], offsets, directions)), "Scroll calibration must reach each next offset"
     assert all(left != right for left, right in zip([initial, *reference], reference)), "Scroll calibration must move visible text"
@@ -362,15 +378,18 @@ def trace_scroll(app, browser, chromium_roles, area):
             top = browser_trace("start")["top"]
             time.sleep(.18)
             assert pixels() == initial, "The wheel burst must start on the calibrated pixels."
+            event_count = 0
             for direction, target, target_top in ((-1, reference[2], offsets[2]), (1, initial, calibration_top)):
                 _, observed = observe_wheel(direction, target, count=3)
                 state = browser_trace("finish")
-                delivered = state["events"][-3:]
-                assert [entry["direction"] for entry in delivered] == [direction] * 3
-                assert (state["top"] - top) * direction > 0 and observed["pixel_changes"] > 0
-                bursts.append({**observed, "scroll_top": state["top"], "expected_scroll_top": target_top,
-                               "correct_offset": abs(state["top"] - target_top) <= 1,
-                               "correct_pixels": pixels() == target})
+                delivered = state["events"][event_count:]
+                event_count = len(state["events"])
+                # Chromium can combine physical wheel inputs before dispatching to the page.
+                burst = measure_wheel_burst(delivered, burst_inputs[direction], observed["dispatch_offsets_ms"])
+                moved = (state["top"] - top) * direction > 0
+                bursts.append({**observed, **burst, "scroll_top": state["top"], "expected_scroll_top": target_top,
+                               "correct_offset": moved and abs(state["top"] - target_top) <= 1,
+                               "correct_pixels": observed["pixel_changes"] > 0 and pixels() == target})
                 top = state["top"]
     finally:
         screen.damage_destroy(watched)
@@ -400,7 +419,8 @@ def trace_scroll(app, browser, chromium_roles, area):
             "captures": sum(entry["captures"] for entry in samples), "samples": samples, "bursts": bursts}
 
 
-def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, sidebar_drag=False):
+def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, sidebar_drag=False,
+              verify_terminal_resize=False):
     electron = scroll_trace or sidebar_drag or name == "prototype" or terminal_renderer is not None
     with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
         workspace = Path(tmp)
@@ -521,6 +541,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
 
                 drag = []
                 geometry = []
+                terminal_paints = []
                 # Request Openbox's normal interactive right-edge resize.
                 # Subsequent positions are real pointer motions, not ConfigureWindow.
                 pos = origin()
@@ -556,6 +577,8 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                             geometry.append((now - start) * 1000)
                             if painted:
                                 drag.append((time.monotonic() - start) * 1000)
+                        if verify_terminal_resize:
+                            terminal_paints.append(terminal_marker(quiet_terminal["terminal"]))
                         time.sleep(.045)
                 finally:
                     mouse(1, False)
@@ -579,6 +602,8 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                         if active_terminal["terminal"]["renderer"] != terminal_renderer or marker <= 100:
                             raise RuntimeError(f"{name}: expected renderer and output after the interaction")
                         record["terminal_marker_pixels"] = marker
+                    if verify_terminal_resize:
+                        record["terminal_resize_marker_pixels"] = terminal_paints
                     _, after_close = terminal_memory(app.pid, browser, "--close-terminal")
                     time.sleep(2)
                     _, after_settle = terminal_memory(app.pid, browser, "--snapshot")
@@ -668,25 +693,36 @@ def catalog_benchmark(name, binary):
 
 report = {"runner": "AlmaLinux 8 / Xvfb 1440×960 / Openbox / one constrained CPU / software rendering",
           "runs": []}
-if WIDGET_SOCKET == "--scroll-trace":
-    report["comparison"] = "Same Electron binary, EL8 default or --enable-smooth-scrolling"
+if WIDGET_SOCKET in ("--scroll-trace", "--terminal-resize-draw-scroll"):
+    terminal_scroll = WIDGET_SOCKET == "--terminal-resize-draw-scroll"
+    if terminal_scroll:
+        report["comparison"] = "SwiftShader DOM terminal output, with and without coalesced resize redraws"
+        report["baseline_commit"] = Path("/artifacts/terminal-resize-draw-baseline-commit.txt").read_text().strip()
+        report["candidate_commit"] = os.environ["SPAN_BENCHMARK_COMMIT"]
+        baseline = ("baseline", "/artifacts/terminal-resize-draw-baseline/span-preview", False)
+        candidate = ("candidate", PREVIEW, False)
+        targets = (baseline, candidate, candidate, baseline)
+    else:
+        report["comparison"] = "Same Electron binary, EL8 default or --enable-smooth-scrolling"
+        targets = [("animation-enabled" if animate else "default", PREVIEW, animate)
+                   for animate in (True, False, False, True)]
     report["wheel_burst_interval_ms"] = WHEEL_BURST_INTERVAL_MS
     os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
-    for animate in (True, False, False, True):
-        name = "animation-enabled" if animate else "default"
-        run = benchmark(name, PREVIEW, scroll_trace=True, animate_scroll=animate)
+    for name, binary, animate in targets:
+        run = benchmark(name, binary, scroll_trace=True, animate_scroll=animate,
+                        terminal_renderer="dom" if terminal_scroll else None)
         report["runs"].append(run)
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps({key: value for key, value in run.items() if key != "samples"}), flush=True)
     if any(run["matched"] < 30 for run in report["runs"]):
         raise SystemExit("Too few scrolls reached the calibrated offset and pixels.")
-    if any(not (burst["correct_offset"] and burst["correct_pixels"])
+    if any(not (burst["correct_input"] and burst["correct_offset"] and burst["correct_pixels"])
            for run in report["runs"] for burst in run["bursts"]):
-        raise SystemExit("A wheel burst settled on a different offset or desktop frame.")
+        raise SystemExit("A wheel burst did not match the input amount, scroll offset and desktop pixels.")
     paths = [[entry["expected_scroll_top"] - run["initial_scroll_top"] for entry in run["samples"]]
              for run in report["runs"]]
     if any(abs(offset - reference) > 1 for path in paths[1:] for offset, reference in zip(path, paths[0])):
-        raise SystemExit("The two scrolling modes did not traverse equivalent positions.")
+        raise SystemExit("The scrolling trials did not traverse equivalent positions.")
 elif WIDGET_SOCKET == "--sidebar":
     report["comparison"] = "Same Electron runtime, sidebar widths written through React or directly"
     report["commits"] = {
@@ -718,9 +754,15 @@ elif WIDGET_SOCKET == "--catalog":
             raise SystemExit("Catalog comparison did not reach the expected endpoints or paint.")
 else:
     terminal_comparison = WIDGET_SOCKET == "--terminal-renderers"
+    verify_terminal_resize = WIDGET_SOCKET == "--terminal-resize-draw"
     if terminal_comparison:
         report["comparison"] = "Same Electron binary and SwiftShader backend, DOM or xterm WebGL"
         targets = [(renderer, PREVIEW, renderer) for renderer in ("dom", "webgl", "webgl", "dom")]
+    elif verify_terminal_resize:
+        report["comparison"] = "SwiftShader DOM terminal resize with immediate paint in both variants"
+        report["baseline_commit"] = Path("/artifacts/terminal-resize-draw-baseline-commit.txt").read_text().strip()
+        baseline = ("baseline", "/artifacts/terminal-resize-draw-baseline/span-preview")
+        targets = [(name, binary, "dom") for name, binary in (baseline, NEXT, NEXT, baseline)]
     else:
         report["baseline"] = "Span 0.1.0 EL8 x86_64"
         targets = [(name, binary, None) for name, binary in (BASE, NEXT, NEXT, BASE)]
@@ -732,7 +774,13 @@ else:
         "cpu": "Process-tree CPU time including reaped children divided by wall-clock phase duration",
     }
     for name, binary, renderer in targets:
-        report["runs"].append(benchmark(name, binary, terminal_renderer=renderer))
+        report["runs"].append(benchmark(name, binary, terminal_renderer=renderer,
+                                        verify_terminal_resize=verify_terminal_resize))
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
+    if verify_terminal_resize:
+        for run in report["runs"]:
+            markers = run["terminal_resize_marker_pixels"]
+            if len(markers) != 28 or min(markers) <= 100:
+                raise SystemExit(f'{run["app"]}: missing terminal pixels during window resize: {markers}')
     if any(run["resize_error"] or not run["resize_visible"] or not run["scroll"] for run in report["runs"]):
         raise SystemExit("One or more interactive runs did not reach their expected resize or paint.")
