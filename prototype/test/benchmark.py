@@ -16,7 +16,9 @@ import time
 from Xlib import X, Xatom, display, error, protocol
 from Xlib.ext import damage, xtest
 
-from el8_resources import CLOCK_TICKS, RESOURCE_INTERVAL_SECONDS, ResourceSampler, process_role, process_tree
+from el8_resources import (
+    CLOCK_TICKS, RESOURCE_INTERVAL_SECONDS, ResourceSampler, chromium_type_switches, process_role, process_tree,
+)
 
 screen = display.Display()
 root = screen.screen().root
@@ -55,10 +57,9 @@ def describe_process(process, parent, role, cdp_role, memory):
     except OSError:
         command = b""
     # Keep only Chromium role switches. Command lines themselves can include paths and arguments.
-    types = re.findall(rb"(?:^|[\0 ])--type=(renderer|gpu-process|utility|zygote|crashpad-handler)(?=[\0 ]|$)", command)
     return {"pid": process, "parent_pid": parent, "comm": name, "executable": executable,
             "role": role, "cdp_role": cdp_role, "argv_count": len(command.rstrip(b"\0").split(b"\0")) if command else 0,
-            "type_switches": sorted({value.decode() for value in types}), "memory_kib": memory}
+            "type_switches": chromium_type_switches(command), "memory_kib": memory}
 
 
 def stats(pid, chromium_roles=None, *, include_process_details=False):
