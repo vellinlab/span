@@ -15,6 +15,7 @@ import { summarizeWindowsResources, windowsDesktopDriver } from './windows-deskt
 
 const following = process.argv.includes('--following');
 const processHistory = process.argv.includes('--process-history');
+const sameProcessHistoryLayout = processHistory && process.argv.includes('--same-process-history-layout');
 const grouped = processHistory || process.argv.includes('--grouped-history');
 const toolOutput = process.argv.includes('--tool-output');
 const reasoningFollowing = process.argv.includes('--reasoning-following');
@@ -1078,6 +1079,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
 }
 
 async function check(binary, label, trial) {
+  const currentProcessLayout = label === 'candidate' || sameProcessHistoryLayout;
   const profile = await mkdtemp(join(tmpdir(), 'span-long-reply-'));
   let app;
   let desktop;
@@ -1131,7 +1133,7 @@ async function check(binary, label, trial) {
       await failure.waitFor();
       assert.equal(await group.getAttribute('aria-expanded'), 'false');
       assert.equal(await progress.count(), 0);
-      if (label === 'candidate') {
+      if (currentProcessLayout) {
         assert.equal(await group.innerText(), '用时 3 分 18 秒');
         assert.ok(await group.evaluate(button => {
           const title = button.querySelector('.card-title').getBoundingClientRect();
@@ -1146,7 +1148,7 @@ async function check(binary, label, trial) {
       await progress.waitFor();
       assert.equal(await group.getAttribute('aria-expanded'), 'true');
       assert.ok(await group.evaluate(element => element === document.activeElement));
-      if (label === 'candidate') {
+      if (currentProcessLayout) {
         await settleFrame(page);
         const spacing = await progress.evaluate(line => {
           const row = line.closest('.message');
@@ -1326,7 +1328,7 @@ async function check(binary, label, trial) {
     if (grouped) {
       await tailInView();
       const group = transcript.getByRole('button', { name: '40 条命令', exact: true });
-      if (label === 'candidate') {
+      if (currentProcessLayout) {
         const finished = transcript.getByRole('button', { name: '任务过程', exact: true }).last();
         const lastCommand = transcript.getByText('workspace verify --live 40', { exact: true });
         await finished.waitFor();
