@@ -135,7 +135,7 @@ p { margin-block: 0 12px; }
   flex: none;
   gap: 9px;
   min-width: 15px;
-  max-width: min(32%, 156px);
+  max-width: min(32cqi, 156px);
   app-region: no-drag;
 }
 .breadcrumb-separator { flex: none; color: #808080; }

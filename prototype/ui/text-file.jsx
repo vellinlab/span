@@ -14,14 +14,44 @@ const languages = {
   dockerfile: 'dockerfile', makefile: 'makefile',
 };
 
+function characterBounds(node, index, range = node.ownerDocument.createRange()) {
+  const offset = Math.min(index, node.length);
+  const length = node.data.codePointAt(offset) > 0xffff ? 2 : 1;
+  range.setStart(node, offset);
+  range.setEnd(node, Math.min(node.length, offset + length));
+  return range.getBoundingClientRect();
+}
+
+function plainTextAnchor(source, viewport, width, wrap) {
+  const node = source.firstChild;
+  if (!node?.length) return;
+  const left = Math.max(source.getBoundingClientRect().left, viewport.left) + 1;
+  // Try the visible glyph and the adjacent line if the top edge cuts through the leading.
+  for (const inset of [1, 13, 25]) {
+    const range = source.ownerDocument.caretRangeFromPoint(left, viewport.top + inset);
+    if (range?.startContainer !== node) continue;
+    const character = range.startOffset;
+    const bounds = characterBounds(node, character, range);
+    if (bounds.height && bounds.bottom > viewport.top && bounds.top < viewport.bottom) {
+      return { character, offset: bounds.top - viewport.top, width, wrap };
+    }
+  }
+}
+
 export function previewPosition(reader) {
   const { scrollTop: top, scrollLeft: left } = reader;
   const position = { top, left };
   if (!top) return position;
-  const viewportTop = reader.getBoundingClientRect().top;
+  const viewport = reader.getBoundingClientRect();
+  const width = reader.clientWidth;
+  const source = reader.firstElementChild;
+  if (source?.classList.contains('plain-text')) {
+    position.anchor = plainTextAnchor(source, viewport, width, reader.hasAttribute('data-wrap'));
+    return position;
+  }
+  const viewportTop = viewport.top;
   const code = reader.querySelector(':scope > .code-file > code');
   const wrap = code?.parentElement.hasAttribute('data-wrap');
-  const width = reader.clientWidth;
   if (code && !wrap) {
     const lineHeight = parseFloat(getComputedStyle(code).lineHeight);
     const firstLine = code.getBoundingClientRect().top;
@@ -52,7 +82,15 @@ export function previewScrollPosition(event) {
 }
 
 export function restorePreviewPosition(reader, { top, left, anchor }) {
-  if (anchor) {
+  if (anchor?.character !== undefined) {
+    const source = reader.firstElementChild;
+    const wrap = reader.hasAttribute('data-wrap');
+    if (source?.classList.contains('plain-text') && source.firstChild?.length &&
+      (reader.clientWidth !== anchor.width || wrap !== anchor.wrap)) {
+      const bounds = characterBounds(source.firstChild, anchor.character);
+      if (bounds.height) top = reader.scrollTop + bounds.top - reader.getBoundingClientRect().top - anchor.offset;
+    }
+  } else if (anchor) {
     const code = reader.querySelector(':scope > .code-file > code');
     const wrap = code?.parentElement.hasAttribute('data-wrap');
     if (reader.clientWidth !== anchor.width || wrap !== anchor.wrap) {
@@ -102,7 +140,7 @@ export function TextWrapButton({ wrap, onToggle }) {
 export const TextFile = memo(function TextFile({ path = '', text, wrap, onReady }) {
   const language = codeLanguage(path);
   const highlight = Boolean(language && text.length <= maxHighlightedText);
-  const plain = <pre ref={onReady}>{text}</pre>;
+  const plain = <pre ref={onReady} className="plain-text">{text}</pre>;
   if (!highlight) return plain;
   return <Suspense fallback={plain}>
     <CodeFile language={language} text={text} wrap={wrap} onReady={onReady} />
