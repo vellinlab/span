@@ -151,6 +151,7 @@ jobs:
             markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
             terminal-reflow:"$TERMINAL_REFLOW_BASELINE" \
             sidebar-drag:e6001b4ff1acc901cca13292f974884b48f5c56a \
+            terminal-grip:96a0c7533aa01a39949912db91ea27d412747446 \
             streaming-output:"$STREAMING_OUTPUT_BASELINE" \
             reasoning:"$REASONING_BASELINE" \
             reasoning-details:4bbac893fab99dc4af1947521f0d27eb05c2b26a \
