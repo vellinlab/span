@@ -12,10 +12,10 @@ const OUTPUT_BATCH_MS = 64;
 const HIDDEN_OUTPUT_BATCH_MS = 160;
 const INPUT_PRIORITY_MS = 140;
 
-function dockGeometry(panel) {
+function dockGeometry(panel, height = panel.getBoundingClientRect().height) {
   const style = getComputedStyle(panel);
   return {
-    height: Math.round(panel.getBoundingClientRect().height),
+    height: Math.round(height),
     minimum: parseFloat(style.minHeight),
     maximum: Math.round(parseFloat(style.maxHeight)),
   };
@@ -24,18 +24,25 @@ function dockGeometry(panel) {
 function TerminalGrip({ reserveConversation }) {
   const grip = useRef(null);
   const drag = useRef(null);
-  const [geometry, setGeometry] = useState(null);
-  const [dragging, setDragging] = useState(false);
   useLayoutEffect(() => {
-    const dock = grip.current.parentElement;
-    const measure = () => {
-      const next = dockGeometry(dock);
-      setGeometry(previous => previous?.height === next.height && previous.minimum === next.minimum &&
-        previous.maximum === next.maximum ? previous : next);
+    const handle = grip.current;
+    const dock = handle.parentElement;
+    let previous;
+    // CSS already applies the dock height. Publish the measured separator value in the same frame.
+    const measure = entries => {
+      const size = entries?.find(entry => entry.target === dock)?.borderBoxSize[0];
+      const next = dockGeometry(dock, size?.blockSize);
+      if (next.height !== previous?.height) {
+        handle.setAttribute('aria-valuenow', String(next.height));
+        handle.setAttribute('aria-valuetext', `${next.height} 像素`);
+      }
+      if (next.minimum !== previous?.minimum) handle.setAttribute('aria-valuemin', String(next.minimum));
+      if (next.maximum !== previous?.maximum) handle.setAttribute('aria-valuemax', String(next.maximum));
+      previous = next;
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(dock);
+    observer.observe(dock, { box: 'border-box' });
     observer.observe(dock.parentElement);
     return () => observer.disconnect();
   }, [reserveConversation]);
@@ -67,8 +74,6 @@ function TerminalGrip({ reserveConversation }) {
 
   return <div ref={grip} className="terminal-grip" role="separator" tabIndex={0} aria-label="调整终端高度"
     aria-controls="workbench-terminal" aria-orientation="horizontal"
-    aria-valuemin={geometry?.minimum} aria-valuemax={geometry?.maximum} aria-valuenow={geometry?.height}
-    aria-valuetext={geometry && `${geometry.height} 像素`} data-dragging={dragging}
     title="拖动调整高度，双击恢复默认"
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0 || drag.current) return;
@@ -76,7 +81,7 @@ function TerminalGrip({ reserveConversation }) {
       drag.current = { ...dockGeometry(dock), start: event.clientY,
         previous: dock.style.height };
       event.currentTarget.setPointerCapture(event.pointerId);
-      setDragging(true);
+      event.currentTarget.dataset.dragging = 'true';
     }}
     onPointerMove={event => {
       const active = drag.current;
@@ -96,7 +101,7 @@ function TerminalGrip({ reserveConversation }) {
     }}
     onLostPointerCapture={event => {
       finishDrag(event.currentTarget.parentElement);
-      setDragging(false);
+      delete event.currentTarget.dataset.dragging;
     }}
     onDoubleClick={reset}
     onKeyDown={event => {

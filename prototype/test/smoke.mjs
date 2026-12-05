@@ -644,6 +644,11 @@ try {
   await page.mouse.up();
   const expandedDockHeight = await dockHeight();
   assert.equal(expandedDockHeight, keyboardDockHeight + 80);
+  await page.waitForFunction(height => {
+    const grip = document.querySelector('.terminal-grip');
+    return grip?.getAttribute('aria-valuenow') === String(height)
+      && grip.getAttribute('aria-valuetext') === `${height} 像素`;
+  }, expandedDockHeight);
   await terminalLine('Checks complete').waitFor();
   await showDockReport('Report ready');
   await terminalLine(dockLines[0]).waitFor();
