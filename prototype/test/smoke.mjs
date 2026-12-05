@@ -140,6 +140,51 @@ async function checkCompactTitlebar(page) {
     `The session name and window actions should fit at 200%: ${JSON.stringify(layout)}`);
 }
 
+async function checkPreviewTitlebar(page) {
+  const size = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const original = window.getContentSize();
+    window.setContentSize(828, 640);
+    return original;
+  });
+  const read = () => page.locator('.titlebar-location').evaluate(location => {
+    const workspace = location.querySelector('.breadcrumb-workspace span');
+    const title = location.querySelector('.breadcrumb strong');
+    const branch = location.querySelector('.branch');
+    const edge = navigator.windowControlsOverlay.getTitlebarAreaRect().right;
+    const locationRight = location.getBoundingClientRect().right;
+    const actionsFit = [...location.parentElement.querySelectorAll(':scope > button')].every(button => {
+      const { left, right, top, bottom } = button.getBoundingClientRect();
+      return left >= locationRight && right <= edge + 0.5 &&
+        button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+    });
+    const clipped = label => label.scrollWidth - label.clientWidth;
+    return { available: location.clientWidth, workspaceClipped: clipped(workspace), titleClipped: clipped(title),
+      branchVisible: branch?.clientWidth > 0, branchInTooltip: Boolean(branch && workspace.parentElement.title.includes(branch.title)), actionsFit };
+  });
+  try {
+    await page.waitForFunction(() => innerWidth === 828 && navigator.windowControlsOverlay.visible);
+    const oldWidth = await page.addStyleTag({ content: '.breadcrumb-workspace { max-width: min(32%, 156px); }' });
+    let before;
+    try {
+      before = await read();
+      await captureZoomedWindow(page, '-titlebar-preview-before');
+    } finally {
+      await oldWidth.evaluate(element => element.remove());
+    }
+    const after = await read();
+    await captureZoomedWindow(page, '-titlebar-preview-after');
+    console.log(`Preview titlebar at 828 CSS px: ${JSON.stringify({ before, after })}`);
+    assert.equal(after.workspaceClipped, 0, 'The workspace name fits beside the open preview.');
+    assert.equal(after.titleClipped, 0, 'The session name fits beside the workspace.');
+    assert.equal(after.branchVisible, before.branchVisible);
+    assert.ok(after.branchInTooltip && after.actionsFit);
+  } finally {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), size);
+    await page.waitForFunction(width => innerWidth === width, size[0]);
+  }
+}
+
 function readingPosition(transcript) {
   return transcript.evaluate(async element => {
     let previous;
@@ -311,7 +356,7 @@ try {
     });
     assert.match(await readFile(`/proc/${rendererPid}/status`, 'utf8'), /^Seccomp:\s+2$/m);
     console.log('Verified the installed preview as a regular user with the renderer sandbox enabled.');
-    const position = await page.evaluate(() => ({ x: screenX, y: screenY }));
+    const position = await page.evaluate(() => ({ x: screenX, y: screenY, width: innerWidth, height: innerHeight }));
     const dragPoint = await page.evaluate(() => {
       const region = navigator.windowControlsOverlay.getTitlebarAreaRect();
       return [region.x + Math.floor(region.width / 2), region.y + Math.floor(region.height / 2)];
@@ -325,16 +370,42 @@ try {
     doubleClickTitlebar();
     await page.waitForFunction(() => outerWidth >= screen.availWidth - 2, null, { timeout: 5000 });
     doubleClickTitlebar();
-    await page.waitForFunction(() => outerWidth < screen.availWidth - 2, null, { timeout: 5000 });
+    await page.waitForFunction(({ width, height }) =>
+      outerWidth < screen.availWidth - 2 && innerWidth === width && innerHeight === height, position, { timeout: 5000 });
     console.log('Verified moving, maximizing and restoring the window using the integrated title bar.');
   }
   const historyBeforeScroll = Number(await transcript.getAttribute('data-items'));
-  const area = await transcript.boundingBox();
-  await page.mouse.move(area.x + area.width / 2, area.y + 150);
-  await transcript.evaluate(element => { element.scrollTop = 25; });
-  await page.mouse.wheel(0, -300);
-  await page.waitForFunction(previous =>
-    Number(document.querySelector('[data-testid="transcript"]').dataset.items) >= previous + 20, historyBeforeScroll);
+  try {
+    const point = await transcript.evaluate(element => {
+      const area = element.getBoundingClientRect();
+      const left = area.left + element.clientLeft;
+      const column = element.querySelector('.reading-column').getBoundingClientRect();
+      // Use the gutter so a command or diff card cannot consume the wheel input.
+      const x = Math.floor((left + column.left) / 2);
+      const y = area.top + Math.min(150, area.height / 2);
+      if (document.elementFromPoint(x, y) !== element) throw new Error('The history wheel target is covered.');
+      return { x, y };
+    });
+    await page.mouse.move(point.x, point.y);
+    const approach = await transcript.evaluate(element => Math.round(240 - element.scrollTop));
+    assert.ok(approach < 0, 'History opens below the pagination threshold.');
+    // The first wheel leaves follow mode even if the native window has just been restored.
+    await page.mouse.wheel(0, approach);
+    await page.waitForFunction(() => {
+      const timeline = document.querySelector('[data-testid="transcript"]');
+      return timeline?.dataset.readingHistory === 'true' && timeline.scrollTop >= 160 && timeline.scrollTop <= 320;
+    });
+    assert.equal(Number(await transcript.getAttribute('data-items')), historyBeforeScroll);
+    await page.mouse.wheel(0, -420);
+    await page.waitForFunction(previous =>
+      Number(document.querySelector('[data-testid="transcript"]').dataset.items) >= previous + 20, historyBeforeScroll);
+  } catch (error) {
+    console.log('History pagination state:', await transcript.evaluate((element, before) => ({
+      before, items: element.dataset.items, top: element.scrollTop,
+      viewport: [element.clientWidth, element.clientHeight], readingHistory: element.dataset.readingHistory,
+    }), historyBeforeScroll));
+    throw error;
+  }
   assert.ok(await transcript.locator('.message').count() < 30);
 
   await page.getByRole('button', { name: '文件', exact: true }).click();
@@ -2157,6 +2228,15 @@ try {
       Math.abs(field.right - bounds.right - thumb / 2) <= 0.5 &&
       getComputedStyle(element, '::before').backgroundImage.startsWith('linear-gradient');
   }), 'The effort track follows the native thumb travel at 125%.');
+  assert.ok(await compute.evaluate(panel => {
+    const model = panel.querySelector('.runtime-model').getBoundingClientRect();
+    const effort = panel.querySelector('.runtime-effort');
+    const heading = effort.querySelector('.runtime-effort-heading');
+    const bounds = panel.getBoundingClientRect();
+    return Math.abs((model.left + model.right) / 2 - (bounds.left + bounds.right) / 2) <= 1
+      && getComputedStyle(heading).justifyContent === 'center'
+      && getComputedStyle(effort).backgroundColor === 'rgba(0, 0, 0, 0)';
+  }), 'The compact runtime card keeps its controls centered over one surface at 125%.');
   await captureZoomedWindow(page, '-composer-runtime-125');
   await quickEffort.press('End');
   assert.equal(await quickEffort.getAttribute('aria-valuetext'), '最高');
@@ -2463,25 +2543,54 @@ try {
     .evaluate(meter => [meter.value, meter.max]), [140, 512]);
   await accountUsage.getByText('剩余 76%', { exact: true }).waitFor();
   const weekly = accountUsage.getByRole('progressbar', { name: /项目共享额度与连续交付窗口 · 每周$/ });
-  await weekly.waitFor();
+  const specificQuota = accountUsage.locator('.quota-disclosure > summary');
+  const specificAmount = specificQuota.locator('.quota-disclosure-remaining');
+  await specificQuota.getByText('专项额度', { exact: true }).waitFor();
+  await specificAmount.waitFor();
+  assert.equal(await specificAmount.textContent(), '剩余 8%');
+  assert.equal(await weekly.count(), 0, 'The full quota name stays behind its disclosure.');
   const usageSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
   await page.waitForFunction(() => Math.abs(innerWidth - 740) <= 2 && Math.abs(innerHeight - 520) <= 2);
-  assert.ok(await weekly.evaluate(meter => {
+  await specificQuota.scrollIntoViewIfNeeded();
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-usage-compact.png') });
+  await specificQuota.press('Enter');
+  await weekly.waitFor();
+  await specificAmount.waitFor({ state: 'hidden' });
+  await weekly.locator('..').getByText('剩余 8%', { exact: true }).waitFor();
+  const quotaDetailFits = () => weekly.evaluate(meter => {
     const quota = meter.closest('.quota');
-    const name = quota.querySelector('.quota-name');
-    const period = quota.querySelector('.quota-period');
+    const name = quota.querySelector('.quota-label');
+    const period = quota.querySelector('.quota-meta span');
+    const reset = quota.querySelector('.quota-meta time');
     const percent = quota.querySelector('.usage-value');
     const outer = quota.closest('.agent-panel-content');
+    const textRange = document.createRange();
+    textRange.selectNodeContents(name);
+    const lines = [...textRange.getClientRects()];
     const nameBox = name.getBoundingClientRect();
-    const periodBox = period.getBoundingClientRect();
     const valueBox = percent.getBoundingClientRect();
-    return quota.dataset.nearLimit === 'true' && name.scrollWidth > name.clientWidth
-      && name.closest('.quota-label').title === meter.getAttribute('aria-label')
-      && periodBox.left > nameBox.right && valueBox.left > periodBox.right && nameBox.height === valueBox.height
+    const meterBottom = meter.getBoundingClientRect().bottom;
+    return quota.dataset.nearLimit === 'true' && lines.length > 1
+      && lines.every(line => line.left >= nameBox.left - 1 && line.right <= nameBox.right + 1)
+      && name.title === meter.getAttribute('aria-label') && name.textContent.endsWith('连续交付窗口')
+      && valueBox.left > nameBox.right && Math.abs(valueBox.top - nameBox.top) <= 1
+      && period.getBoundingClientRect().top >= meterBottom && reset.getBoundingClientRect().top >= meterBottom
       && outer.scrollWidth === outer.clientWidth && meter.value === 8;
-  }), 'A long quota name truncates without clipping its period or remaining percentage');
+  });
+  assert.ok(await quotaDetailFits(), 'A long quota title wraps within the detail, with the amount aligned and timing below.');
   assert.equal(await weekly.locator('..').locator('time').getAttribute('datetime'), new Date(1795670400000).toISOString());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  try {
+    await page.waitForFunction(() => Math.abs(innerWidth - 592) <= 2);
+    assert.ok(await quotaDetailFits(), 'The complete quota title and timing also fit at 125%.');
+    assert.ok(!await specificAmount.isVisible(), 'The expanded quota shows the amount only in the meter.');
+    await weekly.locator('..').scrollIntoViewIfNeeded();
+    await captureZoomedWindow(page, '-usage-specific-expanded-125');
+  } finally {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+    await page.waitForFunction(() => Math.abs(innerWidth - 740) <= 2);
+  }
   const closeUsage = usage.getByRole('button', { name: '关闭面板' });
   const refreshUsage = usage.getByRole('button', { name: '刷新用量' });
   const usageDetails = usage.getByRole('group', { name: '用量明细' });
@@ -2497,7 +2606,7 @@ try {
   assert.deepEqual(await refreshUsage.boundingBox(), refreshPosition);
   const usageScroll = await usageDetails.evaluate(element => element.scrollTop);
   await refreshUsage.focus();
-  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-usage-compact.png') });
+  if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-usage-specific-expanded.png') });
   await writeFile(join(profile, 'usage-live-update'), '');
   await refreshUsage.press('Enter');
   await accountUsage.getByText('剩余 33%', { exact: true }).waitFor();
@@ -2510,6 +2619,9 @@ try {
   await accountUsage.getByText('剩余 33%', { exact: true }).waitFor();
   assert.equal(await accountUsage.getByText('剩余 69%', { exact: true }).count(), 0);
   assert.ok(Math.abs(await usageDetails.evaluate(element => element.scrollTop) - usageScroll) <= 2);
+  await specificQuota.press('Space');
+  await weekly.waitFor({ state: 'detached' });
+  await specificAmount.waitFor();
   await Promise.all([rm(join(profile, 'usage-live-update')), rm(join(profile, 'usage-reply'))]);
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), usageSize);
   await page.waitForFunction(([width, height]) => Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2, usageSize);
@@ -3158,6 +3270,7 @@ try {
   await composer.fill('验证连续工具活动。');
   await composer.press('Enter');
   const progressHeading = transcript.getByRole('heading', { name: '正在核对工作区', level: 1 });
+  const reasoningHeading = transcript.getByRole('heading', { name: '已核对记录', level: 2, exact: true });
   const group = transcript.getByRole('button', { name: '任务过程，用时 3 分 18 秒', exact: true }).last();
   const progressDetail = transcript.locator('[data-card="reasoning"] ul ul').getByText('确认记录格式', { exact: true });
   const groupAnswer = transcript.getByRole('heading', { name: '连续工具活动验收完成。', level: 2 });
@@ -3212,6 +3325,8 @@ try {
     };
   };
   const progressType = await progressHeading.evaluate(messageType);
+  const reasoningType = await reasoningHeading.evaluate(messageType);
+  assert.deepEqual(reasoningType, progressType, 'Structured reasoning and commentary use the same typography in the expanded process.');
   const progressGuide = heading => {
     const row = heading.closest('.message');
     const next = row.nextElementSibling;
@@ -3267,6 +3382,7 @@ try {
   assert.equal(progressType.bodySize, answerType.bodySize);
   assert.ok(progressType.headingSize < answerType.headingSize && progressType.lineHeight < answerType.lineHeight,
     `Expected a clear reading hierarchy in view. ${JSON.stringify({ progressType, answerType })}`);
+  console.log(`Process and answer typography: ${JSON.stringify({ progressType, reasoningType, answerType })}`);
   assert.ok(progressIndex < await failedCommand.evaluate(rowIndex));
   assert.ok((await failedCommand.boundingBox()).y < (await groupAnswer.boundingBox()).y);
   await transcript.evaluate((element, top) => { element.scrollTop = top; }, processTop);
@@ -3671,6 +3787,11 @@ try {
     assert.equal(await splitModel.textContent(), 'Fixture');
     assert.ok(await splitModel.evaluate(name => name.scrollWidth <= name.clientWidth));
     assert.equal(await runtime.locator('.composer-effort').innerText(), '中');
+    assert.ok(await runtime.evaluate(button => {
+      const model = button.querySelector('.composer-model-name').getBoundingClientRect();
+      const effort = button.querySelector('.composer-effort').getBoundingClientRect();
+      return Math.abs(model.top - effort.top) <= 1 && model.right < effort.left && effort.right <= button.getBoundingClientRect().right;
+    }), 'A short model and its reasoning level fit on the same line at 125%.');
     const splitDraft = '缩放后仍可在文件预览旁输入。';
     await composer.fill(splitDraft);
     assert.ok(await composer.evaluate(input => {
@@ -3734,16 +3855,72 @@ try {
     await runtime.press('Enter');
     await quickModel.press('Enter');
     await longModelChoice.click();
+    const modelCardLayout = () => quickModel.locator('span').evaluate(name => ({
+      width: name.clientWidth,
+      lines: name.clientHeight / parseFloat(getComputedStyle(name).lineHeight),
+      fullNameVisible: name.scrollHeight <= name.clientHeight && name.scrollWidth <= name.clientWidth,
+    }));
+    const modelCard = await modelCardLayout();
+    assert.equal(await quickSpeed.count(), 0);
+    const oldModelCardColumns = await page.addStyleTag({ content: `
+      .runtime-picker-toolbar:not(:has(> .runtime-speed)) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+      }
+      .runtime-model > span { text-wrap: wrap; }
+    ` });
+    try {
+      const oldModelCard = await modelCardLayout();
+      assert.ok(modelCard.width >= oldModelCard.width + 32 && modelCard.lines <= 2 && modelCard.fullNameVisible,
+        `The full model name uses the free space in the quick card at 125%: ${JSON.stringify({ oldModelCard, modelCard })}`);
+      console.log(`Model card at 125%: ${JSON.stringify({ oldModelCard, modelCard })}`);
+      await captureZoomedWindow(page, '-composer-runtime-split-before-125');
+    } finally {
+      await oldModelCardColumns.evaluate(element => element.remove());
+    }
+    await captureZoomedWindow(page, '-composer-runtime-split-125');
     await closeCompute.press('Escape');
     await compute.waitFor({ state: 'detached' });
-    assert.ok(await splitModel.evaluate(name => name.clientWidth > 24 && name.scrollWidth > name.clientWidth));
-    assert.ok(await runtime.locator('.composer-effort').evaluate(effort => effort.clientWidth > 0
-      && effort.scrollWidth > effort.clientWidth && effort.getBoundingClientRect().right <= effort.parentElement.getBoundingClientRect().right));
+    assert.ok(await runtime.evaluate(button => {
+      const model = button.querySelector('.composer-model-name').getBoundingClientRect();
+      const effort = button.querySelector('.composer-effort').getBoundingClientRect();
+      const bounds = button.getBoundingClientRect();
+      const attach = button.closest('.composer-bar').querySelector('.composer-attach').getBoundingClientRect();
+      return model.width > 80 && effort.width > 60 && effort.left === model.left
+        && model.bottom <= effort.top && effort.bottom <= bounds.bottom && effort.right <= bounds.right
+        && Math.abs(bounds.height - attach.height) <= 1;
+    }), 'The split composer gives the model and effort separate lines in one toolbar-height button.');
     assert.equal(await runtime.getAttribute('title'), `${longModelName} · 推理 Extended Multi-Stage Context Analysis`);
+    await captureZoomedWindow(page, '-composer-runtime-trigger-split-125');
     await runtime.press('Enter');
     await quickModel.press('Enter');
     assert.ok(await longModelChoice.evaluate(option => option === document.activeElement && option.getAttribute('aria-selected') === 'true'));
     await captureZoomedWindow(page, '-composer-models-split-125');
+    await modelChoices.getByRole('option', { name: 'Fixture Tool-Using Agent Fast Context', exact: true }).click();
+    const fastModelCard = await modelCardLayout();
+    const oldFastModelColumns = await page.addStyleTag({ content: `
+      .runtime-picker-toolbar:has(> .runtime-speed[aria-pressed]) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+      }
+      .runtime-speed[aria-pressed] { width: auto; justify-content: normal; padding-inline: 6px; }
+      .runtime-speed[aria-pressed] > span { display: inline; }
+    ` });
+    try {
+      const oldFastModelCard = await modelCardLayout();
+      assert.ok(fastModelCard.width >= oldFastModelCard.width + 32 && fastModelCard.lines <= 2 && fastModelCard.fullNameVisible,
+        `The Fast toggle leaves room for the full model name at 125%: ${JSON.stringify({ oldFastModelCard, fastModelCard })}`);
+      console.log(`Fast model card at 125%: ${JSON.stringify({ oldFastModelCard, fastModelCard })}`);
+      await captureZoomedWindow(page, '-composer-runtime-fast-before-125');
+    } finally {
+      await oldFastModelColumns.evaluate(element => element.remove());
+    }
+    await captureZoomedWindow(page, '-composer-runtime-fast-125');
+    assert.equal(await quickSpeed.getAttribute('aria-pressed'), 'true');
+    await quickSpeed.press('Space');
+    assert.equal(await quickSpeed.getAttribute('aria-pressed'), 'false');
+    assert.equal(await quickSpeed.getAttribute('title'), 'Fast 速度');
+    await quickSpeed.press('Space');
+    assert.equal(await quickSpeed.getAttribute('aria-pressed'), 'true');
+    await quickModel.press('Enter');
     await page.keyboard.press('Home');
     await page.keyboard.press('Enter');
     await closeCompute.press('Escape');
@@ -3765,7 +3942,30 @@ try {
     await preview.waitFor({ state: 'detached' });
     assert.equal(await composer.inputValue(), splitDraft);
     assert.equal(await sidebar.evaluate(element => element.offsetWidth), 205);
-    await composer.fill('');
+    await composer.fill('/model fixture-long-fast');
+    await composer.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.composer-runtime')?.title.endsWith(' · Fast'));
+    const fastCommand = page.getByRole('listbox', { name: '会话命令' }).getByRole('option').filter({ hasText: '/fast' });
+    await composer.fill('/fast');
+    await fastCommand.getByText('已开启', { exact: true }).waitFor();
+    await composer.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.composer-runtime')?.title.endsWith(' · Fast'));
+    await runtime.press('Enter');
+    assert.equal(await quickSpeed.getAttribute('aria-pressed'), 'false');
+    await quickSpeed.press('Space');
+    assert.equal(await quickSpeed.getAttribute('aria-pressed'), 'true');
+    await closeCompute.press('Escape');
+    await compute.waitFor({ state: 'detached' });
+    await composer.fill('/fast');
+    await fastCommand.getByText('已开启', { exact: true }).waitFor();
+    await composer.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.composer-runtime')?.title.endsWith(' · Fast'));
+    await runtime.press('Enter');
+    await quickModel.press('Enter');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Enter');
+    await closeCompute.press('Escape');
+    await compute.waitFor({ state: 'detached' });
     await app.evaluate(({ BrowserWindow }) => {
       const window = BrowserWindow.getAllWindows()[0];
       window.setContentSize(740, 520);
@@ -4680,6 +4880,7 @@ try {
     await previewedImage.waitFor();
     await page.waitForFunction(name => [...document.images].some(image => image.alt === name && image.naturalWidth > 0), artifactName);
     assert.ok(await previewContent.evaluate(content => content === document.activeElement));
+    await checkPreviewTitlebar(page);
     await page.keyboard.press('Escape');
     await previewedImage.waitFor({ state: 'detached' });
     assert.ok(await delivered.evaluate(button => button === document.activeElement));
@@ -4715,6 +4916,33 @@ try {
     assert.deepEqual(artifactLayout, {
       visibleNameLines: 2, totalNameLines: 2, previewLabelHidden: true, fileType: 'image', iconClickable: true,
     }, 'At 200% the full filename wraps ahead of a compact preview action.');
+    await artifactProcess.focus();
+    await page.waitForFunction(() => document.activeElement.matches('.turn-process > button:focus-visible'));
+    const processPadding = await artifactProcess.evaluate(button => {
+      const bounds = button.getBoundingClientRect();
+      const title = button.querySelector('.card-title').getBoundingClientRect();
+      const chevron = button.querySelector('.card-chevron').getBoundingClientRect();
+      const process = button.parentElement.getBoundingClientRect();
+      const viewport = button.closest('.timeline').getBoundingClientRect();
+      const x = bounds.left + (title.left - bounds.left) / 2;
+      const y = bounds.top + bounds.height / 2;
+      return {
+        start: Math.round(title.left - bounds.left),
+        end: Math.round(bounds.right - chevron.right),
+        alignment: Math.round(title.left - process.left),
+        visible: bounds.left >= viewport.left && bounds.right <= viewport.right,
+        insetClickable: button.contains(document.elementFromPoint(x, y)),
+      };
+    });
+    assert.deepEqual(processPadding, { start: 6, end: 6, alignment: 0, visible: true, insetClickable: true },
+      'The focused elapsed-time disclosure has padding on both sides and keeps its text aligned at 200%.');
+    if (screenshot) {
+      const oldProcessPadding = await page.addStyleTag({ content: `
+        .turn-process button.card-heading { max-width: 100%; margin-inline-start: 0; padding-inline-start: 0; }
+      ` });
+      try { await captureZoomedWindow(page, '-delivered-artifact-before-200'); }
+      finally { await oldProcessPadding.evaluate(element => element.remove()); }
+    }
     await captureZoomedWindow(page, '-delivered-artifact-200');
     await delivered.locator('.artifact-result-icon').click();
     await previewedImage.waitFor();

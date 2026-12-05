@@ -98,18 +98,28 @@ for _ in {1..30}; do
 done
 
 export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 SPAN_TEST_SSH_ALIAS=span-ci-ssh
-for backend in opencode kilo; do
-    bash prototype/test/install-acp.sh "$backend" linux "/artifacts/$backend-test"
-    /artifacts/node prototype/test/real-acp.mjs "$backend" /artifacts/linux/span-preview \
-        "/artifacts/$backend-test/$backend" "/artifacts/el8-$backend.png"
-    /artifacts/node prototype/test/real-acp.mjs "$backend" /artifacts/linux/span-preview \
-        "/artifacts/$backend-test/$backend" "/artifacts/el8-$backend-ssh.png" "$SPAN_TEST_SSH_ALIAS"
-done
-bash prototype/test/install-acp.sh claude-agent-acp linux /artifacts/claude-test
-/artifacts/node prototype/test/real-claude.mjs /artifacts/linux/span-preview \
-    /artifacts/claude-test/claude-agent-acp /artifacts/el8-claude.png
-/artifacts/node prototype/test/real-claude.mjs /artifacts/linux/span-preview \
-    /artifacts/claude-test/claude-agent-acp /artifacts/el8-claude-ssh.png "$SPAN_TEST_SSH_ALIAS"
+# Capture the Agent suite status without interrupting the independent desktop scenarios.
+set +e
+(
+    set -e
+    for backend in opencode kilo; do
+        bash prototype/test/install-acp.sh "$backend" linux "/artifacts/$backend-test"
+        /artifacts/node prototype/test/real-acp.mjs "$backend" /artifacts/linux/span-preview \
+            "/artifacts/$backend-test/$backend" "/artifacts/el8-$backend.png"
+        /artifacts/node prototype/test/real-acp.mjs "$backend" /artifacts/linux/span-preview \
+            "/artifacts/$backend-test/$backend" "/artifacts/el8-$backend-ssh.png" "$SPAN_TEST_SSH_ALIAS"
+    done
+    bash prototype/test/install-acp.sh claude-agent-acp linux /artifacts/claude-test
+    /artifacts/node prototype/test/real-claude.mjs /artifacts/linux/span-preview \
+        /artifacts/claude-test/claude-agent-acp /artifacts/el8-claude.png
+    /artifacts/node prototype/test/real-claude.mjs /artifacts/linux/span-preview \
+        /artifacts/claude-test/claude-agent-acp /artifacts/el8-claude-ssh.png "$SPAN_TEST_SSH_ALIAS"
+)
+acp_result=$?
+set -e
+if ((acp_result != 0)); then
+    printf 'EL8 ACP acceptance exited with %s. Continuing desktop measurements.\n' "$acp_result" >&2
+fi
 pressure_cpu="$(python3.9 -c 'import os; print(min(os.sched_getaffinity(0)))')"
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/startup-loading.mjs \
     /artifacts/linux/span-preview /artifacts/startup-loading-baseline/span-preview /artifacts/el8-workbench-startup.png \
@@ -171,12 +181,12 @@ taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     --compare-reasoning-refresh | tee /artifacts/reasoning-refresh.json || result=$?
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
-    /artifacts/linux/span-preview /artifacts/streaming-output-baseline/span-preview /artifacts/el8-process-history \
-    --process-history | tee /artifacts/process-history.json || result=$?
-if ((result == 0)); then
+    /artifacts/linux/span-preview /artifacts/process-history-baseline/span-preview /artifacts/el8-process-history \
+    --process-history --same-process-history-layout | tee /artifacts/process-history.json || result=$?
+if ((result == 0 && acp_result == 0)); then
     tar -czf /artifacts/span-web-el8-x86_64.tar.gz -C /artifacts linux
-    result=$resource_result
 fi
+if ((result == 0)); then result=$resource_result; fi
 if ((benchmark_result != 0)); then result=$benchmark_result; fi
 if ((wrapped_result != 0)); then result=$wrapped_result; fi
 SPAN_TEST_DISPLAY_PID="$display_pid" python3.9 prototype/test/benchmark.py --scroll-trace /artifacts/scroll-trace.json || result=$?
@@ -185,4 +195,5 @@ SPAN_TEST_DISPLAY_PID="$display_pid" python3.9 prototype/test/benchmark.py --sid
 python3.9 prototype/test/benchmark.py --catalog /artifacts/catalog-benchmark.json || result=$?
 bash prototype/test/backend.sh "$fixture" || result=$?
 bash prototype/test/pi-backend.sh "$fixture" || result=$?
+if ((acp_result != 0)); then exit "$acp_result"; fi
 exit "$result"

@@ -11,6 +11,12 @@ function printTable(columns, rows) {
   console.log();
 }
 
+function memoryByRole(total, roles) {
+  const known = [roles.main ?? 0, roles.renderer ?? 0, (roles.GPU ?? 0) + (roles['gpu-process'] ?? 0),
+    roles['network.mojom.NetworkService'] ?? 0, roles.zygote ?? 0];
+  return [...known, total - known.reduce((sum, value) => sum + value, 0)];
+}
+
 if (platform === 'el8') {
   console.log(`## EL8 scroll and resize with terminal output\n\n${report.runner}\n`);
   console.log(`Preview commit \`${report.candidate_commit}\`, compared with ${report.baseline}.\n`);
@@ -24,19 +30,37 @@ if (platform === 'el8') {
   }));
   console.log('RSS sums per-process resident pages, counting shared pages for each process. Scroll and resize timing ends at the first observed pixel change. See the EL8 verification reports for raw samples.');
   const contributions = report.runs.flatMap((run, index) => {
-    const sample = run.resource_usage.scroll_resize_with_terminal.rss_p95_sample;
-    if (!sample) return [];
-    const { main = 0, renderer = 0, GPU: cdpGpu = 0, 'gpu-process': procGpu = 0,
-      'network.mojom.NetworkService': network = 0 } = sample.rss_by_role_kib;
-    const gpu = cdpGpu + procGpu;
-    const other = sample.rss_kib - main - renderer - gpu - network;
-    return [[index + 1, run.app, mib(main), mib(renderer), mib(gpu), mib(network), mib(other)]];
+    const { samples, rss_p95_sample: p95 } = run.resource_usage.scroll_resize_with_terminal;
+    if (!p95) return [];
+    const tail = memoryByRole(p95.rss_kib, p95.rss_by_role_kib);
+    if (!samples?.length) return [[index + 1, run.app, 'P95', ...tail.map(mib)]];
+    const sorted = [...samples].sort((first, second) => first.rss_kib - second.rss_kib);
+    const lower = sorted[Math.floor((sorted.length - 1) / 2)];
+    const upper = sorted[Math.floor(sorted.length / 2)];
+    const lowRoles = memoryByRole(lower.rss_kib, lower.rss_by_role_kib);
+    const highRoles = memoryByRole(upper.rss_kib, upper.rss_by_role_kib);
+    const middle = lowRoles.map((value, role) => (value + highRoles[role]) / 2);
+    return [
+      [index + 1, run.app, 'P50', ...middle.map(mib)],
+      [index + 1, run.app, 'P95', ...tail.map(mib)],
+      [index + 1, run.app, 'P95 − P50', ...tail.map((value, role) => mib(value - middle[role]))],
+    ];
   });
+  const roleColumns = ['Main', 'Renderer', 'GPU', 'Network', 'Zygote', 'Remaining'].map(role => role + ' (MiB)');
   if (contributions.length) {
-    console.log('\n### Process contributions to the tree RSS P95\n');
-    printTable(['Trial', 'Build', 'Main (MiB)', 'Renderer (MiB)', 'GPU (MiB)', 'Network (MiB)',
-      'Other (MiB)'], contributions);
-    console.log('Each row splits the single measured sample selected for the whole-tree RSS P95.');
+    console.log('\n### Process contributions to the tree RSS percentiles\n');
+    printTable(['Trial', 'Build', 'Tree RSS rank', ...roleColumns], contributions);
+    console.log('All role contributions come from the same whole-tree ranked samples. P50 averages the middle two samples when the count is even. The difference uses the unrounded memory counts.');
+  }
+  const endContributions = report.runs.flatMap((run, index) => {
+    if (!run.by_role) return [];
+    const pssByRole = Object.fromEntries(Object.entries(run.by_role).map(([role, memory]) => [role, memory.Pss]));
+    return [[index + 1, run.app, ...memoryByRole(run.memory_kib.Pss, pssByRole).map(mib)]];
+  });
+  if (endContributions.length) {
+    console.log('\n### Process PSS after the scroll and resize workload\n');
+    printTable(['Trial', 'Build', ...roleColumns], endContributions);
+    console.log('The end-of-workload snapshot apportions shared pages across processes. Its sampling time is independent of the RSS percentile.');
   }
 } else if (platform === 'windows') {
   console.log('## Windows scrolling with terminal output\n');
@@ -50,18 +74,61 @@ if (platform === 'el8') {
       `${trial.matched}/${trial.samples.length}`, trial.exactPixelP95Ms];
   }));
   console.log('The working set sums observed processes, counting shared pages for each process. CPU can undercount short-lived processes. Paint timing uses matched desktop pixels. See the Windows verification reports for raw samples.');
+} else if (platform === 'windows-process-history' || platform === 'el8-process-history') {
+  const el8 = platform === 'el8-process-history';
+  const desktop = el8 ? 'EL8' : 'Windows';
+  const runner = el8 ? 'AlmaLinux 8 X11, pinned application CPU' : 'Windows 2025 runner';
+  const resident = el8 ? 'RSS' : 'Working set';
+  const compareObservers = report.scenario === 'process-history-observers';
+  const following = report.scenario === 'following-reply';
+  const scene = following ? 'typing while following a long reply' : 'typing while a long conversation receives tool updates';
+  console.log(`## ${desktop} ${scene}\n`);
+  if (compareObservers) {
+    console.log(`${runner}. Each trial uses preview \`${process.env.GITHUB_SHA}\`.\n`);
+  } else {
+    const baseline = following ? process.env.FOLLOWING_REPLY_BASELINE : process.env.PROCESS_HISTORY_BASELINE;
+    console.log(`${runner}. Preview \`${process.env.GITHUB_SHA}\`, baseline \`${baseline}\`.\n`);
+  }
+  printTable(['Trial', compareObservers ? 'Observer' : 'Build', `${resident} P50 (MiB)`, `${resident} P95 (MiB)`, 'Tree CPU (ms)',
+    'CPU (% of one core)', `${resident} samples`, 'Desktop captures', 'Electron frame P95 (ms)', 'Desktop paint P95 (ms)'],
+  report.trials.map(({ label, processTree, typing }, index) => {
+    const { p50, p95 } = el8 ? processTree.rss_kib : processTree.workingSetKiB;
+    const cpuMs = el8 ? processTree.cpu_tree_ms : processTree.cpuTreeMs;
+    const cpuPercent = el8 ? processTree.cpu_percent_of_one_core : processTree.cpuPercentOfOneCore;
+    const samples = el8 ? processTree.sample_count : processTree.sampleCount;
+    const measured = compareObservers ? typing.observation : label;
+    return [index + 1, measured, mib(p50), mib(p95), cpuMs.toFixed(1), cpuPercent.toFixed(2), samples,
+      typing.desktopCaptures, typing.p95Ms?.toFixed(2) ?? '—', typing.desktopP95Ms.toFixed(2)];
+  }));
+  const stream = following ? '160-paragraph' : '40-command';
+  console.log(`${resident} and CPU are sampled over the full ${stream} stream. Each trial times 14 edits and matches the expected desktop pixels. The Electron frame observer is enabled only for trials that show an Electron frame percentile. CPU covers the Span process tree and excludes the external desktop observer and display server.`);
 } else if (platform === 'windows-resize') {
   const scenes = [['reflow', 'Line wrapping'], ['centered', 'Fixed-width recentering']];
-  const rows = report.trials.flatMap(({ windowResize }) => scenes.map(([key, label]) => {
+  const measurements = report.trials.flatMap(({ windowResize }) => scenes.map(([key, label]) => {
     const { width, finalMove } = windowResize[key];
-    const count = finalMove.samples.length;
-    return [label, width, count, `${finalMove.beforeRelease.desktop}/${count}`, finalMove.nativeWidthMs.p95, finalMove.viewportMs.p95,
-      finalMove.desktopMs.p95, finalMove.desktopMs.max];
+    return { label, width, finalMove };
   }));
+  const rows = measurements.map(({ label, width, finalMove }) => {
+    const { length: count } = finalMove.samples;
+    const captures = finalMove.samples.reduce((total, sample) => total + sample.captures, 0);
+    return [label, width, count, captures, `${finalMove.beforeRelease.desktop}/${count}`, finalMove.nativeWidthMs.p95, finalMove.viewportMs.p95,
+      finalMove.desktopMs.p95, finalMove.desktopMs.max];
+  });
   console.log('## Windows native window resize\n');
-  printTable(['Scene', 'Final viewport width (CSS px)', 'Live drags', 'Correct frames before release', 'Native client width P95 (ms)',
+  printTable(['Scene', 'Final viewport width (CSS px)', 'Live drags', 'Desktop captures', 'Correct frames before release', 'Native client width P95 (ms)',
     'Renderer viewport P95 (ms)', 'Exact desktop paint P95 (ms)', 'Slowest exact desktop paint (ms)'], rows);
   console.log('Full-window dragging is enabled for the measurements. Intervals start at the final mouse movement. Each drag holds the mouse for 250 ms and reaches the calibrated native client width and desktop pixels. See the Windows verification reports for individual samples.');
+  const resources = measurements.filter(({ finalMove }) => finalMove.processTree)
+    .map(({ label, finalMove: { processTree } }) => [
+      label, mib(processTree.workingSetKiB.p50), mib(processTree.workingSetKiB.p95), processTree.cpuTreeMs.toFixed(1),
+      processTree.cpuPercentOfOneCore.toFixed(2), processTree.nativeRendererCpuMs.toFixed(1), processTree.sampleCount,
+    ]);
+  if (resources.length) {
+    console.log('\n### Windows process tree during native resize\n');
+    printTable(['Scene', 'Working set P50 (MiB)', 'Working set P95 (MiB)', 'Tree CPU (ms)', 'CPU (% of one core)',
+      'Renderer CPU (ms)', 'Working set samples'], resources);
+    console.log('Resource samples span the repeated drags and their starting-position resets. The working set sums per-process resident pages. CPU can undercount short-lived processes.');
+  }
 } else {
   throw new Error(`Unknown resource report platform ${platform}`);
 }

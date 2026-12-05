@@ -1,6 +1,7 @@
 import { strFromU8 } from 'fflate';
-import readExcel from 'read-excel-file/web-worker';
 import { Parser } from 'saxen';
+import parseSpreadsheetContents from 'span-excel-contents';
+import parseXml from 'span-excel-xml';
 import { serveOfficeDocument } from './office-worker.js';
 
 function checkSpreadsheet(files) {
@@ -37,4 +38,11 @@ function checkSpreadsheet(files) {
   }
 }
 
-serveOfficeDocument(async archive => ({ sheets: await readExcel(archive) }), checkSpreadsheet);
+serveOfficeDocument(async files => {
+  checkSpreadsheet(files);
+  const workbook = Object.fromEntries(Object.entries(files)
+    .filter(([path]) => path.endsWith('.xml') || path.endsWith('.xml.rels')));
+  // The bundled reader's first argument is an unused worker factory. This code already runs off the UI thread.
+  const sheets = await parseSpreadsheetContents(undefined, parseXml, workbook);
+  return { sheets };
+});

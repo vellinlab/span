@@ -1068,7 +1068,7 @@ pub fn run() -> Result<()> {
                         &output,
                         "item/completed",
                         json!({"threadId":thread_id,"turnId":turn,"item":{"type":"reasoning","id":format!("{turn}-activity-reasoning"),
-                            "summary":["已核对记录。\n\n- 读取复核文件\n  - 确认记录格式"]}}),
+                            "summary":["## 已核对记录\n\n- 读取复核文件\n  - 确认记录格式"]}}),
                     )?;
                     for index in 1..=6 {
                         notice(
@@ -1508,6 +1508,10 @@ pub fn run() -> Result<()> {
                 {"id":"fixture-long","displayName":"Fixture Tool-Using Agent Long Context",
                     "defaultReasoningEffort":"Extended Multi-Stage Context Analysis",
                     "supportedReasoningEfforts":[{"reasoningEffort":"Extended Multi-Stage Context Analysis"}]},
+                {"id":"fixture-long-fast","displayName":"Fixture Tool-Using Agent Fast Context",
+                    "defaultReasoningEffort":"medium",
+                    "supportedReasoningEfforts":[{"reasoningEffort":"medium"},{"reasoningEffort":"high"}],
+                    "defaultServiceTier":"priority","serviceTiers":[{"id":"priority","name":"Fast"}]},
                 {"id":"fixture-coding","displayName":"Fixture Coding"},
                 {"id":"fixture-vision","displayName":"Fixture Vision"},
                 {"id":"fixture-research","displayName":"Fixture Research"},

@@ -18,9 +18,7 @@ function UsageMeter({ label, heading = label, period, resetTime, amount, valueTe
   const fullLabel = period ? `${label} · ${period}` : label;
   return <div className="quota" data-near-limit={nearLimit ?? (showMeter && value >= max * 0.9)}>
     <div className="quota-heading">
-      <span className="quota-label" title={fullLabel}>
-        <span className="quota-name">{heading}</span>{period && <span className="quota-period">· {period}</span>}
-      </span>
+      <span className="quota-label" title={fullLabel}>{heading}</span>
       <span className="usage-value">{amount}</span>
       {resetTime}
     </div>
@@ -40,12 +38,54 @@ function UsageStats({ stats }) {
   return stats.length > 0 && <dl>{stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 
+function AccountQuotaMeter({ limit, compact }) {
+  const reset = Number.isFinite(limit.resetsAt) ? new Date(limit.resetsAt * 1000) : null;
+  const resetTime = reset && Number.isFinite(reset.valueOf()) &&
+    <time dateTime={reset.toISOString()} title={reset.toLocaleString('zh-CN')}>
+      {reset.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} 重置
+    </time>;
+  const remaining = remainingQuota(limit.used);
+  const percentage = `${number.format(remaining)}%`;
+  const period = quotaPeriod(limit.windowMinutes);
+  const specific = limit.scope === 'specific';
+  const detail = specific && period ? <div className="quota-meta">
+    <span>{period}</span>
+    {resetTime}
+  </div> : resetTime;
+  return <UsageMeter label={specific ? limit.label : period || limit.label}
+    period={specific ? period : undefined} resetTime={compact ? resetTime : undefined}
+    amount={compact ? percentage : `剩余 ${percentage}`} valueText={`剩余 ${percentage}`}
+    value={remaining} max={100} nearLimit={remaining <= 10}>
+    {!compact && detail}
+  </UsageMeter>;
+}
+
+function SpecificQuota({ limits }) {
+  const [expanded, setExpanded] = useState(false);
+  const lowest = Math.min(...limits.map(limit => remainingQuota(limit.used)));
+  return <details className="quota-disclosure" onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary>
+      <span>专项额度</span>
+      <span className="quota-disclosure-remaining" data-near-limit={lowest <= 10}>
+        {limits.length === 1 ? '剩余' : '最低剩余'} {number.format(lowest)}%
+      </span>
+      <ChevronDown size={13} aria-hidden="true" />
+    </summary>
+    {expanded && <div className="quota-disclosure-content">
+      {limits.map(limit => <AccountQuotaMeter key={limit.id} limit={limit} />)}
+    </div>}
+  </details>;
+}
+
 function UsagePanel({ usage, refreshing, accountQuota, scope }) {
   const { tokens, recentTokens, account, cost } = usage;
-  const limits = scope === 'account' ? account?.limits.filter(limit => limit.scope !== 'specific') : account?.limits;
+  const compactAccount = scope === 'account';
+  const limits = account?.limits.filter(limit => limit.scope !== 'specific') ?? [];
+  const specific = compactAccount ? [] : account?.limits.filter(limit => limit.scope === 'specific') ?? [];
+  const hasLimits = limits.length > 0 || specific.length > 0;
   const compactContext = scope === 'context';
-  const showSession = scope !== 'account';
-  const showAccount = !compactContext && Boolean(accountQuota || limits?.length);
+  const showSession = !compactAccount;
+  const showAccount = !compactContext && Boolean(accountQuota || hasLimits);
   const { used: contextUsed, limit: contextLimit, usedPercent } = contextWindow(tokens);
   const hasContext = contextUsed !== undefined || contextLimit !== undefined;
   const contextAmount = !hasContext ? '' : contextUsed === undefined ? `上限 ${number.format(contextLimit)}`
@@ -71,27 +111,12 @@ function UsagePanel({ usage, refreshing, accountQuota, scope }) {
       <h3>最近一次用量</h3>
       <UsageStats stats={recent} />
     </section>}
-    {showAccount && limits?.length > 0 && <section className="usage-group account-quota" aria-label="账号额度">
-      {scope !== 'account' && <h3>{account?.plan ? `账号额度 · ${account.plan}` : '账号额度'}</h3>}
-      {limits.map(limit => {
-        const reset = Number.isFinite(limit.resetsAt) ? new Date(limit.resetsAt * 1000) : null;
-        const resetTime = reset && Number.isFinite(reset.valueOf()) &&
-          <time dateTime={reset.toISOString()} title={reset.toLocaleString('zh-CN')}>
-            {reset.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} 重置
-          </time>;
-        const remaining = remainingQuota(limit.used);
-        const percentage = `${number.format(remaining)}%`;
-        const period = quotaPeriod(limit.windowMinutes);
-        const specific = limit.scope === 'specific';
-        return <UsageMeter key={limit.id} label={specific ? limit.label : period || limit.label}
-          period={specific ? period : undefined} resetTime={scope === 'account' ? resetTime : undefined}
-          amount={scope === 'account' ? percentage : `剩余 ${percentage}`} valueText={`剩余 ${percentage}`}
-          value={remaining} max={100} nearLimit={remaining <= 10}>
-          {scope !== 'account' && resetTime}
-        </UsageMeter>;
-      })}
+    {showAccount && hasLimits && <section className="usage-group account-quota" aria-label="账号额度">
+      {!compactAccount && <h3>{account?.plan ? `账号额度 · ${account.plan}` : '账号额度'}</h3>}
+      {limits.map(limit => <AccountQuotaMeter key={limit.id} limit={limit} compact={compactAccount} />)}
+      {specific.length > 0 && <SpecificQuota limits={specific} />}
     </section>}
-    {showAccount && !limits?.length && <p role="status">
+    {showAccount && !hasLimits && <p role="status">
       {accountQuota && !accountQuota.read ? '等待后端上报订阅额度。'
         : refreshing ? '正在读取账号额度…' : '当前连接未提供账号额度。'}
     </p>}
