@@ -271,15 +271,17 @@ def process_cpu_ms(pid):
     return 1000 * (int(fields[11]) + int(fields[12])) / CLOCK_TICKS
 
 
-def trace_sidebar_drag(app, browser, chromium_roles, origin):
+def trace_grip_drag(app, browser, chromium_roles, origin, kind):
+    terminal = kind == "terminal"
+
     def grip():
-        return json.loads(subprocess.check_output([*browser, "--sidebar-grip"], text=True, timeout=16))
+        return json.loads(subprocess.check_output([*browser, f"--{kind}-grip"], text=True, timeout=16))
 
     initial = grip()
     pos = origin()
     x = pos.x + round(initial["x"])
     y = pos.y + round(initial["y"])
-    left, top, width, height = x - 32, y - 200, 540, 400
+    left, top, width, height = (x - 270, y - 125, 540, 300) if terminal else (x - 32, y - 200, 540, 400)
     distance = 56
     captures = 0
 
@@ -289,7 +291,7 @@ def trace_sidebar_drag(app, browser, chromium_roles, origin):
         return root.get_image(left, top, width, height, X.ZPixmap, 0xffffffff).data
 
     def move(offset):
-        xtest.fake_input(screen, X.MotionNotify, x=x + offset, y=y)
+        xtest.fake_input(screen, X.MotionNotify, x=x if terminal else x + offset, y=y - offset if terminal else y)
         screen.flush()
 
     def wait_for_paint(frame, deadline):
@@ -316,16 +318,17 @@ def trace_sidebar_drag(app, browser, chromium_roles, origin):
             move(offset)
             time.sleep(.18)
             target = grip()
-            if not target["dragging"] or target["size"] != initial["size"] + offset:
-                raise RuntimeError(f"Sidebar grip did not apply the expected size: {target}")
-            if (target["readingWidth"] < initial["readingWidth"]) != bool(offset):
-                raise RuntimeError(f"The conversation did not follow the sidebar width: {target}")
+            if (not target["dragging"] or target["size"] != initial["size"] + offset or
+                    (terminal and target["reportedSize"] != target["size"])):
+                raise RuntimeError(f"The {kind} grip did not apply the expected size: {target}")
+            if (target["readingSize"] < initial["readingSize"]) != bool(offset):
+                raise RuntimeError(f"The conversation did not follow the {kind} size: {target}")
             frame = pixels()
             if offset in frames and frames[offset] != frame:
-                raise RuntimeError("Returning the sidebar grip did not restore the original pixels.")
+                raise RuntimeError(f"Returning the {kind} grip did not restore the original pixels.")
             frames[offset] = frame
         if frames[0] == frames[distance]:
-            raise RuntimeError("Both sidebar sizes painted the same frame.")
+            raise RuntimeError(f"Both {kind} sizes painted the same frame.")
 
         before = stats(app.pid, chromium_roles)
         display_pid = int(os.environ["SPAN_TEST_DISPLAY_PID"])
@@ -348,7 +351,7 @@ def trace_sidebar_drag(app, browser, chromium_roles, origin):
                     move(offset)
                     painted = wait_for_paint(frames[offset], started + .6)
                     if painted is None:
-                        raise RuntimeError(f"Sidebar grip did not paint its reference frame on movement {index}.")
+                        raise RuntimeError(f"The {kind} grip did not paint its reference frame on movement {index}.")
                     if index >= 4:
                         movements.append({"offset": offset, "interval_ms": interval * 1000,
                                           "dispatch_gap_ms": (started - previous_start) * 1000,
@@ -528,8 +531,8 @@ def trace_scroll(app, browser, chromium_roles, area):
             "captures": sum(entry["captures"] for entry in samples), "samples": samples, "bursts": bursts}
 
 
-def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, sidebar_drag=False):
-    electron = scroll_trace or sidebar_drag or name == "prototype" or terminal_renderer is not None
+def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, grip_drag=None):
+    electron = scroll_trace or grip_drag is not None or name == "prototype" or terminal_renderer is not None
     with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
         workspace = Path(tmp)
         wrapper = workspace / "codex"
@@ -561,7 +564,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 title = "^Span" if electron else "^Span$"
                 wid = wait_for_window(app, title)
                 win = screen.create_resource_object("window", wid)
-                width = 880 if sidebar_drag else 1180
+                width = 880 if grip_drag == "sidebar" else 1180
                 xdo("windowactivate", "--sync", wid, "windowmove", wid, 60, 50,
                     "windowsize", wid, width, 800)
                 time.sleep(.6)
@@ -590,8 +593,15 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 def origin():
                     return root.translate_coords(win, 0, 0)
 
-                if sidebar_drag:
-                    return {"app": name, **trace_sidebar_drag(app, browser, chromium_roles, origin)}
+                if grip_drag:
+                    if grip_drag == "terminal":
+                        chromium_roles, _ = terminal_memory(app.pid, browser, "--open-terminal")
+                        report = (r"printf '%s\n' 'Checking workspace' 'Reading package metadata' 'Writing report' 'Report ready'; "
+                                  'touch "$HOME/span-terminal-ready"; sleep 45')
+                        subprocess.run([*browser, report], check=True, timeout=28)
+                        if not try_until((workspace / "span-terminal-ready").is_file, 5):
+                            raise RuntimeError("The terminal dock report did not finish")
+                    return {"app": name, **trace_grip_drag(app, browser, chromium_roles, origin, grip_drag)}
                 if not scroll_trace:
                     with ResourceSampler(app.pid, chromium_roles) as idle:
                         time.sleep(3)
@@ -815,23 +825,25 @@ if WIDGET_SOCKET == "--scroll-trace":
              for run in report["runs"]]
     if any(abs(offset - reference) > 1 for path in paths[1:] for offset, reference in zip(path, paths[0])):
         raise SystemExit("The two scrolling modes did not traverse equivalent positions.")
-elif WIDGET_SOCKET == "--sidebar":
-    report["comparison"] = "Same Electron runtime, sidebar widths written through React or directly"
+elif WIDGET_SOCKET in ("--sidebar", "--terminal-grip"):
+    kind = "sidebar" if WIDGET_SOCKET == "--sidebar" else "terminal"
+    baseline_name = "sidebar-drag" if kind == "sidebar" else "terminal-grip"
+    report["comparison"] = f"Same Electron runtime, {kind} resize updates through React or directly"
     report["commits"] = {
-        "react": Path("/artifacts/sidebar-drag-baseline-commit.txt").read_text().strip(),
+        "react": Path(f"/artifacts/{baseline_name}-baseline-commit.txt").read_text().strip(),
         "direct": os.environ["SPAN_BENCHMARK_COMMIT"],
     }
-    baseline = ("react", "/artifacts/sidebar-drag-baseline/span-preview")
+    baseline = ("react", f"/artifacts/{baseline_name}-baseline/span-preview")
     candidate = ("direct", PREVIEW)
     os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
     for target in (baseline, candidate, candidate, baseline, candidate, baseline, baseline, candidate):
-        report["runs"].append(benchmark(*target, sidebar_drag=True))
+        report["runs"].append(benchmark(*target, grip_drag=kind))
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
     reference = report["runs"][0]
     if any(run["paint"]["samples"] != 24 or run["frame_hashes"] != reference["frame_hashes"] or
            run["size_endpoints"] != reference["size_endpoints"]
            for run in report["runs"]):
-        raise SystemExit("The sidebar divider variants produced different desktop frames.")
+        raise SystemExit(f"The {kind} divider variants produced different desktop frames.")
 elif WIDGET_SOCKET == "--catalog":
     base = ("baseline", "/artifacts/catalog-baseline/span-preview")
     report["baseline_renderer"] = Path("/artifacts/catalog-baseline-commit.txt").read_text().strip()
