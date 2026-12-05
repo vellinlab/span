@@ -456,6 +456,49 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     const reader = document.querySelector('.pdf-page');
     return reader.scrollHeight - reader.clientHeight > 140;
   });
+  const originalPdfSize = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const size = window.getContentSize();
+    window.setContentSize(size[0], 600);
+    return size;
+  });
+  // The “Package verification” baseline in the fixture is 98 units below the top of its 640-unit page.
+  const pdfReadingFrame = align => pdfReader.evaluate((reader, align) => {
+    const canvas = reader.querySelector('canvas');
+    const bounds = canvas.getBoundingClientRect();
+    const mark = bounds.top - reader.getBoundingClientRect().top + bounds.height * 98 / 640;
+    if (align) reader.scrollTop += mark - 10;
+    const top = canvas.getBoundingClientRect().top;
+    return { paneWidth: reader.clientWidth, canvasWidth: bounds.width, canvasHeight: bounds.height,
+      scrollTop: reader.scrollTop, scrollRange: reader.scrollHeight - reader.clientHeight,
+      offset: top - reader.getBoundingClientRect().top + bounds.height * 98 / 640 };
+  }, align);
+  async function resizePdfReader(change, suffix) {
+    const previous = await firstPage.elementHandle();
+    try {
+      await change();
+      await page.waitForFunction(canvas => !canvas.isConnected && canvas.width === 0, previous);
+      await captureZoomed(`-pdf-reading-${suffix}-125`);
+      return await pdfReadingFrame(false);
+    } finally {
+      await previous.dispose();
+    }
+  }
+  try {
+    await page.waitForFunction(() => Math.abs(innerHeight * 1.25 - 600) <= 2);
+    const initial = await pdfReadingFrame(true);
+    assert.ok(initial.scrollTop > 0 && Math.abs(initial.offset - 10) <= 1, JSON.stringify(initial));
+    await captureZoomed('-pdf-reading-before-125');
+    const narrow = await resizePdfReader(() => grip.press('Home'), 'narrow');
+    const restored = await resizePdfReader(() => grip.dblclick(), 'restored');
+    assert.ok(initial.canvasWidth - narrow.canvasWidth > 40 && narrow.scrollRange > initial.scrollTop,
+      `Both PDF widths can scroll to the measured position: ${JSON.stringify({ initial, narrow })}`);
+    assert.equal(restored.canvasWidth, initial.canvasWidth);
+    console.log(`PDF fit-width reading position at 125%: ${JSON.stringify({ initial, narrow, restored })}`);
+  } finally {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), originalPdfSize);
+    await page.waitForFunction(height => Math.abs(innerHeight * 1.25 - height) <= 2, originalPdfSize[1]);
+  }
   const transition = await pdfReader.evaluateHandle(reader => {
     reader.scrollTop = 120;
     const paper = reader.querySelector('.pdf-paper');
