@@ -38,10 +38,17 @@ function plainTextAnchor(source, viewport, width, wrap) {
   }
 }
 
+function fittedPdfHeight(reader) {
+  return reader.matches('.pdf-page[data-fit="width"]')
+    ? reader.querySelector('.pdf-paper > canvas')?.getBoundingClientRect().height : undefined;
+}
+
 export function previewPosition(reader) {
   const { scrollTop: top, scrollLeft: left } = reader;
   const position = { top, left };
   if (!top) return position;
+  const pdfHeight = fittedPdfHeight(reader);
+  if (pdfHeight) return { ...position, pdfHeight };
   const viewport = reader.getBoundingClientRect();
   const width = reader.clientWidth;
   const source = reader.firstElementChild;
@@ -81,7 +88,11 @@ export function previewScrollPosition(event) {
   return position;
 }
 
-export function restorePreviewPosition(reader, { top, left, anchor }) {
+export function restorePreviewPosition(reader, { top, left, anchor, pdfHeight }) {
+  if (pdfHeight) {
+    const height = fittedPdfHeight(reader);
+    if (height) top *= height / pdfHeight;
+  }
   if (anchor?.character !== undefined) {
     const source = reader.firstElementChild;
     const wrap = reader.hasAttribute('data-wrap');

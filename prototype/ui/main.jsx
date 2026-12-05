@@ -342,12 +342,13 @@ function App() {
     if (!panel && trigger) (trigger.isConnected ? trigger : input.current)?.focus({ preventScroll: true });
   }, [panel]);
 
-  const rememberPinnedTextPosition = useCallback(() => {
+  const rememberPinnedPreviewPosition = useCallback(() => {
     const reader = previewReader.current;
-    const saved = tabPosition(reader?.dataset.pinnedTextTab);
+    const saved = tabPosition(reader?.dataset.pinnedReadingTab);
     if (!saved) return;
-    // Capture the visible block before replacing the reader, including a scroll in this same frame.
-    if (!previewRegion.current?.hidden && reader.firstElementChild?.matches('pre, .prose:not(.markdown-pending, :empty)')) {
+    // Capture the reading position before replacing the reader, including a scroll in this same frame.
+    if (!previewRegion.current?.hidden && (reader.matches('.pdf-page:not([aria-busy="true"])') ||
+      reader.firstElementChild?.matches('pre, .prose:not(.markdown-pending, :empty)'))) {
       saved.reading = previewPosition(reader);
     }
     return saved.reading;
@@ -361,11 +362,11 @@ function App() {
       canvasPosition.rendered = previewPosition(canvasReader);
     }
     const position = !value.canvasId && reader && !reader.matches('[aria-busy="true"]')
-      ? rememberPinnedTextPosition() ?? previewPosition(reader) : undefined;
+      ? rememberPinnedPreviewPosition() ?? previewPosition(reader) : undefined;
     const selection = reader?.ownerDocument.getSelection();
     const preserveSelection = selection?.type === 'Range' && selection.containsNode(reader, true);
     setPreview({ ...value, parked: true, position, preserveSelection });
-  }, [rememberPinnedTextPosition, tabPosition]);
+  }, [rememberPinnedPreviewPosition, tabPosition]);
 
   const restoreTextPosition = useCallback(body => {
     if (body && !preview?.parked && preview?.position) restorePreviewPosition(body.parentElement, preview.position);
@@ -504,7 +505,7 @@ function App() {
         if (attachment || (request.focus && (document.activeElement === request.trigger || document.activeElement === document.body))) {
           previewFocus.current = 'content';
         }
-        rememberPinnedTextPosition();
+        rememberPinnedPreviewPosition();
         const saved = tabPosition(pinned);
         if (!previewRegion.current || previewRegion.current.hidden) rememberBeforePreviewResize.current?.();
         setPreview({ kind, ...content, path, scope, attachment, root, pinnedId: pinned, view: saved?.view, position: saved?.reading });
@@ -514,16 +515,16 @@ function App() {
     } finally {
       finishPreviewRead(request);
     }
-  }, [finishPreviewRead, nextPreviewScope, rememberPinnedTextPosition, report, tab, tabPosition]);
+  }, [finishPreviewRead, nextPreviewScope, rememberPinnedPreviewPosition, report, tab, tabPosition]);
 
   const showCanvas = useCallback(tab => {
     const trigger = document.activeElement;
     if (trigger !== document.body && !previewRegion.current?.contains(trigger)) previewTrigger.current = trigger;
     previewFocus.current = 'canvas';
-    rememberPinnedTextPosition();
+    rememberPinnedPreviewPosition();
     if (!previewRegion.current || previewRegion.current.hidden) rememberBeforePreviewResize.current?.();
     setPreview({ kind: 'canvas', canvasId: tab.id, scope: nextPreviewScope() });
-  }, [nextPreviewScope, rememberPinnedTextPosition]);
+  }, [nextPreviewScope, rememberPinnedPreviewPosition]);
 
   const lookupCanvas = canvas.lookup;
   const readPreview = useCallback((cwd, path, focus = false) => {
@@ -788,7 +789,7 @@ function App() {
 
   function dismissPreview(focus = null) {
     nextPreviewScope();
-    rememberPinnedTextPosition();
+    rememberPinnedPreviewPosition();
     previewFocus.current = focus;
     if (focus !== 'trigger') previewTrigger.current = null;
     if (previewRegion.current && !previewRegion.current.hidden) rememberBeforePreviewResize.current?.();
@@ -1591,7 +1592,7 @@ function App() {
             </div>
           </header>
           <div className="preview-content" key={preview.scope} ref={documentScroll ? undefined : previewReader}
-            data-kind={preview.kind} data-pinned-text-tab={pinnedTextTab} tabIndex={documentScroll ? -1 : 0}
+            data-kind={preview.kind} data-pinned-reading-tab={pinnedTextTab} tabIndex={documentScroll ? -1 : 0}
             data-image-scale={imageScale} data-wrap={wrapCode || undefined}
             onScroll={documentScroll ? undefined : rememberPreviewScroll} onCopy={wrapCode ? copyWrappedCode : undefined}>
             {activeCanvas ? <CanvasEditor tab={activeCanvas} position={canvas.position(activeCanvas.id)}
@@ -1612,7 +1613,7 @@ function App() {
                 preserveSelection={preview.preserveSelection} onBodyReady={restoreTextPosition} />
               : documentKinds.has(preview.kind) ? !preview.parked && <Suspense fallback={<p role="status">正在打开文档…</p>}>
                 {preview.kind === 'pdf' ? <PdfPreview data={preview.data} view={preview.view ?? initialDocumentView} update={updateDocumentView}
-                  scroll={previewReader} onScroll={rememberPreviewScroll} onReady={restoreDocumentPosition} />
+                  scroll={previewReader} pinnedTab={documentTab} onReady={restoreDocumentPosition} />
                   : preview.kind === 'docx' ? <WordPreview data={preview.data} onReady={restoreDocumentPosition} />
                   : <ExcelPreview data={preview.data} view={preview.view ?? initialDocumentView} update={updateDocumentView}
                     onReady={restoreDocumentPosition} scroll={previewReader} onScroll={rememberPreviewScroll} />}
