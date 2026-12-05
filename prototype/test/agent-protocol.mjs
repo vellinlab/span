@@ -367,6 +367,27 @@ test('only finished failures with short plain-text output add a diagnostic line'
   assert.equal(activityFailurePreview({ ...failed[0], exitCode: 0 }), undefined);
 });
 
+test('layout revisions share untouched history pages and isolate changed metrics', () => {
+  const command = (id, fields = {}) => ({ kind: 'item', final: true, item: {
+    id: String(id), turnId: 'turn', kind: 'command', ...fields,
+  } });
+  const saved = applyTimeline([], Array.from({ length: 260 }, (_, index) => command(index)));
+  const initial = timelineLayout(saved);
+  const extended = applyTimeline(saved, Array.from({ length: 260 }, (_, index) => command(index + saved.length)));
+  const appended = timelineLayout(extended);
+  assert.equal(appended.count, extended.length);
+  assert.equal(appended.pages[0], initial.pages[0]);
+  assert.notEqual(appended.pages[1], initial.pages[1]);
+  assert.equal(initial.getItemKey(saved.length), undefined);
+  for (const [index, row] of extended.entries()) assert.equal(appended.getItemKey(index), row.key);
+
+  const failed = timelineLayout(applyTimeline(saved, [command(0, { status: 'completed', exitCode: 1, text: 'Failed.' })]));
+  assert.equal(failed.estimateSize(0), 52);
+  assert.equal(failed.pages[1], initial.pages[1]);
+  assert.equal(initial.estimateSize(0), 34);
+  assert.equal(appended.estimateSize(0), 34);
+});
+
 test('completed activity groups preserve chronology and exclude failure, prose and other scopes', () => {
   const command = (id, fields = {}) => ({ kind: 'command', id, turnId: 'turn', status: 'completed', exitCode: 0, ...fields });
   const prose = { kind: 'message', id: 'prose', turnId: 'turn', text: 'Between activities' };
