@@ -140,6 +140,51 @@ async function checkCompactTitlebar(page) {
     `The session name and window actions should fit at 200%: ${JSON.stringify(layout)}`);
 }
 
+async function checkPreviewTitlebar(page) {
+  const size = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const original = window.getContentSize();
+    window.setContentSize(828, 640);
+    return original;
+  });
+  const read = () => page.locator('.titlebar-location').evaluate(location => {
+    const workspace = location.querySelector('.breadcrumb-workspace span');
+    const title = location.querySelector('.breadcrumb strong');
+    const branch = location.querySelector('.branch');
+    const edge = navigator.windowControlsOverlay.getTitlebarAreaRect().right;
+    const locationRight = location.getBoundingClientRect().right;
+    const actionsFit = [...location.parentElement.querySelectorAll(':scope > button')].every(button => {
+      const { left, right, top, bottom } = button.getBoundingClientRect();
+      return left >= locationRight && right <= edge + 0.5 &&
+        button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+    });
+    const clipped = label => label.scrollWidth - label.clientWidth;
+    return { available: location.clientWidth, workspaceClipped: clipped(workspace), titleClipped: clipped(title),
+      branchVisible: branch?.clientWidth > 0, branchInTooltip: Boolean(branch && workspace.parentElement.title.includes(branch.title)), actionsFit };
+  });
+  try {
+    await page.waitForFunction(() => innerWidth === 828 && navigator.windowControlsOverlay.visible);
+    const oldWidth = await page.addStyleTag({ content: '.breadcrumb-workspace { max-width: min(32%, 156px); }' });
+    let before;
+    try {
+      before = await read();
+      await captureZoomedWindow(page, '-titlebar-preview-before');
+    } finally {
+      await oldWidth.evaluate(element => element.remove());
+    }
+    const after = await read();
+    await captureZoomedWindow(page, '-titlebar-preview-after');
+    console.log(`Preview titlebar at 828 CSS px: ${JSON.stringify({ before, after })}`);
+    assert.equal(after.workspaceClipped, 0, 'The workspace name fits beside the open preview.');
+    assert.equal(after.titleClipped, 0, 'The session name fits beside the workspace.');
+    assert.equal(after.branchVisible, before.branchVisible);
+    assert.ok(after.branchInTooltip && after.actionsFit);
+  } finally {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), size);
+    await page.waitForFunction(width => innerWidth === width, size[0]);
+  }
+}
+
 function readingPosition(transcript) {
   return transcript.evaluate(async element => {
     let previous;
@@ -4712,6 +4757,7 @@ try {
     await previewedImage.waitFor();
     await page.waitForFunction(name => [...document.images].some(image => image.alt === name && image.naturalWidth > 0), artifactName);
     assert.ok(await previewContent.evaluate(content => content === document.activeElement));
+    await checkPreviewTitlebar(page);
     await page.keyboard.press('Escape');
     await previewedImage.waitFor({ state: 'detached' });
     assert.ok(await delivered.evaluate(button => button === document.activeElement));
