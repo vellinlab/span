@@ -15,7 +15,6 @@ import { windowsDesktopDriver } from './windows-desktop.mjs';
 
 const following = process.argv.includes('--following');
 const processHistory = process.argv.includes('--process-history');
-const sameProcessHistoryLayout = processHistory && process.argv.includes('--same-process-history-layout');
 const grouped = processHistory || process.argv.includes('--grouped-history');
 const toolOutput = process.argv.includes('--tool-output');
 const reasoningFollowing = process.argv.includes('--reasoning-following');
@@ -1355,8 +1354,8 @@ async function check(binary, label, trial) {
 const trials = [];
 const alternate = following || grouped || toolOutput || streamedReasoning;
 async function checkBaseline(trial) {
-  // These comparisons use two renderers with the same UI and accessibility names.
-  const report = await check(baseline, compareReasoningRefresh || sameProcessHistoryLayout ? 'candidate' : 'baseline', trial);
+  // The refresh comparison uses two builds with the same UI, including its accessibility names.
+  const report = await check(baseline, compareReasoningRefresh ? 'candidate' : 'baseline', trial);
   return { ...report, label: 'baseline' };
 }
 if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
