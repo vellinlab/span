@@ -620,11 +620,11 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
   let desktop;
   try {
     let sampleInput;
-    if (linux && baseline) {
+    if (linux || windows) {
       const box = await composer.boundingBox();
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
-      desktop = await observeDesktopDraft(app, area);
-      sampleInput = await prepareInputSampling(app, page, composer, area, desktop);
+      desktop = linux ? await observeDesktopDraft(app, area) : await observeWindowsDraft(app, area);
+      sampleInput = await prepareInputSampling(app, page, composer, area, desktop, false);
     }
     await output.evaluate(element => { element.scrollTop = 90; });
     await settleFrame(page);
@@ -635,25 +635,32 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
     assert.equal(position.log, 90);
     const startMemory = await rendererMemory(app, rendererPid);
     const start = await metrics();
+    if (desktop) await desktop.startResources(rendererPid);
     await writeFile(join(profile, 'append'), '');
+    await waitForMarker(join(profile, 'output-checkpoint-ready'));
+    // Finish measuring the same stream while the reader crosses the checkpoint.
+    await command.getByText('16385–20241 行', { exact: true }).waitFor();
+    assert.deepEqual(await offsets(), position);
+    await writeFile(join(profile, 'output-checkpoint-start'), '');
     const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
-    await delay(160);
+    await command.getByText('16385–20321 行', { exact: true }).waitFor();
     await settleFrame(page);
+    const processTree = desktop ? await desktop.stopResources() : undefined;
     const end = await metrics();
     const endMemory = await rendererMemory(app, rendererPid);
     assert.deepEqual(await offsets(), position);
-    await command.getByText('16385–20073 行', { exact: true }).waitFor();
+    if (typing) assert.equal(await composer.inputValue(), 'MM');
     await output.evaluate(element => { element.scrollTop = element.scrollHeight; });
-    await output.getByText('workspace/source/stream_072.rs', { exact: false }).waitFor();
+    await output.getByText('workspace/source/stream_320.rs', { exact: false }).waitFor();
     assert.equal(await output.evaluate(element => element.tabIndex), 0);
     await writeFile(join(profile, 'finish'), '');
     await page.getByRole('button', { name: '发送', exact: true }).waitFor();
-    await output.getByText('workspace/source/stream_072.rs', { exact: false }).waitFor();
+    await output.getByText('workspace/source/stream_320.rs', { exact: false }).waitFor();
     if (screenshot && trial === 0) {
       await settleFrame(page);
       await page.screenshot({ path: `${screenshot}-${label}.png` });
     }
-    return { label, openPage, nextPages, startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB, typing,
+    return { label, openPage, nextPages, startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB, processTree, typing,
       startMemory: { ...startMemory, usedHeapBytes: start.JSHeapUsedSize },
       endMemory: { ...endMemory, usedHeapBytes: end.JSHeapUsedSize },
       rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
