@@ -50,6 +50,24 @@ if (platform === 'el8') {
       `${trial.matched}/${trial.samples.length}`, trial.exactPixelP95Ms];
   }));
   console.log('The working set sums observed processes, counting shared pages for each process. CPU can undercount short-lived processes. Paint timing uses matched desktop pixels. See the Windows verification reports for raw samples.');
+} else if (platform === 'windows-process-history' || platform === 'el8-process-history') {
+  const el8 = platform === 'el8-process-history';
+  const desktop = el8 ? 'EL8' : 'Windows';
+  const runner = el8 ? 'AlmaLinux 8 X11, pinned application CPU' : 'Windows 2025 runner';
+  const resident = el8 ? 'RSS' : 'Working set';
+  console.log(`## ${desktop} typing while a long conversation receives tool updates\n`);
+  console.log(`${runner}. Preview \`${process.env.GITHUB_SHA}\`, baseline \`${process.env.PROCESS_HISTORY_BASELINE}\`.\n`);
+  printTable(['Trial', 'Build', `${resident} P50 (MiB)`, `${resident} P95 (MiB)`, 'Tree CPU (ms)',
+    'CPU (% of one core)', `${resident} samples`, 'Desktop captures', 'Electron frame P95 (ms)', 'Desktop paint P95 (ms)'],
+  report.trials.map(({ label, processTree, typing }, index) => {
+    const { p50, p95 } = el8 ? processTree.rss_kib : processTree.workingSetKiB;
+    const cpuMs = el8 ? processTree.cpu_tree_ms : processTree.cpuTreeMs;
+    const cpuPercent = el8 ? processTree.cpu_percent_of_one_core : processTree.cpuPercentOfOneCore;
+    const samples = el8 ? processTree.sample_count : processTree.sampleCount;
+    return [index + 1, label, mib(p50), mib(p95), cpuMs.toFixed(1), cpuPercent.toFixed(2), samples,
+      typing.desktopCaptures, typing.p95Ms.toFixed(2), typing.desktopP95Ms.toFixed(2)];
+  }));
+  console.log(`${resident} and CPU are sampled over the full 40-command stream. Each trial times 14 inputs sent to Electron and matches the expected pixels in both Electron and the desktop. CPU covers the Span process tree and excludes the display server and observer.`);
 } else if (platform === 'windows-resize') {
   const scenes = [['reflow', 'Line wrapping'], ['centered', 'Fixed-width recentering']];
   const measurements = report.trials.flatMap(({ windowResize }) => scenes.map(([key, label]) => {

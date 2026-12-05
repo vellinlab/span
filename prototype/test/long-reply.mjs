@@ -352,6 +352,34 @@ async function waitForMarker(file) {
   throw Error('The fixture did not publish all fragments.');
 }
 
+async function observeEl8Resources(app, rendererPid) {
+  const appPid = await app.evaluate(() => process.pid);
+  const script = fileURLToPath(new URL('./el8_resources.py', import.meta.url));
+  const collector = spawn('python3.9', [script, appPid, rendererPid], { stdio: ['pipe', 'pipe', 'inherit'] });
+  await once(collector, 'spawn');
+  const lines = createInterface({ input: collector.stdout });
+  const replies = lines[Symbol.asyncIterator]();
+  async function read() {
+    const { value, done } = await replies.next();
+    assert.ok(!done, 'The EL8 process-tree sampler exited without a report.');
+    return JSON.parse(value);
+  }
+  const close = () => { lines.close(); collector.kill(); };
+  try {
+    assert.equal(await read(), 'sampling');
+  } catch (error) {
+    close();
+    throw error;
+  }
+  return {
+    stop() {
+      collector.stdin.end('stop\n');
+      return read();
+    },
+    close,
+  };
+}
+
 async function observeDesktopDraft(app, area) {
   const origin = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentBounds());
   const script = fileURLToPath(new URL('./observe-draft-x11.py', import.meta.url));
@@ -360,7 +388,14 @@ async function observeDesktopDraft(app, area) {
   await once(observer, 'spawn');
   const lines = createInterface({ input: observer.stdout });
   const replies = lines[Symbol.asyncIterator]();
+  let resources;
   return {
+    async startResources(rendererPid) {
+      resources = await observeEl8Resources(app, rendererPid);
+    },
+    stopResources() {
+      return resources.stop();
+    },
     async request(command) {
       observer.stdin.write(command + '\n');
       const { value, done } = await replies.next();
@@ -368,6 +403,7 @@ async function observeDesktopDraft(app, area) {
       return JSON.parse(value);
     },
     close() {
+      resources?.close();
       lines.close();
       observer.kill();
     },
@@ -390,6 +426,12 @@ async function observeWindowsDraft(app, area) {
   }
   const reference = new Map();
   return {
+    async startResources(rendererPid) {
+      assert.equal(await driver.request(`resources-start ${rendererPid}`), 'sampling');
+    },
+    async stopResources() {
+      return summarizeWindowsResources(await driver.request('resources-stop'));
+    },
     async request(value) {
       // Wait for the system compositor after the frame used for Electron's calibration.
       await delay(60);
@@ -1195,7 +1237,7 @@ async function check(binary, label, trial) {
       const box = await composer.boundingBox();
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
       if (linux && (following || grouped)) desktop = await observeDesktopDraft(app, area);
-      if (windows && following) desktop = await observeWindowsDraft(app, area);
+      if (windows && (following || processHistory)) desktop = await observeWindowsDraft(app, area);
       sampleInput = await prepareInputSampling(app, page, composer, area, desktop);
     }
     await settleFrame(page);
@@ -1232,6 +1274,8 @@ async function check(binary, label, trial) {
     const startMemory = await rendererMemory(app, rendererPid);
     const start = await metrics();
     const fragment = transcript.getByText(lastFragment, { exact: true });
+    const sampleProcessTree = processHistory && desktop;
+    if (sampleProcessTree) await desktop.startResources(rendererPid);
     await writeFile(join(profile, 'append'), '');
     const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
     if (following) {
@@ -1239,6 +1283,7 @@ async function check(binary, label, trial) {
       await tailInView();
     }
     await settleFrame(page);
+    const processTree = sampleProcessTree ? await desktop.stopResources() : undefined;
     const end = await metrics();
     const endMemory = await rendererMemory(app, rendererPid);
     const { mutationBatches, maxBatchGapMs } = await observation.evaluate(read => read());
@@ -1343,7 +1388,7 @@ async function check(binary, label, trial) {
       await settleFrame(page);
       afterGcMemory = { ...await rendererMemory(app, rendererPid), usedHeapBytes: (await metrics()).JSHeapUsedSize };
     }
-    return { label, following, grouped, mutationBatches, maxBatchGapMs, typing, windowResize,
+    return { label, following, grouped, mutationBatches, maxBatchGapMs, typing, windowResize, processTree,
       startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
       startMemory: { ...startMemory, usedHeapBytes: start.JSHeapUsedSize },
       endMemory: { ...endMemory, usedHeapBytes: end.JSHeapUsedSize },
