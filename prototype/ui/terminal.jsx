@@ -160,13 +160,23 @@ export const TerminalPanel = memo(function TerminalPanel({
     const selection = terminal.onSelectionChange(() => setHasSelection(terminal.hasSelection()));
     let frame;
     let fitPending = false;
+    let fitPaint;
+    const renderService = terminal._core?._renderService;
+    const viewport = terminal._core?._viewport;
+    const canCoalesceFitPaint = typeof renderService?.refreshRows === 'function';
     // Keep the PTY at its last visible size until the terminal is revealed.
     const fitWhenVisible = () => {
       fitPending = hidden.current;
-      if (!fitPending) fit.fit();
+      if (fitPending) return;
+      const { cols, rows } = terminal;
+      const dom = canCoalesceFitPaint && host.dataset.renderer === 'dom' && !renderService._isPaused
+        ? renderService._renderer?.value : undefined;
+      fit.fit();
+      if (dom && (cols !== terminal.cols || rows !== terminal.rows)) {
+        // xterm 6 already paints all DOM rows synchronously when its grid changes.
+        fitPaint = { renderer: dom, viewportY: terminal.buffer.active.viewportY };
+      }
     };
-    const renderService = terminal._core?._renderService;
-    const viewport = terminal._core?._viewport;
     let syncViewport;
     let viewportSyncDeferred = false;
     let intersection = { isIntersecting: true };
@@ -181,6 +191,14 @@ export const TerminalPanel = memo(function TerminalPanel({
         if (!hidden.current) setIntersection(entry);
       };
       if (typeof renderService._renderRows === 'function') {
+        if (canCoalesceFitPaint) {
+          const refreshRows = renderService.refreshRows.bind(renderService);
+          renderService.refreshRows = (start, end, redrawOnly) => {
+            // Output, scrolling and option changes can request a new draw after the fit.
+            fitPaint = undefined;
+            refreshRows(start, end, redrawOnly);
+          };
+        }
         if (typeof viewport?._sync === 'function' && typeof viewport.queueSync === 'function') {
           syncViewport = viewport._sync.bind(viewport);
           viewport._sync = row => { if (!viewportSyncDeferred) syncViewport(row); };
@@ -196,7 +214,24 @@ export const TerminalPanel = memo(function TerminalPanel({
             viewportSyncDeferred = false;
             viewport.queueSync();
           }
-          drawRows(start, end);
+          const paint = fitPaint;
+          fitPaint = undefined;
+          const dom = renderService._renderer?.value;
+          if (!paint || !dom || paint.renderer !== dom || host.dataset.renderer !== 'dom' ||
+              paint.viewportY !== terminal.buffer.active.viewportY || renderService._isPaused ||
+              renderService._needsSelectionRefresh || terminal.hasSelection() ||
+              terminal.modes.synchronizedOutputMode !== false || typeof dom.renderRows !== 'function') {
+            drawRows(start, end);
+            return;
+          }
+          // Let xterm deliver its normal render events and viewport callbacks.
+          const renderRows = dom.renderRows;
+          dom.renderRows = () => { dom.renderRows = renderRows; };
+          try {
+            drawRows(start, end);
+          } finally {
+            dom.renderRows = renderRows;
+          }
         };
       }
     }
