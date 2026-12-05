@@ -3903,11 +3903,12 @@ try {
       await oldFastModelColumns.evaluate(element => element.remove());
     }
     await captureZoomedWindow(page, '-composer-runtime-fast-125');
-    await quickSpeed.press('Space');
     assert.equal(await quickSpeed.getAttribute('aria-pressed'), 'true');
-    assert.equal(await quickSpeed.getAttribute('title'), 'Fast 速度');
     await quickSpeed.press('Space');
     assert.equal(await quickSpeed.getAttribute('aria-pressed'), 'false');
+    assert.equal(await quickSpeed.getAttribute('title'), 'Fast 速度');
+    await quickSpeed.press('Space');
+    assert.equal(await quickSpeed.getAttribute('aria-pressed'), 'true');
     await quickModel.press('Enter');
     await page.keyboard.press('Home');
     await page.keyboard.press('Enter');
@@ -3930,7 +3931,30 @@ try {
     await preview.waitFor({ state: 'detached' });
     assert.equal(await composer.inputValue(), splitDraft);
     assert.equal(await sidebar.evaluate(element => element.offsetWidth), 205);
-    await composer.fill('');
+    await composer.fill('/model fixture-long-fast');
+    await composer.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.composer-runtime')?.title.endsWith(' · Fast'));
+    const fastCommand = page.getByRole('listbox', { name: '会话命令' }).getByRole('option').filter({ hasText: '/fast' });
+    await composer.fill('/fast');
+    await fastCommand.getByText('已开启', { exact: true }).waitFor();
+    await composer.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.composer-runtime')?.title.endsWith(' · Fast'));
+    await runtime.press('Enter');
+    assert.equal(await quickSpeed.getAttribute('aria-pressed'), 'false');
+    await quickSpeed.press('Space');
+    assert.equal(await quickSpeed.getAttribute('aria-pressed'), 'true');
+    await closeCompute.press('Escape');
+    await compute.waitFor({ state: 'detached' });
+    await composer.fill('/fast');
+    await fastCommand.getByText('已开启', { exact: true }).waitFor();
+    await composer.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.composer-runtime')?.title.endsWith(' · Fast'));
+    await runtime.press('Enter');
+    await quickModel.press('Enter');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Enter');
+    await closeCompute.press('Escape');
+    await compute.waitFor({ state: 'detached' });
     await app.evaluate(({ BrowserWindow }) => {
       const window = BrowserWindow.getAllWindows()[0];
       window.setContentSize(740, 520);
