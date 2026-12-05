@@ -17,8 +17,10 @@ RESOURCE_INTERVAL_SECONDS = .1
 def process_role(process, root_pid, chromium_roles):
     if process == root_pid:
         return "main"
-    if process in chromium_roles:
-        return chromium_roles[process]
+    reported = chromium_roles.get(process)
+    # CDP can group Chromium child processes under a generic role.
+    if reported and reported.lower() != "other":
+        return reported
     try:
         args = Path(f"/proc/{process}/cmdline").read_bytes().split(b"\0")
     except OSError:
@@ -27,6 +29,8 @@ def process_role(process, root_pid, chromium_roles):
         if arg in (b"--type=renderer", b"--type=gpu-process", b"--type=utility", b"--type=zygote"):
             return arg.decode().split("=")[1]
     executable = os.path.basename(args[0])
+    if executable == b"chrome_crashpad_handler":
+        return "crashpad"
     if executable == b"span-workbench-core":
         return "agent-fixture" if b"--fixture" in args else "workbench-service"
     if executable in (b"sh", b"bash", b"dash", b"sleep"):
