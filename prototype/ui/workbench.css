@@ -2960,7 +2960,7 @@ summary.extension-heading { cursor: pointer; }
 .code-line-numbers::before { content: attr(data-line-numbers) / ""; }
 .code-file > code { padding-inline-start: var(--code-text-inset); }
 :is(.preview-content, .canvas-rendered)[data-wrap] > pre:not(.code-file) { white-space: pre-wrap; overflow-wrap: anywhere; }
-.code-file[data-wrap] { display: block; inline-size: auto; }
+.code-file[data-wrap] { display: block; inline-size: auto; contain: layout; }
 .code-file[data-wrap] > code { display: block; padding-inline-start: 0; white-space: normal; }
 .code-line {
   display: grid;

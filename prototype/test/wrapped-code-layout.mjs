@@ -59,6 +59,7 @@ async function verifyPreview(app, page, variant, trialNumber) {
         gutterPosition: getComputedStyle(line, '::before').position,
         lineVariable: line.style.getPropertyValue('--continuation-indent'),
         computedIndent: getComputedStyle(text).textIndent,
+        containment: getComputedStyle(line.closest('.code-file')).contain,
       };
     });
     assert.match(rowStyle.computedIndent, /\bhanging\b/);
@@ -239,6 +240,7 @@ const report = JSON.stringify({ platform: process.platform, baselineCommit, cand
 await new Promise(resolve => process.stdout.write(report + '\n', resolve));
 for (const [index, trial] of trials.entries()) {
   const label = `${trial.variant} trial ${index + 1}`;
+  assert.equal(trial.rowStyle.containment, trial.variant === 'candidate' ? 'layout' : 'none', label);
   assert.ok(trial.clipboardMatches, `Copying wrapped text should preserve line breaks and indentation in ${label}.`);
   assert.ok(trial.readingLines.every(line => line === 240), `The reading line moved on ${label}: ${trial.readingLines}.`);
   for (const { width, geometry } of trial.frames) {
