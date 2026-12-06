@@ -298,6 +298,7 @@ export function CanvasEditor({ tab, position, update, save, parked, closing, can
           <button type="button" aria-label="预览" title="预览" aria-pressed={!edit} onClick={() => selectMode('preview')}>
             <Eye size={14} aria-hidden="true" /><span>预览</span>
           </button>
+          <span className="canvas-current-mode" aria-hidden="true">{edit ? '编辑' : '预览'}</span>
         </div>
         {!edit && !markdown && <TextWrapButton wrap={wrapCode} onToggle={() => {
           position.rendered = previewPosition(rendered.current);
