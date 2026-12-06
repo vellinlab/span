@@ -425,6 +425,11 @@ export default function (pi) {
   const usage = page.getByRole('region', { name: '用量', exact: true });
   await usage.getByRole('region', { name: '会话用量' }).getByText('总计', { exact: true }).waitFor();
   assert.equal(await usage.getByRole('region', { name: '账号额度' }).count(), 0);
+  const contextRing = page.getByRole('button', { name: '上下文余量', exact: true });
+  await contextRing.waitFor();
+  assert.match(await contextRing.getAttribute('aria-description'), /^剩余 \d+%$/);
+  assert.equal(await page.getByRole('button', { name: '订阅额度', exact: true }).count(), 0,
+    'Pi context measurements do not imply an account quota.');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-usage.png') });
   await usage.getByRole('button', { name: '关闭面板' }).click();
   await send('/span-form');

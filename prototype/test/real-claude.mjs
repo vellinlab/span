@@ -200,6 +200,8 @@ try {
   const quota = page.getByRole('button', { name: '订阅额度', exact: true });
   await quota.waitFor();
   assert.match(await quota.getAttribute('aria-description'), /^Claude Code · /);
+  assert.equal(await page.getByRole('button', { name: '上下文余量', exact: true }).count(), 0,
+    'Claude subscription support alone must not add a context indicator.');
   await quota.press('Enter');
   const subscription = page.getByRole('region', { name: '订阅额度', exact: true });
   await subscription.getByText('等待后端上报订阅额度。', { exact: true }).waitFor();
