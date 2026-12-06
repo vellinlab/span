@@ -16,6 +16,7 @@ assert.match(candidateCommit ?? '', /^[0-9a-f]{40}$/);
 const rowCount = 800;
 const sourceName = 'workspace-validation.js';
 const source = Array.from({ length: rowCount }, (_, index) => {
+  if (index === 240) return '';
   const indent = index % 3 === 0 ? '\t  ' : '  ';
   return `${indent}const record${index + 1} = checkWorkspaceResult(workspace, ${index + 1}, true); // 核对`;
 }).join('\r\n');
@@ -47,25 +48,20 @@ async function verifyPreview(app, page, variant, trialNumber) {
     const referenceLine = rows.locator('.hljs-keyword').nth(239);
     await referenceLine.waitFor();
     assert.equal(await rows.count(), rowCount);
-    const indentStyle = await rows.first().evaluate(line => {
+    const rowStyle = await rows.first().evaluate(line => {
       const style = getComputedStyle(line);
-      if (style.display !== 'grid') throw new Error(`Expected a grid, got ${style.display}.`);
-      if (style.gridTemplateColumns.startsWith('subgrid')) throw new Error('Both builds must use the same independent grid rows.');
       const text = line.firstElementChild;
       return {
+        display: style.display,
+        gutterPosition: getComputedStyle(line, '::before').position,
         lineVariable: line.style.getPropertyValue('--continuation-indent'),
-        directIndent: text.style.textIndent,
         computedIndent: getComputedStyle(text).textIndent,
       };
     });
-    assert.match(indentStyle.computedIndent, /\bhanging\b/);
-    if (variant === 'baseline') {
-      assert.equal(indentStyle.lineVariable, '6ch');
-      assert.equal(indentStyle.directIndent, '');
-    } else {
-      assert.equal(indentStyle.lineVariable, '');
-      assert.match(indentStyle.directIndent, /\b6ch\b/);
-    }
+    assert.match(rowStyle.computedIndent, /\bhanging\b/);
+    assert.equal(rowStyle.lineVariable, '6ch');
+    assert.equal(rowStyle.display, variant === 'baseline' ? 'grid' : 'block');
+    assert.equal(rowStyle.gutterPosition, variant === 'baseline' ? 'static' : 'absolute');
 
     // Verify the copy event across multiple source lines, including CRLF, CJK, and tab indentation.
     await code.evaluate(element => {
@@ -110,6 +106,8 @@ async function verifyPreview(app, page, variant, trialNumber) {
         readerWidth: panel.clientWidth, readerScrollWidth: panel.scrollWidth, scrollHeight: panel.scrollHeight,
         lineOffset: box.top - panel.getBoundingClientRect().top,
         rowHeight: box.height, gutterWidth: text.getBoundingClientRect().left - box.left,
+        emptyRowHeight: row.nextElementSibling.getBoundingClientRect().height,
+        lineHeight: parseFloat(getComputedStyle(row).lineHeight),
       };
     });
     const firstVisibleLine = () => code.evaluate(element => {
@@ -161,13 +159,14 @@ async function verifyPreview(app, page, variant, trialNumber) {
       const measured = await geometry();
       assert.equal(measured.readerScrollWidth, measured.readerWidth);
       assert.ok(Math.abs(measured.lineOffset + 2) <= 1);
+      assert.equal(measured.emptyRowHeight, measured.lineHeight, 'A blank source line keeps one full line number row.');
       frames.push({ width, geometry: measured, pixels: createHash('sha256').update(pixels).digest('hex') });
     }
     assert.ok(frames[0].geometry.rowHeight > frames[1].geometry.rowHeight, 'The measured source line must actually rewrap.');
     assert.notEqual(frames[0].pixels, frames[1].pixels);
     const sorted = [...resizeTimes].sort((a, b) => a - b);
     return {
-      variant, indentStyle, lines: rowCount, textBytes: Buffer.byteLength(source), intervalMs, beforeOpen, beforeResize,
+      variant, rowStyle, lines: rowCount, textBytes: Buffer.byteLength(source), intervalMs, beforeOpen, beforeResize,
       afterResize, renderer, tree, frames, readingLines, resizeTimes,
       resizeToSettledFramesP95Ms: sorted[Math.ceil(.95 * sorted.length) - 1],
     };
@@ -213,6 +212,6 @@ for (const trial of trials) {
   assert.ok(trial.readingLines.every(line => line === 240), `The reading line moved on ${trial.variant}: ${trial.readingLines}.`);
 }
 for (const trial of trials.slice(1)) {
-  assert.equal(trial.indentStyle.computedIndent, trials[0].indentStyle.computedIndent);
+  assert.equal(trial.rowStyle.computedIndent, trials[0].rowStyle.computedIndent);
   assert.deepEqual(trial.frames, trials[0].frames, `The wrapped source geometry and visible pixels changed on ${trial.variant}.`);
 }
