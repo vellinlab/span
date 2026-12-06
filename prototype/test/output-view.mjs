@@ -39,9 +39,39 @@ async function check(binary, legacy, screenshot) {
     await timeline.getByText('检查已结束。', { exact: true }).waitFor();
     assert.equal(await command.locator('pre').count(), 0);
     assert.equal(await summary.locator('.card-failure-preview').count(), 0);
+    if (!legacy) {
+      const summaryNode = await summary.elementHandle();
+      const { x, y, delta } = await summaryNode.evaluate(element => {
+        const bounds = element.closest('.timeline').getBoundingClientRect();
+        const column = element.closest('.reading-column').getBoundingClientRect();
+        return { x: (bounds.left + column.left) / 2, y: bounds.top + bounds.height / 2,
+          delta: Math.round(element.getBoundingClientRect().bottom - bounds.bottom + 10) };
+      });
+      await page.mouse.move(x, y);
+      if (delta) await page.mouse.wheel(0, delta);
+      await page.waitForFunction(element => {
+        const view = element.closest('.timeline').getBoundingClientRect();
+        const gap = view.bottom - element.getBoundingClientRect().bottom;
+        return gap >= 0 && gap <= 24;
+      }, summaryNode);
+      await summaryNode.dispose();
+    }
     await summary.click();
     const viewport = command.locator('pre');
     await viewport.waitFor();
+    if (!legacy) {
+      const outputNode = await viewport.elementHandle();
+      await page.waitForFunction(element => {
+        const rows = element.querySelectorAll('.output-line');
+        if (rows.length < 2) return false;
+        const view = element.closest('.timeline').getBoundingClientRect();
+        const heading = element.closest('details').firstElementChild.getBoundingClientRect();
+        return heading.top >= view.top - 1 && rows[0].getBoundingClientRect().top >= view.top &&
+          rows[1].getBoundingClientRect().bottom <= view.bottom + 1;
+      }, outputNode);
+      await outputNode.dispose();
+      if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-open.png') });
+    }
     await command.evaluate(async element => {
       const timeline = element.closest('.timeline');
       let stableFrames = 0;
