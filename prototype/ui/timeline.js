@@ -2,6 +2,8 @@ import { mergeAgentMember } from './delegation.js';
 import { appendOutput } from './text-pages.js';
 
 export const itemKey = ({ turnId, id }) => JSON.stringify([turnId, id]);
+export const longReplyLength = 4096;
+export const streamRefreshMs = 80;
 
 const reasoningPositionsKey = turnId => JSON.stringify([turnId, 'reasoning', null]);
 const positionsByRows = new WeakMap();
@@ -18,6 +20,13 @@ const positionUpdateLimit = 128;
 
 function getPositions(index, key) {
   return index.recent?.get(key) ?? index.base.get(key);
+}
+
+export function isLongReplyDelta(rows, delta) {
+  const positions = positionsByRows.get(rows);
+  const index = positions && getPositions(positions, itemKey(delta))?.at(-1);
+  const row = rows[index];
+  return row?.kind === 'message' && !row.final && row.text?.length >= longReplyLength;
 }
 
 export function delegatedMembers(rows) {

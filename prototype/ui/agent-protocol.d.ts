@@ -206,6 +206,8 @@ export interface AgentAdapter {
     read(ref: SessionRef): Promise<Goal | null>;
     update(ref: SessionRef, action: GoalAction, options?: RunOptions): Promise<Goal | null>;
   };
+  /** The backend reports session context measurements even when the active session has none yet. */
+  reportsContextUsage?: boolean;
   /** Account limits may arrive by quota events, from a snapshot reader, or both. */
   accountQuota?: { read?(): Promise<AccountQuota> };
   usage?(ref?: SessionRef): Promise<Usage>;
