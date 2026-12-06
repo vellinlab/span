@@ -461,11 +461,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await preview.locator('header > .file-type-icon').getAttribute('data-file-type'), 'pdf');
   const pdfReader = preview.getByRole('region', { name: 'PDF 页面', exact: true });
   // Read from the currently displayed raster. Resizing can release an earlier canvas between Playwright calls.
-  const pixel = number => pdfReader.evaluate((reader, number) => {
-    const canvas = reader.querySelector(`canvas[aria-label="PDF 第 ${number} 页"]`);
+  const readPdfPixel = pageNumber => pdfReader.evaluate((reader, pageNumber) => {
+    const canvas = reader.querySelector(`canvas[aria-label="PDF 第 ${pageNumber} 页"]`);
     return Array.from(canvas.getContext('2d').getImageData(2, 2, 1, 1).data);
-  }, number);
-  const first = await pixel(1);
+  }, pageNumber);
+  const first = await readPdfPixel(1);
   assert.ok(first[0] > first[1] + 80, `Expected the first PDF page's red fill, got ${first}`);
   const fit = preview.getByRole('combobox', { name: 'PDF 页面适配', exact: true });
   const previousPage = preview.getByRole('button', { name: 'PDF 上一页', exact: true });
@@ -541,7 +541,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     const raster = await firstPage.evaluate(canvas => ({ width: canvas.width, layoutWidth: parseFloat(canvas.style.width) }));
     assert.equal(raster.layoutWidth, layoutWidth, 'A denser display preserves the fitted page width.');
     assert.equal(raster.width, Math.ceil(layoutWidth * 2), 'The PDF is repainted at the new display density.');
-    assert.deepEqual(await pixel(firstPage), first, 'The denser raster still shows the same PDF page.');
+    assert.deepEqual(await readPdfPixel(1), first, 'The denser raster still shows the same PDF page.');
   } finally {
     await display.send('Emulation.clearDeviceMetricsOverride');
     await display.detach();
@@ -659,7 +659,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await verifyPagerFocus(nextPage, true);
   await page.keyboard.press('Enter');
   await secondPage.waitFor();
-  const second = await pixel(2);
+  const second = await readPdfPixel(2);
   assert.ok(second[1] > second[0] + 80, `Expected the second PDF page's green fill, got ${second}`);
   await page.waitForFunction(() => {
     const reader = document.querySelector('.pdf-page');
