@@ -583,7 +583,7 @@ export const Transcript = memo(function Transcript({
     getItemKey: layout.getItemKey, estimateSize: liveReasoningItem ? estimate : layout.estimateSize,
     rangeExtractor: target >= 0 ? rangeExtractor : defaultRangeExtractor,
     // The persistent slot between the transcript and composer already provides bottom spacing.
-    overscan: 6, paddingStart: 20, paddingEnd: hasJumpSlot ? 0 : 14,
+    overscan: 3, paddingStart: 20, paddingEnd: hasJumpSlot ? 0 : 14,
     anchorTo: 'end', followOnAppend: !inspectedCard,
     // Keep prepend anchoring and hold the disclosure when it reveals rows at the end.
     scrollEndThreshold: inspectedCard ? -1 : 40,

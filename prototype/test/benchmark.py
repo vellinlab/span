@@ -705,16 +705,29 @@ def catalog_benchmark(name, binary):
 
 report = {"runner": "AlmaLinux 8 / Xvfb 1440×960 / Openbox / one constrained CPU / software rendering",
           "runs": []}
-if WIDGET_SOCKET == "--scroll-trace":
-    report["comparison"] = "Same Electron binary, EL8 default or --enable-smooth-scrolling"
+if WIDGET_SOCKET in ("--scroll-trace", "--transcript-overscan-scroll"):
+    overscan = WIDGET_SOCKET == "--transcript-overscan-scroll"
+    report["comparison"] = ("Same Electron runtime, six or three overscan rows per edge"
+                            if overscan else "Same Electron binary, EL8 default or --enable-smooth-scrolling")
     report["wheel_burst_interval_ms"] = WHEEL_BURST_INTERVAL_MS
     os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
-    for animate in (True, False, False, True):
-        name = "animation-enabled" if animate else "default"
-        run = benchmark(name, PREVIEW, scroll_trace=True, animate_scroll=animate)
+    if overscan:
+        report["commits"] = {
+            "baseline": Path("/artifacts/transcript-overscan-baseline-commit.txt").read_text().strip(),
+            "candidate": os.environ["SPAN_BENCHMARK_COMMIT"],
+        }
+        baseline = ("baseline", "/artifacts/transcript-overscan-baseline/span-preview", False)
+        candidate = ("candidate", PREVIEW, False)
+        targets = (baseline, candidate, candidate, baseline)
+    else:
+        targets = tuple(("animation-enabled" if animate else "default", PREVIEW, animate)
+                        for animate in (True, False, False, True))
+    for name, binary, animate in targets:
+        run = benchmark(name, binary, scroll_trace=True, animate_scroll=animate)
         report["runs"].append(run)
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
-        print(json.dumps({key: value for key, value in run.items() if key != "samples"}), flush=True)
+        if not overscan:
+            print(json.dumps({key: value for key, value in run.items() if key != "samples"}), flush=True)
     if any(run["matched"] < 30 for run in report["runs"]):
         raise SystemExit("Too few scrolls reached the calibrated offset and pixels.")
     if any(not (burst["correct_offset"] and burst["correct_pixels"])
@@ -723,15 +736,19 @@ if WIDGET_SOCKET == "--scroll-trace":
     paths = [[entry["expected_scroll_top"] - run["initial_scroll_top"] for entry in run["samples"]]
              for run in report["runs"]]
     if any(abs(offset - reference) > 1 for path in paths[1:] for offset, reference in zip(path, paths[0])):
-        raise SystemExit("The two scrolling modes did not traverse equivalent positions.")
-elif WIDGET_SOCKET == "--sidebar":
-    report["comparison"] = "Same Electron runtime, sidebar widths written through React or directly"
+        raise SystemExit("The scroll comparison did not traverse equivalent positions.")
+elif WIDGET_SOCKET in ("--sidebar", "--transcript-overscan"):
+    overscan = WIDGET_SOCKET == "--transcript-overscan"
+    key = "transcript-overscan" if overscan else "sidebar-drag"
+    before, after = ("baseline", "candidate") if overscan else ("react", "direct")
+    report["comparison"] = ("Same Electron runtime, six or three overscan rows per edge"
+                            if overscan else "Same Electron runtime, sidebar widths written through React or directly")
     report["commits"] = {
-        "react": Path("/artifacts/sidebar-drag-baseline-commit.txt").read_text().strip(),
-        "direct": os.environ["SPAN_BENCHMARK_COMMIT"],
+        before: Path(f"/artifacts/{key}-baseline-commit.txt").read_text().strip(),
+        after: os.environ["SPAN_BENCHMARK_COMMIT"],
     }
-    baseline = ("react", "/artifacts/sidebar-drag-baseline/span-preview")
-    candidate = ("direct", PREVIEW)
+    baseline = (before, f"/artifacts/{key}-baseline/span-preview")
+    candidate = (after, PREVIEW)
     os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
     for target in (baseline, candidate, candidate, baseline, candidate, baseline, baseline, candidate):
         report["runs"].append(benchmark(*target, sidebar_drag=True))

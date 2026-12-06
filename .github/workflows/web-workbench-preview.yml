@@ -30,6 +30,7 @@ env:
   TERMINAL_COVER_BASELINE: 6d3fe55dd6c192b162eec43c4f7bdb62c3db9b20
   TERMINAL_WINDOW_BASELINE: 127feffb69fbd7a752c49b7666f3198a3c0e8cb6
   TERMINAL_COLLAPSE_BASELINE: 074cc7a5a1324fbf3840cddfd05c3d4fff1bff46
+  TRANSCRIPT_OVERSCAN_BASELINE: 8516c83f710755953243066760f33bd0dc34e041
 
 concurrency:
   group: span-web-workbench-${{ github.ref }}
@@ -98,6 +99,7 @@ jobs:
             startup-loading:"$STARTUP_LOADING_BASELINE" \
             markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
             terminal-reflow:"$TERMINAL_REFLOW_BASELINE" \
+            transcript-overscan:"$TRANSCRIPT_OVERSCAN_BASELINE" \
             sidebar-drag:e6001b4ff1acc901cca13292f974884b48f5c56a \
             streaming-output:"$STREAMING_OUTPUT_BASELINE" \
             process-history:"$PROCESS_HISTORY_BASELINE" \
@@ -208,7 +210,7 @@ jobs:
 
   windows:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
@@ -289,7 +291,7 @@ jobs:
             streaming-output:"$STREAMING_OUTPUT_BASELINE" reasoning:"$REASONING_BASELINE" \
             process-history:"$PROCESS_HISTORY_BASELINE" \
             startup-loading:"$STARTUP_LOADING_BASELINE" markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
-            terminal-reflow:"$TERMINAL_REFLOW_BASELINE"; do
+            terminal-reflow:"$TERMINAL_REFLOW_BASELINE" transcript-overscan:"$TRANSCRIPT_OVERSCAN_BASELINE"; do
             target="${spec%%:*}-baseline"
             baseline="${spec#*:}"
             source_dir="$source_root/$target"
@@ -330,6 +332,8 @@ jobs:
           node prototype/test/catalog.mjs "$binary" "$PWD/windows-workbench-catalog.png"
           node prototype/test/covered-transcript.mjs "$binary" "" "" "$PWD/windows-workbench-preview-switch"
           node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-long-reply" | tee windows-workbench-long-reply.json
+          node prototype/test/long-reply.mjs "$binary" "$PWD/transcript-overscan-baseline/span-preview.exe" --compare-resize \
+            > windows-workbench-transcript-overscan.json
           node prototype/test/long-reply.mjs "$binary" "$PWD/following-reply-baseline/span-preview.exe" --following | tee windows-workbench-following-reply.json
           node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-grouped-history" --grouped-history
           node prototype/test/long-reply.mjs "$binary" "$PWD/streaming-output-baseline/span-preview.exe" --tool-output | tee windows-workbench-streaming-output.json
@@ -396,6 +400,7 @@ jobs:
             windows-workbench-process-history.json
             windows-workbench-resource-isolation.json
             windows-workbench-long-reply.json
+            windows-workbench-transcript-overscan.json
             windows-workbench-following-reply.json
             windows-workbench-streaming-output.json
             windows-workbench-scroll.json

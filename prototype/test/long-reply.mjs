@@ -28,6 +28,7 @@ const [candidate, baseline, screenshot] = process.argv.slice(2).filter(arg => !a
 const linux = process.platform === 'linux';
 const windows = process.platform === 'win32';
 const compareFullWindowDrag = process.argv.includes('--compare-full-window-drag');
+const compareResize = process.argv.includes('--compare-resize');
 const deviceScaleFactor = Number(process.env.SPAN_TEST_DEVICE_SCALE ?? 1);
 const lastFragment = `追加记录 ${following ? '160' : '040'}。继续核对正在生成的结果。`;
 
@@ -1390,7 +1391,7 @@ async function check(binary, label, trial) {
       await firstLink.dispose();
     }
     let windowResize;
-    if (!following && !grouped && label === 'candidate' && trial === 0) {
+    if (compareResize || (!following && !grouped && label === 'candidate' && trial === 0)) {
       windowResize = await checkWindowReflow(app, page, transcript, latest, tailInView);
       await checkSidebarReflow(app, page, transcript, latest, tailInView);
     }
@@ -1424,14 +1425,14 @@ async function check(binary, label, trial) {
 }
 
 const trials = [];
-const alternate = following || grouped || toolOutput || streamedReasoning;
+const alternate = following || grouped || toolOutput || streamedReasoning || compareResize;
 async function checkBaseline(trial) {
   // The refresh comparison uses two builds with the same UI, including its accessibility names.
   const report = await check(compareHistoryObservers ? candidate : baseline,
-    compareReasoningRefresh ? 'candidate' : 'baseline', trial);
+    compareReasoningRefresh || compareResize ? 'candidate' : 'baseline', trial);
   return { ...report, label: 'baseline' };
 }
-if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
+if (compareReasoningRefresh || compareResize) assert.ok(baseline, 'Provide the renderer baseline for the comparison.');
 const compare = Boolean(baseline || compareHistoryObservers);
 for (let trial = 0; trial < (compare ? 2 : 1); trial++) {
   if (compare && (!alternate || trial === 0)) trials.push(await checkBaseline(trial));
@@ -1442,8 +1443,17 @@ const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-fo
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
   reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
   compareHistoryObservers ? 'process-history-observers' : processHistory ? 'process-history' :
-  following ? 'following-reply' : undefined;
-console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, trials }, null, 2));
+  following ? 'following-reply' : compareResize ? 'transcript-resize' : undefined;
+const commits = compareResize ? { baseline: process.env.TRANSCRIPT_OVERSCAN_BASELINE,
+  candidate: process.env.SPAN_BENCHMARK_COMMIT ?? process.env.GITHUB_SHA } : undefined;
+console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, commits, trials }, null, 2));
+if (compareResize && windows && deviceScaleFactor === 1) {
+  for (const scene of ['reflow', 'centered']) {
+    const samples = trials.map(trial => trial.windowResize[scene].finalMove);
+    assert.ok(samples.every(sample => sample.beforeRelease.desktop === 20 && sample.expected === samples[0].expected),
+      `The ${scene} trials should reach the same exact desktop pixels on every drag.`);
+  }
+}
 if (compareReasoningRefresh) {
   const original = trials.filter(trial => trial.label === 'baseline');
   const batched = trials.filter(trial => trial.label === 'candidate');
