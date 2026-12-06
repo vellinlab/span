@@ -162,15 +162,8 @@ async function verifyPreview(app, page, variant, trialNumber) {
       const clip = { x, y, width: Math.floor(bounds.x + bounds.width) - x - 20, height: 315 };
       const pixels = await page.screenshot({ clip, animations: 'disabled', caret: 'hide', scale: 'css' });
       if (artifactPrefix && trialNumber < 2) await writeFile(`${artifactPrefix}-${variant}-${width}.png`, pixels);
-      const measured = await geometry();
-      assert.equal(measured.readerScrollWidth, measured.readerWidth);
-      assert.ok(Math.abs(measured.lineOffset + 2) <= 1);
-      assert.equal(measured.emptyRowHeight, measured.lineHeight, 'A blank source line keeps one full line number row.');
-      assert.ok(measured.gutterAligned, 'The line number gutter ends where the source text column begins.');
-      frames.push({ width, geometry: measured, pixels: createHash('sha256').update(pixels).digest('hex') });
+      frames.push({ width, geometry: await geometry(), pixels: createHash('sha256').update(pixels).digest('hex') });
     }
-    assert.ok(frames[0].geometry.rowHeight > frames[1].geometry.rowHeight, 'The measured source line must actually rewrap.');
-    assert.notEqual(frames[0].pixels, frames[1].pixels);
     const sorted = [...resizeTimes].sort((a, b) => a - b);
     return {
       variant, rowStyle, lines: rowCount, textBytes: Buffer.byteLength(source), intervalMs, beforeOpen, beforeResize,
@@ -215,8 +208,19 @@ for (const variant of ['baseline', 'candidate', 'candidate', 'baseline']) {
 }
 const report = JSON.stringify({ platform: process.platform, baselineCommit, candidateCommit, trials }, null, 2);
 await new Promise(resolve => process.stdout.write(report + '\n', resolve));
-for (const trial of trials) {
-  assert.ok(trial.readingLines.every(line => line === 240), `The reading line moved on ${trial.variant}: ${trial.readingLines}.`);
+for (const [index, trial] of trials.entries()) {
+  const label = `${trial.variant} trial ${index + 1}`;
+  assert.ok(trial.readingLines.every(line => line === 240), `The reading line moved on ${label}: ${trial.readingLines}.`);
+  for (const { width, geometry } of trial.frames) {
+    const pane = `${label}, ${width} px pane`;
+    assert.equal(geometry.readerScrollWidth, geometry.readerWidth, `The wrapped source overflows horizontally in ${pane}.`);
+    assert.ok(Math.abs(geometry.lineOffset + 2) <= 1, `Line 240 is not aligned to the top in ${pane}.`);
+    assert.equal(geometry.emptyRowHeight, geometry.lineHeight, `A blank source line should be one line high in ${pane}.`);
+    assert.ok(geometry.gutterAligned, `The line number gutter should end at the source column in ${pane}.`);
+  }
+  const [narrow, wide] = trial.frames;
+  assert.ok(narrow.geometry.rowHeight > wide.geometry.rowHeight, `The source line should rewrap in ${label}.`);
+  assert.notEqual(narrow.pixels, wide.pixels, `The same wrapped preview was captured at both widths in ${label}.`);
 }
 for (const trial of trials.slice(1)) {
   assert.equal(trial.rowStyle.computedIndent, trials[0].rowStyle.computedIndent);
