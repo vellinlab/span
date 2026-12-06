@@ -1925,8 +1925,18 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const narrowCanvas = await readingLayout(renderedCanvas);
   assert.deepEqual(headingScale(narrowCanvas), headingScale(canvasLayout), 'The heading hierarchy survives a narrow preview.');
   const listIndent = layout => layout['ul ul li'].x - layout['.prose'].x;
-  assert.ok(narrowCanvas['.prose'].x === 10 && listIndent(narrowCanvas) === listIndent(canvasLayout),
+  let readingInset = narrowCanvas['.prose'].x;
+  assert.ok(readingInset >= 10 && readingInset <= 10.2 && listIndent(narrowCanvas) === listIndent(canvasLayout),
     'The narrow Markdown Canvas uses the compact gutter and keeps the nested list indentation.');
+  for (const width of [276, 300, 324]) {
+    await grip.press('ArrowLeft');
+    await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, width);
+    const inset = (await readingLayout(renderedCanvas))['.prose'].x;
+    assert.ok(inset > readingInset && inset - readingInset <= 1.1, `The reading gutter grows smoothly at ${width}px.`);
+    readingInset = inset;
+  }
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
   const checkNarrowMarkdownTable = async reader => {
     const scroll = reader.locator('.table-scroll').last();
     const labelPositions = await scroll.evaluate(element => {
@@ -2485,6 +2495,24 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   await open('说明.docx');
   await wordParagraphAtBookmark.waitFor();
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  const wordInset = await wordArticle.evaluate(article => {
+    const reader = article.parentElement;
+    return article.getBoundingClientRect().left - reader.getBoundingClientRect().left;
+  });
+  assert.ok(Math.abs(wordInset - narrowCanvas['.prose'].x) <= 0.2,
+    'Word and Canvas give narrow prose the same horizontal space.');
+  await captureZoomed('-word-reading-gutter');
+  if (screenshot) {
+    const formerGutter = await page.addStyleTag({ content: '.preview-content[data-kind="docx"] { --preview-gutter: 14px; }' });
+    try {
+      await captureZoomed('-word-reading-gutter-before');
+    } finally {
+      await formerGutter.evaluate(style => style.remove());
+    }
+  }
+  await grip.dblclick();
   await measureNativeResize('word', wordParagraphAtBookmark, wordBookmark);
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
 
