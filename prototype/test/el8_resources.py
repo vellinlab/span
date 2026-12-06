@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import statistics
 import sys
 import threading
@@ -12,21 +13,40 @@ import time
 CLOCK_TICKS = os.sysconf("SC_CLK_TCK")
 PAGE_KIB = os.sysconf("SC_PAGE_SIZE") // 1024
 RESOURCE_INTERVAL_SECONDS = .1
+CHROMIUM_TYPE = re.compile(rb"--type=(renderer|gpu-process|utility|zygote|crashpad-handler)")
+CHROMIUM_TYPE_IN_TITLE = re.compile(rb"(?:^|[\0 ])" + CHROMIUM_TYPE.pattern + rb"(?=[\0 ]|$)")
+
+
+def chromium_type_switches(command):
+    return sorted({value.decode() for value in CHROMIUM_TYPE_IN_TITLE.findall(command)})
 
 
 def process_role(process, root_pid, chromium_roles):
     if process == root_pid:
         return "main"
-    if process in chromium_roles:
-        return chromium_roles[process]
+    reported = chromium_roles.get(process)
+    # CDP can group Chromium child processes under a generic role.
+    if reported and reported.lower() != "other":
+        return reported
+    directory = Path(f"/proc/{process}")
     try:
-        args = Path(f"/proc/{process}/cmdline").read_bytes().split(b"\0")
+        args = (directory / "cmdline").read_bytes().rstrip(b"\0").split(b"\0")
     except OSError:
         return "exited"
-    for arg in args:
-        if arg in (b"--type=renderer", b"--type=gpu-process", b"--type=utility", b"--type=zygote"):
-            return arg.decode().split("=")[1]
+    types = [match.group(1).decode() for arg in args if (match := CHROMIUM_TYPE.fullmatch(arg))]
+    if not types and len(args) == 1 and b" --type=" in args[0]:
+        # Chromium on EL8 rewrites argv to one process title with embedded switches.
+        try:
+            image = (directory / "exe").readlink().name
+        except OSError:
+            image = None
+        if image in ("span-preview", "electron"):
+            types = chromium_type_switches(args[0])
+    if len(types) == 1:
+        return "crashpad" if types[0] == "crashpad-handler" else types[0]
     executable = os.path.basename(args[0])
+    if executable == b"chrome_crashpad_handler":
+        return "crashpad"
     if executable == b"span-workbench-core":
         return "agent-fixture" if b"--fixture" in args else "workbench-service"
     if executable in (b"sh", b"bash", b"dash", b"sleep"):

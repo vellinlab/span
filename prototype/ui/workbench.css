@@ -1355,6 +1355,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
 :is(.composer-runtime, .composer-context, .composer-permission)[aria-expanded="true"] { background: var(--hover); }
 .composer-runtime svg { flex: none; }
 .composer-runtime .composer-runtime-icon { display: none; }
+.composer-runtime-labels { display: flex; align-items: center; gap: inherit; }
 .composer-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-effort {
   flex: none;
@@ -1452,17 +1453,12 @@ button.transcript-jump:is(:hover, :focus-visible) {
 }
 @container conversation (352px < width <= 456px) {
   .composer-runtime {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-content: center;
-    gap: 0 4px;
     padding-block: 2px;
     line-height: 12px;
     text-align: start;
   }
-  .composer-runtime :is(.composer-model-name, .composer-effort) { grid-column: 1; }
-  .composer-runtime .composer-effort { max-inline-size: none; }
-  .composer-runtime .composer-fast { grid-area: 1 / 2 / span 2; }
+  .composer-runtime-labels { flex-wrap: wrap; gap: 0 4px; }
+  .composer-runtime-labels > :is(.composer-model-name, .composer-effort) { max-inline-size: 100%; }
 }
 @container conversation (392px <= width <= 456px) {
   .composer-status:not(:empty) ~ .composer-runtime .composer-effort { display: inline; }
@@ -2670,14 +2666,15 @@ summary.extension-heading { cursor: pointer; }
   line-height: var(--body-leading);
 }
 :is(.preview-content, .canvas-rendered) > .prose strong { font-weight: 600; }
-:is(.preview-content, .canvas-rendered) > .prose :is(h1, h2, h3, h4, h5, h6) {
-  margin-block: 14px 6px;
-  font-size: 14px;
+:is(.preview-content, .canvas-rendered) > .prose :where(h1, h2, h3, h4, h5, h6) {
+  margin-block: 12px 4px;
+  font-size: 1em;
   font-weight: 600;
   line-height: 1.4;
   text-wrap: pretty;
 }
-:is(.preview-content, .canvas-rendered) > .prose h1 { font-size: 16px; }
+:is(.preview-content, .canvas-rendered) > .prose :where(h1) { margin-block: 14px 6px; font-size: 15px; }
+:is(.preview-content, .canvas-rendered) > .prose :where(h2) { font-size: 13px; }
 :is(.preview-content, .canvas-rendered) > .prose > :first-child,
 :is(.preview-content, .canvas-rendered) > pre { margin-block-start: 0; }
 :is(.preview-content, .canvas-rendered) pre { font-size: 12px; }

@@ -1566,6 +1566,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     '- 检查标题和正文间距',
     '  - 核对嵌套列表的缩进',
     '- 按 `Ctrl+S` 保存', '',
+    '### 平台记录', '',
     '| 平台 | 场景 |', '| --- | --- |', '| Windows | 并排编辑 |', '| EL8 | 文件预览 |', '',
     '| 平台 | 场景 | 样本数 | 平均耗时 | 最长耗时 |', '| --- | --- | ---: | ---: | ---: |',
     '| Windows | 并排编辑 | 12 | 24 ms | 31 ms |', '| EL8 | 文件预览 | 12 | 21 ms | 28 ms |', '',
@@ -1595,15 +1596,17 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.locator('.workspace-area:not([data-preview-overlay])').waitFor();
   const readingLayout = view => view.evaluate(element => {
     const frame = element.getBoundingClientRect();
-    return ['.prose', 'h1', 'p', 'strong', 'h2', 'ul ul li', '.table-scroll'].map(selector => {
+    return Object.fromEntries(['.prose', 'h1', 'h2', 'h3', 'p', 'strong', 'ul ul li', '.table-scroll'].map(selector => {
       const node = element.querySelector(selector);
       const box = node.getBoundingClientRect();
       const style = getComputedStyle(node);
-      return { x: box.x - frame.x, y: box.y - frame.y, width: box.width, height: box.height,
-        size: style.fontSize, leading: style.lineHeight, weight: style.fontWeight };
-    });
+      return [selector, { x: box.x - frame.x, y: box.y - frame.y, width: box.width, height: box.height,
+        size: style.fontSize, leading: style.lineHeight, weight: style.fontWeight }];
+    }));
   });
   const canvasLayout = await readingLayout(renderedCanvas);
+  const headingScale = ({ h1, h2, h3 }) => [h1.size, h2.size, h3.size];
+  assert.deepEqual(headingScale(canvasLayout), ['15px', '13px', '12px'], 'Markdown headings have distinct visual levels.');
   const tableLayout = view => view.evaluate(element => {
     const prose = element.querySelector('.prose');
     return [...prose.querySelectorAll('.table-scroll')].map(scroll => {
@@ -1652,7 +1655,9 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
   const narrowCanvas = await readingLayout(renderedCanvas);
-  assert.ok(narrowCanvas[0].x === 10 && narrowCanvas[5].x - narrowCanvas[0].x === canvasLayout[5].x - canvasLayout[0].x,
+  assert.deepEqual(headingScale(narrowCanvas), headingScale(canvasLayout), 'The heading hierarchy survives a narrow preview.');
+  const listIndent = layout => layout['ul ul li'].x - layout['.prose'].x;
+  assert.ok(narrowCanvas['.prose'].x === 10 && listIndent(narrowCanvas) === listIndent(canvasLayout),
     'The narrow Markdown Canvas uses the compact gutter and keeps the nested list indentation.');
   const checkNarrowMarkdownTable = async reader => {
     const scroll = reader.locator('.table-scroll').last();
