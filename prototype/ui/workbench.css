@@ -2963,22 +2963,18 @@ summary.extension-heading { cursor: pointer; }
   white-space: normal;
 }
 .code-line {
-  display: block;
-  position: relative;
-  min-block-size: 1lh;
-  padding-inline-start: var(--code-gutter-width);
+  display: flex;
 }
 .code-line::before {
   content: attr(data-line) / "";
-  position: absolute;
   box-sizing: border-box;
-  inset-block: 0;
-  inset-inline-start: 0;
+  flex: none;
   inline-size: var(--code-gutter-width);
   padding-inline: var(--code-number-padding);
 }
 .code-line > span {
-  display: block;
+  flex: 1;
+  min-inline-size: 0;
   padding-inline-start: var(--code-text-inset);
   white-space: pre-wrap;
   overflow-wrap: anywhere;

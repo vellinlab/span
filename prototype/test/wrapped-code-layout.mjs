@@ -60,8 +60,8 @@ async function verifyPreview(app, page, variant, trialNumber) {
     });
     assert.match(rowStyle.computedIndent, /\bhanging\b/);
     assert.equal(rowStyle.lineVariable, '6ch');
-    assert.equal(rowStyle.display, variant === 'baseline' ? 'grid' : 'block');
-    assert.equal(rowStyle.gutterPosition, variant === 'baseline' ? 'static' : 'absolute');
+    assert.equal(rowStyle.display, variant === 'baseline' ? 'grid' : 'flex');
+    assert.equal(rowStyle.gutterPosition, 'static');
 
     // Verify the copy event across multiple source lines, including CRLF, CJK, and tab indentation.
     await code.evaluate(element => {
