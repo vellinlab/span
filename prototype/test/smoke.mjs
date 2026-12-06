@@ -4013,8 +4013,13 @@ try {
     await runtime.press('Enter');
     await quickModel.press('Enter');
     await page.keyboard.press('Home');
-    for (let index = 0; index < 3; index++) await page.keyboard.press('ArrowDown');
-    assert.ok(await longModelChoice.evaluate(option => option === document.activeElement));
+    await page.keyboard.type('Long');
+    assert.ok(await longModelChoice.evaluate(option => {
+      const bounds = option.getBoundingClientRect();
+      const list = option.parentElement.getBoundingClientRect();
+      return option === document.activeElement && bounds.top >= list.top && bounds.bottom <= list.bottom + 1;
+    }), 'Typing a model name fragment reveals the matching option in the 200% list.');
+    assert.equal(await longModelChoice.getAttribute('aria-selected'), 'false', 'Typing moves focus without changing the model.');
     await page.keyboard.press('Enter');
     assert.equal(await quickModel.getAttribute('aria-description'), longModelName);
     await quickModel.press('Enter');
