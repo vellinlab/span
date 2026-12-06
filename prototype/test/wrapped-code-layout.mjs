@@ -10,6 +10,7 @@ import { monitor } from './desktop-resources.mjs';
 const [candidate, baseline, artifactPrefix] = process.argv.slice(2);
 const baselineCommit = process.env.SPAN_WRAPPED_CODE_BASELINE;
 const candidateCommit = process.env.SPAN_BENCHMARK_COMMIT ?? process.env.GITHUB_SHA;
+const diagnoseHeap = process.env.SPAN_WRAPPED_CODE_GC_PROBE === '1';
 assert.match(baselineCommit ?? '', /^[0-9a-f]{40}$/);
 assert.match(candidateCommit ?? '', /^[0-9a-f]{40}$/);
 
@@ -118,6 +119,18 @@ async function verifyPreview(app, page, variant, trialNumber) {
     await moveDivider(widths[0]);
     await positionLine();
     await settle(page);
+    let heapProbe;
+    if (diagnoseHeap) {
+      const forced = variant === 'candidate';
+      const beforeCollection = await resources.snapshot();
+      const domBefore = await cdp.send('Memory.getDOMCounters');
+      const started = performance.now();
+      if (forced) await cdp.send('HeapProfiler.collectGarbage');
+      await settle(page);
+      const elapsedMs = performance.now() - started;
+      const domAfter = await cdp.send('Memory.getDOMCounters');
+      heapProbe = { forced, beforeCollection, domBefore, domAfter, elapsedMs };
+    }
     const beforeResize = await resources.snapshot();
     const resizeTimes = [];
     const startLateness = [];
@@ -175,7 +188,7 @@ async function verifyPreview(app, page, variant, trialNumber) {
     const sorted = [...resizeTimes].sort((a, b) => a - b);
     return {
       variant, rowStyle, lines: rowCount, textBytes: Buffer.byteLength(source), intervalMs, sourceRowsReadyMs, beforeOpen, afterOpen,
-      beforeResize, afterResize, beforeCopy, afterCopy, clipboardMatches, renderer, tree, frames, readingLines, resizeTimes,
+      heapProbe, beforeResize, afterResize, beforeCopy, afterCopy, clipboardMatches, renderer, tree, frames, readingLines, resizeTimes,
       startLateness,
       resizeToSettledFramesP95Ms: sorted[Math.ceil(.95 * sorted.length) - 1],
     };
@@ -235,7 +248,7 @@ try {
   await rename(baselineRenderer, rendererDirectory);
   await rmdir(savedDirectory);
 }
-const report = JSON.stringify({ platform: process.platform, baselineCommit, candidateCommit, sharedRuntime: true, trials }, null, 2);
+const report = JSON.stringify({ platform: process.platform, baselineCommit, candidateCommit, sharedRuntime: true, diagnoseHeap, trials }, null, 2);
 await new Promise(resolve => process.stdout.write(report + '\n', resolve));
 for (const [index, trial] of trials.entries()) {
   const label = `${trial.variant} trial ${index + 1}`;

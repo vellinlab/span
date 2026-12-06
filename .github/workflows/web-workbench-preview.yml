@@ -47,6 +47,7 @@ env:
   TERMINAL_WINDOW_BASELINE: 127feffb69fbd7a752c49b7666f3198a3c0e8cb6
   TERMINAL_COLLAPSE_BASELINE: 074cc7a5a1324fbf3840cddfd05c3d4fff1bff46
   SPAN_WRAPPED_CODE_BASELINE: ${{ inputs.wrapped_code_baseline || '8516c83f710755953243066760f33bd0dc34e041' }}
+  SPAN_WRAPPED_CODE_GC_PROBE: ${{ github.ref_name == 'codex/attribute-wrapped-preview-heap' && '1' || '0' }}
 
 concurrency:
   group: span-web-workbench-${{ github.ref }}
@@ -166,7 +167,7 @@ jobs:
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             -e SPAN_BENCHMARK_COMMIT="$(git rev-parse HEAD)" \
             -e SPAN_COMPARE_RESIZE_ORDER \
-            -e SPAN_WRAPPED_CODE_BASELINE -e SPAN_WRAPPED_CODE_ONLY \
+            -e SPAN_WRAPPED_CODE_BASELINE -e SPAN_WRAPPED_CODE_ONLY -e SPAN_WRAPPED_CODE_GC_PROBE \
             -v "$PWD:/work:ro" -v /tmp/span-workbench-artifacts:/artifacts -w /work \
             -v "$RUNNER_TEMP/span-workbench-dnf:/var/cache/dnf" \
             almalinux:8 bash prototype/test/el8.sh
