@@ -176,6 +176,46 @@ async function verifyCanvasDraftIsolation(page, editor, rename) {
   }
 }
 
+async function verifyFileListDuringComposerInput(page, currentFile, otherFile, editor) {
+  const session = await page.context().newCDPSession(page);
+  const collect = async () => (await session.send('Profiler.takePreciseCoverage')).result;
+  await session.send('Debugger.enable');
+  await session.send('Profiler.enable');
+  await session.send('Profiler.startPreciseCoverage', { callCount: true });
+  try {
+    await otherFile.focus();
+    await currentFile.focus();
+    const bundle = (await collect()).find(script => /\/assets\/index-[^/]+\.js$/.test(script.url));
+    assert.ok(bundle, 'Moving file focus executes the packaged workbench.');
+    const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: bundle.scriptId });
+    const list = /className:\s*["']side-list file-list["']/.exec(scriptSource);
+    assert.ok(list, 'Locate the file list in the packaged workbench.');
+    const [render] = bundle.functions.map(fn => fn.ranges[0])
+      .filter(range => range.count > 0 && range.startOffset <= list.index && range.endOffset > list.index)
+      .sort((a, b) => a.endOffset - a.startOffset - (b.endOffset - b.startOffset));
+    assert.ok(render, 'Changing file focus renders the file list.');
+
+    const composer = page.getByRole('textbox', { name: '消息', exact: true });
+    const draft = await composer.inputValue();
+    await composer.press('Control+End');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await collect();
+    const suffix = ' workspace review';
+    await composer.pressSequentially(suffix);
+    assert.equal(await composer.inputValue(), draft + suffix);
+    assert.equal(await currentFile.getAttribute('aria-current'), 'true');
+    const edits = (await collect()).find(script => script.scriptId === bundle.scriptId);
+    const calls = edits?.functions.find(fn => fn.ranges[0].startOffset === render.startOffset)?.ranges[0].count ?? 0;
+    assert.equal(calls, 0, 'Typing beside an open Canvas keeps the file list unchanged.');
+    await composer.fill(draft);
+    await editor.focus();
+    console.log(`Verified ${suffix.length} composer input events with ${calls} workspace file list renders.`);
+  } finally {
+    await session.send('Profiler.stopPreciseCoverage');
+    await session.detach();
+  }
+}
+
 async function verifyWrappedCodeReuse(page, show, resume) {
   const session = await page.context().newCDPSession(page);
   const collect = async () => (await session.send('Profiler.takePreciseCoverage')).result;
@@ -1225,6 +1265,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const previewMode = mode.getByRole('button', { name: '预览', exact: true });
   await editor.waitFor();
   assert.equal(await editor.inputValue(), script);
+  await verifyFileListDuringComposerInput(page, sidebar.getByRole('button', { name: 'runner.js', exact: true }),
+    sidebar.getByRole('button', { name: 'release-check.js', exact: true }), editor);
   const editorType = () => editor.evaluate(element => {
     const { fontFamily, fontSize, lineHeight } = getComputedStyle(element);
     const text = document.createElement('canvas').getContext('2d');
