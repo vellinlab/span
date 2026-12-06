@@ -109,6 +109,27 @@ function describeTabLocations(entries) {
   });
 }
 
+function navigateTabButtons(event, previousKey, nextKey) {
+  if (event.defaultPrevented || event.nativeEvent.isComposing ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const key = event.key;
+  if (key !== previousKey && key !== nextKey && key !== 'Home' && key !== 'End') return;
+  const buttons = Array.from(event.currentTarget.querySelectorAll(':scope > button'));
+  const index = buttons.indexOf(event.target);
+  if (index < 0) return;
+  let next;
+  switch (key) {
+    case previousKey: next = Math.max(0, index - 1); break;
+    case nextKey: next = Math.min(buttons.length - 1, index + 1); break;
+    case 'Home': next = 0; break;
+    case 'End': next = buttons.length - 1; break;
+  }
+  event.preventDefault();
+  const button = buttons[next];
+  button.focus({ preventScroll: true });
+  button.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+}
+
 export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previewName, previewPath, previewRoot }) {
   const id = useId();
   const group = useRef(null);
@@ -175,7 +196,8 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
   return <div ref={group} className="canvas-tabs" onKeyDown={event => {
     if (event.key === 'Escape' && popover.current?.matches(':popover-open')) event.stopPropagation();
   }}>
-    <div ref={list} className="canvas-tab-list" role="group" aria-label="右侧标签">
+    <div ref={list} className="canvas-tab-list" role="group" aria-label="右侧标签"
+      onKeyDown={event => navigateTabButtons(event, 'ArrowLeft', 'ArrowRight')}>
       {entries.map(({ tab, name, path, directory, directoryLabel, selected, dirty }) => {
         const label = <>
           {directory && <span className="canvas-tab-directory" dir="auto" title={directory}>{directoryLabel}</span>}
@@ -192,7 +214,8 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
       <button ref={picker} type="button" className="icon-button canvas-tab-switch" popoverTarget={id}
         aria-label="切换右侧标签" title="切换右侧标签"><ChevronDown size={15} aria-hidden="true" /></button>
       <div ref={popover} id={id} className="canvas-tab-picker popup-surface" popover="auto" role="region"
-        aria-label="已打开的右侧标签" onToggle={event => {
+        aria-label="已打开的右侧标签"
+        onKeyDown={event => navigateTabButtons(event, 'ArrowUp', 'ArrowDown')} onToggle={event => {
           if (event.nativeEvent.newState !== 'open') return;
           const panel = event.currentTarget;
           (panel.querySelector('[aria-pressed="true"]') || panel.querySelector('button'))?.focus();
