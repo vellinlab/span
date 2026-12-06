@@ -184,6 +184,14 @@ async function check(binary, legacy, screenshot) {
       element.scrollTo({ top: element.scrollHeight });
       return element.clientHeight;
     });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
+    await page.waitForFunction(() => innerHeight === 520);
+    await verifyRestoredOutput();
+    assert.ok(await viewport.evaluate(element => element.clientHeight) < tallerOutput,
+      'Shrinking an open output viewport keeps the last line visible');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 680));
+    await page.waitForFunction(() => innerHeight === 680);
+    await viewport.evaluate(element => { element.scrollTop = element.scrollHeight; });
     await summary.press('Enter');
     await viewport.waitFor({ state: 'detached' });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 520));
