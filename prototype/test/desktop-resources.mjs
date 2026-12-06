@@ -64,9 +64,13 @@ async function linuxMonitor(app) {
   };
 }
 
+export function processTreeMonitor(app) {
+  return process.platform === 'win32' ? windowsMonitor(app) : linuxMonitor(app);
+}
+
 export async function monitor(app, page) {
   const cdp = await page.context().newCDPSession(page);
-  const resources = await (process.platform === 'win32' ? windowsMonitor(app) : linuxMonitor(app));
+  const resources = await processTreeMonitor(app);
   return {
     async snapshot() {
       const heap = await cdp.send('Runtime.getHeapUsage');
