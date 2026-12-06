@@ -62,20 +62,7 @@ async function verifyPreview(app, page, variant, trialNumber) {
     assert.equal(rowStyle.lineVariable, '6ch');
     assert.equal(rowStyle.display, variant === 'baseline' ? 'grid' : 'flex');
     assert.equal(rowStyle.gutterPosition, 'static');
-
-    // Verify the copy event across multiple source lines, including CRLF, CJK, and tab indentation.
-    await code.evaluate(element => {
-      element.closest('.preview-content').focus({ preventScroll: true });
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      element.ownerDocument.getSelection().removeAllRanges();
-      element.ownerDocument.getSelection().addRange(range);
-    });
-    await page.keyboard.press('Control+c');
-    const expectedSource = source.replaceAll('\r\n', '\n');
-    const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
-    assert.equal(copied.replaceAll('\r\n', '\n'), expectedSource);
-    await code.evaluate(element => element.ownerDocument.getSelection().removeAllRanges());
+    const afterOpen = await resources.snapshot();
 
     const grip = preview.getByRole('separator', { name: '调整预览宽度', exact: true });
     async function moveDivider(target) {
@@ -164,10 +151,27 @@ async function verifyPreview(app, page, variant, trialNumber) {
       if (artifactPrefix && trialNumber < 2) await writeFile(`${artifactPrefix}-${variant}-${width}.png`, pixels);
       frames.push({ width, geometry: await geometry(), pixels: createHash('sha256').update(pixels).digest('hex') });
     }
+
+    // Select and copy the full document after sampling, so that selection allocation stays outside the resize measurements.
+    await app.evaluate(({ clipboard }) => clipboard.writeText('wrapped preview clipboard fixture'));
+    const beforeCopy = await resources.snapshot();
+    await code.evaluate(element => {
+      element.closest('.preview-content').focus({ preventScroll: true });
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      element.ownerDocument.getSelection().removeAllRanges();
+      element.ownerDocument.getSelection().addRange(range);
+    });
+    await page.keyboard.press('Control+c');
+    const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
+    const clipboardMatches = copied.replaceAll('\r\n', '\n') === source.replaceAll('\r\n', '\n');
+    await code.evaluate(element => element.ownerDocument.getSelection().removeAllRanges());
+    const afterCopy = await resources.snapshot();
+
     const sorted = [...resizeTimes].sort((a, b) => a - b);
     return {
-      variant, rowStyle, lines: rowCount, textBytes: Buffer.byteLength(source), intervalMs, beforeOpen, beforeResize,
-      afterResize, renderer, tree, frames, readingLines, resizeTimes,
+      variant, rowStyle, lines: rowCount, textBytes: Buffer.byteLength(source), intervalMs, beforeOpen, afterOpen,
+      beforeResize, afterResize, beforeCopy, afterCopy, clipboardMatches, renderer, tree, frames, readingLines, resizeTimes,
       resizeToSettledFramesP95Ms: sorted[Math.ceil(.95 * sorted.length) - 1],
     };
   } finally {
@@ -210,6 +214,7 @@ const report = JSON.stringify({ platform: process.platform, baselineCommit, cand
 await new Promise(resolve => process.stdout.write(report + '\n', resolve));
 for (const [index, trial] of trials.entries()) {
   const label = `${trial.variant} trial ${index + 1}`;
+  assert.ok(trial.clipboardMatches, `Copying wrapped text should preserve line breaks and indentation in ${label}.`);
   assert.ok(trial.readingLines.every(line => line === 240), `The reading line moved on ${label}: ${trial.readingLines}.`);
   for (const { width, geometry } of trial.frames) {
     const pane = `${label}, ${width} px pane`;
