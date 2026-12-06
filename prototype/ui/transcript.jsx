@@ -192,6 +192,15 @@ function Card({ icon: Icon, type, title, status, recordedStatus, statusText, sta
         const lineHeight = parseFloat(getComputedStyle(firstBlock).lineHeight);
         if (lineHeight > 0) revealTo = firstBlock.getBoundingClientRect().top + lineHeight;
       }
+    } else if (type === 'command' || type === 'tool') {
+      const output = content.querySelector('.tool-output > .output-scroll');
+      if (output) {
+        // The output header and a wrapped directory can use all of the default reveal space.
+        const { top, bottom } = output.getBoundingClientRect();
+        const { lineHeight, paddingBlockStart } = getComputedStyle(output);
+        const firstLines = top + parseFloat(paddingBlockStart) + 2 * parseFloat(lineHeight);
+        if (Number.isFinite(firstLines)) revealTo = Math.max(revealTo, Math.min(bottom, firstLines));
+      }
     }
     const end = fits ? body.bottom : Math.min(body.bottom, revealTo);
     const delta = Math.min(heading.top - view.top, end + 4 - view.bottom);
