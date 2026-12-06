@@ -10,18 +10,17 @@ function currentFileIndex(list) {
 
 export const WorkspaceFiles = memo(function WorkspaceFiles({
   entries, cwd, directory, directoryTitle, directoryPath, parent, parentTitle, labelRef, currentPath, openingFile,
-  chooseWorkspace, openDirectory, openFile, returnFolder,
+  chooseWorkspace, openDirectory, openFile, returnFolder, scrollPosition,
 }) {
   const rows = useMemo(() => entries.map(({ name, directory: folder }) => ({
     key: name, name, folder, path: directory ? `${directory}/${name}` : name,
   })), [entries, directory]);
   const indexes = useMemo(() => new Map(rows.map((row, index) => [row.key, index])), [rows]);
-  const position = useRef({ scope: undefined, top: 0 });
   const focusTarget = useRef(null);
   const upButton = useRef(null);
   const [focusedKey, setFocusedKey] = useState(null);
   const active = indexes.get(focusedKey);
-  const { scroll, band, offsets, ensureVisible } = useCatalogViewport(rows, indexes, directory, position, currentFileIndex);
+  const { scroll, band, offsets, ensureVisible } = useCatalogViewport(rows, indexes, directoryPath, scrollPosition, currentFileIndex);
   const end = Math.min(band.end, rows.length);
   const visible = Array.from({ length: Math.max(0, end - band.start) }, (_, offset) => band.start + offset);
   // The file preview returns focus to its opener. Keep that native button in the list.
