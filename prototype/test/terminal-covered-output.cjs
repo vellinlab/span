@@ -1,5 +1,5 @@
 const { existsSync } = require('node:fs');
-const filler = process.argv.includes('--bulk') ? 'review terminal output '.repeat(192) + '\r\n' : '';
+const filler = process.argv.includes('--bulk') ? 'review terminal output '.repeat(768) + '\r\n' : '';
 
 process.stdout.write('\x1b[32mspan_covered_ready\x1b[0m\r\n');
 const gate = setInterval(() => {
