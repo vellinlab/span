@@ -2210,8 +2210,13 @@ try {
   assert.equal(await quickEffort.getAttribute('aria-valuetext'), '高');
   assert.equal(await quickSpeed.getAttribute('aria-pressed'), 'true');
   assert.match(await runtime.getAttribute('aria-description'), /Fixture · 推理 高 · Fast/);
-  assert.ok(await runtime.locator('.composer-model-name').evaluate(label =>
-    label.clientWidth > 0 && label.scrollWidth <= label.clientWidth), 'Narrow windows leave room for the model name');
+  assert.equal(await runtime.locator('.composer-effort').innerText(), '高');
+  assert.ok(await runtime.evaluate(button => {
+    const labels = [...button.querySelectorAll('.composer-model-name, .composer-effort')];
+    const speed = button.querySelector('.composer-fast').getBoundingClientRect();
+    return labels.every(label => label.clientWidth > 0 && label.scrollWidth <= label.clientWidth) &&
+      labels[1].getBoundingClientRect().right <= speed.left && speed.right <= button.getBoundingClientRect().right;
+  }), 'The model, short effort label and Fast indicator fit in the narrow composer.');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-composer-runtime.png') });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
@@ -3789,8 +3794,10 @@ try {
     assert.equal(await runtime.locator('.composer-effort').innerText(), '中');
     assert.ok(await runtime.evaluate(button => {
       const model = button.querySelector('.composer-model-name').getBoundingClientRect();
-      const effort = button.querySelector('.composer-effort').getBoundingClientRect();
-      return Math.abs(model.top - effort.top) <= 1 && model.right < effort.left && effort.right <= button.getBoundingClientRect().right;
+      const label = button.querySelector('.composer-effort');
+      const effort = label.getBoundingClientRect();
+      return label.clientWidth > 0 && label.scrollWidth <= label.clientWidth && Math.abs(model.top - effort.top) <= 1 &&
+        model.right < effort.left && effort.right <= button.getBoundingClientRect().right;
     }), 'A short model and its reasoning level fit on the same line at 125%.');
     const splitDraft = '缩放后仍可在文件预览旁输入。';
     await composer.fill(splitDraft);
