@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { AlertCircle, Check, Copy } from 'lucide-react';
 import { indexOutput, indexText, LINES_PER_PAGE, readOutputRange, readTextPage, textPageLine } from './text-pages.js';
@@ -43,7 +43,7 @@ function observeTextRect(instance, notify) {
   });
 }
 
-function TextViewport({ data, text, kind, label, position, page, scroll }) {
+const TextViewport = memo(function TextViewport({ data, text, kind, label, position, page, scroll }) {
   const initialPosition = useRef(position);
   const mounted = useRef(false);
   const virtual = useVirtualizer({ count: data?.starts.length ?? 0, getScrollElement: () => scroll.current,
@@ -71,7 +71,7 @@ function TextViewport({ data, text, kind, label, position, page, scroll }) {
         data-tone={data.tones?.[index]} style={{ top: start }}>{textPageLine(data, index)}{'\n'}</span>)}
     </code> : text}
   </pre>;
-}
+});
 
 export function TextReader({ text, output, plain = false, kind, label, pagesLabel, position, scroll, updateContext, classify }) {
   const [view, setView] = useState(position ?? { page: 0 });

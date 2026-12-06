@@ -37,7 +37,7 @@ permissions:
 env:
   FOLLOWING_REPLY_BASELINE: 28b8963cefc13f084686e0d29127ee4232f4f824
   REASONING_BASELINE: c265e68c8f3435cc8e7ef2c1e8f2ea8723fbe8f9
-  STREAMING_OUTPUT_BASELINE: 13b84174e13c50c9f17abb3ac50bd353e8115305
+  STREAMING_OUTPUT_BASELINE: e8186515be3570ab328a65b84429d368679be1de
   PROCESS_HISTORY_BASELINE: 5626dc2111788dcc02a76f4e82d9ebbe1eaab1e5
   STARTUP_LOADING_BASELINE: 1e852ca2cd02b03ca57003a0a49bf5b9dfbf3a8c
   MARKDOWN_SCROLL_BASELINE: 26f7e71c81c871da8ba9c2210d3af5a81242b3a1
@@ -188,6 +188,7 @@ jobs:
           summarize_report el8-sidebar-drag sidebar-drag.json
           summarize_report el8-process-history process-history.json
           summarize_report el8-process-history following-reply.json
+          summarize_report el8-process-history parked-tool-output.json
           exit "$summary_result"
       - name: Upload the install-tested EL8 preview RPM
         if: ${{ always() && !inputs.wrapped_code_only }}
@@ -385,6 +386,9 @@ jobs:
           node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-grouped-history" --grouped-history
           SPAN_BENCHMARK_BASELINE="$STREAMING_OUTPUT_BASELINE" node prototype/test/long-reply.mjs \
             "$binary" "$PWD/streaming-output-baseline/span-preview.exe" --tool-output | tee windows-workbench-streaming-output.json
+          SPAN_BENCHMARK_BASELINE="$STREAMING_OUTPUT_BASELINE" node prototype/test/long-reply.mjs \
+            "$binary" "$PWD/streaming-output-baseline/span-preview.exe" "$PWD/windows-workbench-parked-tool-output" \
+            --parked-tool-output | tee windows-workbench-parked-tool-output.json || transcript_result=$?
           SPAN_TEST_DEVICE_SCALE=1.25 SPAN_BENCHMARK_BASELINE="$REASONING_BASELINE" node prototype/test/long-reply.mjs \
             "$binary" "$PWD/reasoning-baseline/span-preview.exe" "$PWD/windows-workbench-reasoning-stream-125" --reasoning \
             | tee windows-workbench-reasoning-stream-125.json || transcript_result=$?
@@ -420,6 +424,7 @@ jobs:
           node prototype/test/resource-summary.mjs windows-resize "$PWD/windows-workbench-long-reply.json" >> "$GITHUB_STEP_SUMMARY"
           node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-process-history.json" >> "$GITHUB_STEP_SUMMARY"
           node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-following-reply.json" >> "$GITHUB_STEP_SUMMARY"
+          node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-parked-tool-output.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the Windows portable preview
         if: >-
           ${{ !cancelled() && steps.desktop_checks.outcome == 'success' &&
@@ -454,5 +459,6 @@ jobs:
             windows-workbench-long-reply.json
             windows-workbench-following-reply.json
             windows-workbench-streaming-output.json
+            windows-workbench-parked-tool-output.json
             windows-workbench-scroll.json
           if-no-files-found: warn

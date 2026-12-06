@@ -149,7 +149,9 @@ if (platform === 'startup') {
   const resident = el8 ? 'RSS' : 'Working set';
   const compareObservers = report.scenario === 'process-history-observers';
   const following = report.scenario === 'following-reply';
-  const scene = following ? 'typing while following a long reply' : 'typing while a long conversation receives tool updates';
+  const parkedOutput = report.scenario === 'parked-tool-output';
+  const scene = parkedOutput ? 'typing while reading an earlier command output page' :
+    following ? 'typing while following a long reply' : 'typing while a long conversation receives tool updates';
   const preview = report.candidateCommit ?? process.env.GITHUB_SHA;
   const baseline = report.baselineCommit ?? (following ? process.env.FOLLOWING_REPLY_BASELINE : process.env.PROCESS_HISTORY_BASELINE);
   console.log(`## ${desktop} ${scene}\n`);
@@ -169,7 +171,7 @@ if (platform === 'startup') {
     return [index + 1, measured, mib(p50), mib(p95), cpuMs.toFixed(1), cpuPercent.toFixed(2), samples,
       typing.desktopCaptures, typing.p95Ms?.toFixed(2) ?? '—', typing.desktopP95Ms.toFixed(2)];
   }));
-  const stream = following ? '160-paragraph' : '40-command';
+  const stream = parkedOutput ? '72-fragment command-output' : following ? '160-paragraph' : '40-command';
   console.log(`${resident} and CPU are sampled over the full ${stream} stream. Each trial times 14 edits and matches the expected desktop pixels. The Electron frame observer is enabled only for trials that show an Electron frame percentile. CPU covers the Span process tree and excludes the external desktop observer and display server.`);
 } else if (platform === 'windows-resize') {
   const scenes = [['reflow', 'Line wrapping'], ['centered', 'Fixed-width recentering']];

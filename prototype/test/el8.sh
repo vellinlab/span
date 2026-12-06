@@ -179,6 +179,9 @@ SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffini
 run_transcript_comparison streaming-output /artifacts/el8-streaming-tool-output \
     --tool-output > /artifacts/streaming-output.json
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
+run_transcript_comparison streaming-output /artifacts/el8-parked-tool-output \
+    --parked-tool-output > /artifacts/parked-tool-output.json
+SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
 run_transcript_comparison reasoning /artifacts/el8-reasoning-stream \
     --reasoning > /artifacts/reasoning.json || result=$?
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \

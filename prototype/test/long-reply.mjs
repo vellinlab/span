@@ -18,7 +18,8 @@ const processHistory = process.argv.includes('--process-history');
 const sameProcessHistoryLayout = processHistory && process.argv.includes('--same-process-history-layout');
 const compareHistoryObservers = processHistory && process.argv.includes('--compare-history-observers');
 const grouped = processHistory || process.argv.includes('--grouped-history');
-const toolOutput = process.argv.includes('--tool-output');
+const parkedToolOutput = process.argv.includes('--parked-tool-output');
+const toolOutput = parkedToolOutput || process.argv.includes('--tool-output');
 const reasoningFollowing = process.argv.includes('--reasoning-following');
 const compareReasoningRefresh = process.argv.includes('--compare-reasoning-refresh');
 const reasoningIndex = compareReasoningRefresh || process.argv.includes('--reasoning-index');
@@ -622,13 +623,14 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
   };
   const openPage = await readPage(summary, 'feature_00001.rs');
   const nextPages = [await readPage(next, 'feature_08192.rs'), await readPage(next, 'feature_16384.rs')];
+  if (parkedToolOutput) await readPage(command.getByRole('button', { name: '上一段' }), 'feature_08192.rs');
   let desktop;
   try {
     let sampleInput;
-    if (linux && baseline) {
+    if ((linux || parkedToolOutput) && baseline) {
       const box = await composer.boundingBox();
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
-      desktop = await observeDesktopDraft(app, area);
+      desktop = await (linux ? observeDesktopDraft : observeWindowsDraft)(app, area);
       sampleInput = await prepareInputSampling(app, page, composer, area, desktop);
     }
     await output.evaluate(element => { element.scrollTop = 90; });
@@ -638,15 +640,24 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
     }));
     const position = await offsets();
     assert.equal(position.log, 90);
+    const parkedLines = parkedToolOutput ? await output.locator('.text-line').allTextContents() : undefined;
     const startMemory = await rendererMemory(app, rendererPid);
     const start = await metrics();
+    if (parkedToolOutput && desktop) await desktop.startResources(rendererPid);
     await writeFile(join(profile, 'append'), '');
     const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
     await delay(160);
     await settleFrame(page);
+    const processTree = parkedToolOutput && desktop ? await desktop.stopResources() : undefined;
     const end = await metrics();
     const endMemory = await rendererMemory(app, rendererPid);
     assert.deepEqual(await offsets(), position);
+    if (parkedToolOutput) {
+      assert.equal(await output.getAttribute('data-page'), '1');
+      assert.ok(parkedLines.length > 0);
+      assert.deepEqual(await output.locator('.text-line').allTextContents(), parkedLines);
+      await readPage(next, 'feature_16384.rs');
+    }
     await command.getByText('16385–20073 行', { exact: true }).waitFor();
     await output.evaluate(element => { element.scrollTop = element.scrollHeight; });
     await output.getByText('workspace/source/stream_072.rs', { exact: false }).waitFor();
@@ -658,7 +669,7 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
       await settleFrame(page);
       await page.screenshot({ path: `${screenshot}-${label}.png` });
     }
-    return { label, openPage, nextPages, startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB, typing,
+    return { label, openPage, nextPages, startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB, typing, processTree,
       startMemory: { ...startMemory, usedHeapBytes: start.JSHeapUsedSize },
       endMemory: { ...endMemory, usedHeapBytes: end.JSHeapUsedSize },
       rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
@@ -1443,7 +1454,7 @@ for (let trial = 0; trial < (compare ? 2 : 1); trial++) {
   trials.push(await check(candidate, 'candidate', trial));
   if (compare && alternate && trial === 1) trials.push(await checkBaseline(trial));
 }
-const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
+const scenario = parkedToolOutput ? 'parked-tool-output' : toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
   reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
   compareHistoryObservers ? 'process-history-observers' : processHistory ? 'process-history' :
