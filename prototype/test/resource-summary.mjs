@@ -85,6 +85,31 @@ if (platform === 'el8') {
     printTable(['Trial', 'Build', ...roleColumns], endContributions);
     console.log('The end-of-workload snapshot apportions shared pages across processes. Its sampling time is independent of the RSS percentile.');
   }
+} else if (platform === 'el8-scroll') {
+  console.log(`## EL8 scrolling to calibrated desktop frames\n\n${report.runner}. ${report.comparison}.\n`);
+  console.log(`Preview commit \`${process.env.GITHUB_SHA ?? 'unknown'}\`.\n`);
+  printTable(['Trial', 'Wheel mode', 'Matched frames', 'Matched bursts', 'First pixel P95 (ms)',
+    'Exact paint P95 (ms)', 'Desktop captures', 'App tree CPU (ms)', 'Renderer CPU (ms)',
+    'Display server CPU (ms)', 'End renderer PSS (MiB)'],
+  report.runs.map((run, index) => {
+    const bursts = run.bursts.filter(burst => burst.correct_offset && burst.correct_pixels).length;
+    return [index + 1, run.app, `${run.matched}/${run.samples.length}`, `${bursts}/${run.bursts.length}`,
+      run.scroll_first_pixel.p95_ms, run.scroll_expected_pixel.p95_ms, run.captures, run.app_cpu_ms,
+      run.renderer_cpu_ms, run.xvfb_cpu_ms, mib(run.renderer_pss_kib)];
+  }));
+  console.log('The percentiles use matched single-wheel events. A match requires the calibrated scroll offset and desktop pixels. Burst counts verify the final offset and pixels after three wheel events.');
+} else if (platform === 'el8-sidebar-drag') {
+  console.log(`## EL8 sidebar divider dragging\n\n${report.runner}. ${report.comparison}.\n`);
+  console.log(`React resize \`${report.commits.react}\`, direct resize \`${report.commits.direct}\`.\n`);
+  printTable(['Trial', 'Resize mode', 'Matched frames', 'Exact paint P95 (ms)', 'Tree RSS P50 (MiB)',
+    'Tree RSS P95 (MiB)', 'Tree CPU (% of one core)', 'Renderer CPU (ms)', 'Display server CPU (ms)',
+    'Desktop captures'],
+  report.runs.map((run, index) => {
+    const { cpu_percent_of_one_core: cpuPercent, rss_kib: rss } = run.process_tree;
+    return [index + 1, run.app, `${run.paint.samples}/${run.samples.length}`, run.paint.p95_ms,
+      mib(rss.p50), mib(rss.p95), cpuPercent.toFixed(2), run.renderer_cpu_ms, run.display_cpu_ms, run.captures];
+  }));
+  console.log('Each divider movement is timed to its calibrated desktop frame. The benchmark checks frame parity across resize modes.');
 } else if (platform === 'windows') {
   console.log('## Windows scrolling with terminal output\n');
   console.log(`Preview commit \`${report.candidateCommit}\`, Windows 2025 runner, ${report.viewport.join(' × ')} viewport. ${report.comparison}.\n`);
