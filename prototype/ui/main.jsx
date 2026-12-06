@@ -9,7 +9,7 @@ import { agentBackends, sessionKey, sessionTitle } from './agent.js';
 import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, ComposerContext, ComposerPermission,
   ComposerRuntime, GoalStrip, nextSpeedTier, SidebarQuota } from './agent-controls.jsx';
 import { contextWindow } from './usage.js';
-import { canvasDirty, CanvasEditor, CanvasTabs, useCanvas } from './canvas.jsx';
+import { canvasDirty, CanvasTabs, useCanvas } from './canvas.jsx';
 import { memberName } from './agent-members.jsx';
 import { FileReferenceName, ImageReference, WorkspaceFileIcon } from './file-reference-name.jsx';
 import { imageFileName, maxFileReferences } from './file-references.js';
@@ -35,6 +35,7 @@ const TerminalPanel = lazy(() => import('./terminal.jsx').then(module => ({ defa
 const PdfPreview = lazy(() => import('./pdf-preview.jsx'));
 const WordPreview = lazy(() => import('./word-preview.jsx'));
 const ExcelPreview = lazy(() => import('./excel-preview.jsx'));
+const CanvasEditor = lazy(() => import('./canvas-editor.jsx'));
 const filePreviewFeedbackDelay = 180;
 const recentWrappedPreviewLimit = 24;
 const documentKinds = new Set(['pdf', 'docx', 'xlsx']);
@@ -44,6 +45,12 @@ const connectionLabels = { ready: '已连接', connecting: '正在连接', offli
 const routeLabels = { shared: '共享后台', stdio: '独立进程', fixture: '演示数据', remote: '远程服务' };
 const extensionCommands = { '/mcp': 'mcp', '/skills': 'skill', '/plugins': 'plugin', '/apps': 'connector', '/tools': 'tool' };
 const extensionTitles = { mcp: 'MCP 服务器', skill: '技能', plugin: '插件', connector: '连接器', tool: '工具' };
+
+function focusCanvasEditor(pane) {
+  const editor = pane?.querySelector('.canvas-editor textarea, .canvas-rendered');
+  (editor ?? pane?.querySelector('.preview-content'))?.focus({ preventScroll: true });
+}
+
 function workspaceRelativePath(cwd, filename) {
   const windows = windowsPath.test(cwd);
   const slashes = value => windows ? value.replaceAll('\\', '/') : value;
@@ -474,16 +481,14 @@ function App() {
         interactionRegion.current?.focus({ preventScroll: true });
       }
     } else if (focus === 'canvas') {
-      const editor = previewRegion.current?.querySelector('.canvas-editor textarea, .canvas-rendered');
-      editor?.focus({ preventScroll: true });
+      focusCanvasEditor(previewRegion.current);
     } else if (focus === 'content' || (readingOverlay && !previewRegion.current?.contains(document.activeElement) &&
       !document.activeElement?.matches('.sidebar-grip'))) {
       if (focus === 'content' && preview.kind !== 'markdown' && preview.position && previewReader.current) {
         restorePreviewPosition(previewReader.current, preview.position);
       }
-      const target = preview.attachment ? '.preview-close' : preview.canvasId && readingOverlay
-        ? '.canvas-editor textarea, .canvas-rendered' : '.preview-content';
-      previewRegion.current?.querySelector(target)?.focus({ preventScroll: true });
+      if (preview.canvasId && readingOverlay) focusCanvasEditor(previewRegion.current);
+      else previewRegion.current?.querySelector(preview.attachment ? '.preview-close' : '.preview-content')?.focus({ preventScroll: true });
     }
   }, [hasSession, parkPreview, preview, previewBlocked, readingOverlay]);
 
@@ -879,7 +884,7 @@ function App() {
   function openCanvas() {
     if (activeCanvas) {
       if (preview.parked) togglePreview();
-      else previewRegion.current?.querySelector('.canvas-editor textarea, .canvas-rendered')?.focus();
+      else focusCanvasEditor(previewRegion.current);
       return;
     }
     const current = workspaceCanvases.at(-1);
@@ -1632,10 +1637,12 @@ function App() {
             data-kind={preview.kind} data-pinned-reading-tab={pinnedTextTab} tabIndex={documentScroll ? -1 : 0}
             data-image-scale={imageScale} data-wrap={wrapCode || undefined}
             onScroll={documentScroll ? undefined : rememberPreviewScroll} onCopy={wrapCode ? copyWrappedCode : undefined}>
-            {activeCanvas ? <CanvasEditor tab={activeCanvas} position={canvas.position(activeCanvas.id)}
-              update={canvas.update} save={canvas.save} parked={Boolean(preview.parked)}
-              cancelClose={closingCanvas ? () => canvas.setClosePrompt(null) : undefined}
-              discard={closingCanvas ? () => closePreview(true) : undefined} />
+            {activeCanvas ? <Suspense fallback={<p className="preview-resuming" role="status">正在打开画布…</p>}>
+              <CanvasEditor tab={activeCanvas} position={canvas.position(activeCanvas.id)}
+                update={canvas.update} save={canvas.save} parked={Boolean(preview.parked)}
+                cancelClose={closingCanvas ? () => canvas.setClosePrompt(null) : undefined}
+                discard={closingCanvas ? () => closePreview(true) : undefined} />
+            </Suspense>
               : preview.kind === 'loading' ? <p className="preview-resuming" role="status">正在打开文件…</p>
               : preview.kind === 'image' ? preview.imageError ? <p role="status">无法显示这张图片。</p>
               : !preview.parked && <PreviewImage name={preview.path} blob={preview.blob} scale={imageScale}

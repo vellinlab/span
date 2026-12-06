@@ -195,7 +195,8 @@ async function check(binary, label, display, firstOnDisplay, exercise, captureBa
     assert.ok(scripts.length > 0, 'Observe the packaged entry script before checking optional modules.');
     const transcriptChunk = /(?:^|\/)transcript-(?!navigation-)[^/]+\.js$/;
     if (label === 'candidate') {
-      assert.equal(scripts.some(script => /^(?:pi|markdown-content|agent-inspector)-/.test(script.name) || transcriptChunk.test(script.name)), false);
+      assert.equal(scripts.some(script => /^(?:pi|markdown-content|agent-inspector|canvas-editor)-/.test(script.name) ||
+        transcriptChunk.test(script.name)), false);
     }
     await cdp.send('DOM.enable');
     await cdp.send('CSS.enable');
@@ -229,7 +230,20 @@ async function check(binary, label, display, firstOnDisplay, exercise, captureBa
       assert.equal([...modules].some(url => /\/pi-/.test(url)), false);
       assert.equal(await reply.locator('.markdown-pending').count(), 0);
       await page.getByRole('button', { name: '发送', exact: true }).waitFor();
+    }
 
+    const canvasChunk = /\/canvas-editor-[^/]+\.js$/;
+    if (label === 'candidate') assert.equal([...modules].some(url => canvasChunk.test(url)), false);
+    const canvasTrigger = page.getByRole('button', { name: '打开画布', exact: true });
+    const canvasStarted = performance.now();
+    await canvasTrigger.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.matches('.canvas-editor textarea'));
+    const firstCanvasFocusMs = performance.now() - canvasStarted;
+    if (label === 'candidate') assert.ok([...modules].some(url => canvasChunk.test(url)), 'Load the editor on first use.');
+    await page.getByRole('button', { name: '关闭画布', exact: true }).press('Enter');
+    assert.ok(await canvasTrigger.evaluate(button => button === document.activeElement), 'Closing the canvas returns focus to its opener.');
+
+    if (exercise) {
       await page.getByRole('button', { name: '主机', exact: true }).click();
       await page.getByLabel('Agent 后端').selectOption('pi');
       await page.getByRole('button', { name: '连接本机', exact: true }).click();
@@ -238,7 +252,7 @@ async function check(binary, label, display, firstOnDisplay, exercise, captureBa
     }
     assert.deepEqual(errors, []);
     return { label, firstOnDisplay, ...paint, renderer, rendererReady, chromiumProcesses, startupTree, fileMappings, scripts, fonts,
-      firstPanelMs, reopenPanelMs, firstMessageFrameMs, inspectorLoaded,
+      firstPanelMs, reopenPanelMs, firstMessageFrameMs, firstCanvasFocusMs, inspectorLoaded,
       scriptBytes: scripts.reduce((sum, script) => sum + script.bytes, 0) };
   } finally {
     await app?.close();

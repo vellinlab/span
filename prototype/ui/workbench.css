@@ -2841,6 +2841,7 @@ summary.extension-heading { cursor: pointer; }
 .canvas-picker-label { display: grid; flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
 .canvas-tab-picker .canvas-tab-check { color: var(--accent); }
 .preview-content[data-kind="canvas"] { display: flex; min-height: 0; padding: 0; }
+.preview-content[data-kind="canvas"] > .preview-resuming { padding: 12px var(--preview-gutter); }
 .canvas-editor { display: flex; flex: 1; min-width: 0; flex-direction: column; }
 .canvas-toolbar, .canvas-confirm {
   display: flex;
