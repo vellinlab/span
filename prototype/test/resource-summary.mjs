@@ -194,19 +194,22 @@ if (platform === 'startup') {
   else printWindowsWorkingSetRoles(trees.map(([label, tree], index) => [`${index + 1}. ${label}`, tree]));
   const stream = following ? '160-paragraph' : '40-command';
   console.log(`${resident} and CPU are sampled over the full ${stream} stream. Each trial times 14 edits and matches the expected desktop pixels. The Electron frame observer is enabled only for trials that show an Electron frame percentile. CPU covers the Span process tree and excludes the external desktop observer and display server.`);
-  if (followingObservers) {
+  if (!el8 && (following || followingObservers) && report.trials.every(({ typing }) => typing.stages?.length)) {
     console.log('\n### Slowest desktop edit in each trial\n');
-    printTable(['Trial', 'Observer', 'Edit', 'Previous input gap (ms)', 'Input event (ms)', 'Animation callback (ms)',
-      'Electron pixels (ms)', 'Previous desktop capture starts (ms)', 'Matching desktop capture starts (ms)',
-      'Desktop pixels (ms)'], report.trials.map(({ typing }, index) => {
+    printTable(['Trial', compareObservers ? 'Observer' : 'Build', 'Edit', 'Previous input gap (ms)', 'Input event (ms)',
+      'Animation callback (ms)', 'Electron pixels (ms)', 'Previous desktop capture starts (ms)',
+      'Previous desktop capture ends (ms)', 'Matching desktop capture starts (ms)', 'Desktop pixels (ms)'],
+    report.trials.map(({ label, typing }, index) => {
       const slowest = typing.stages.reduce((slowest, stage) => stage.desktopMs > slowest.desktopMs ? stage : slowest);
-      return [index + 1, typing.observation, typing.stages.indexOf(slowest) + 1,
+      return [index + 1, compareObservers ? typing.observation : label, typing.stages.indexOf(slowest) + 1,
         ...[slowest.inputSpacingMs, slowest.inputMs, slowest.animationFrameMs, slowest.electronMs,
-          slowest.previousDesktopCaptureStartMs, slowest.desktopCaptureStartMs, slowest.desktopMs]
+          slowest.previousDesktopCaptureStartMs, slowest.previousDesktopCaptureFinishMs,
+          slowest.desktopCaptureStartMs, slowest.desktopMs]
           .map(value => value?.toFixed(2) ?? '—')];
     }));
     console.log('All stage times start at input dispatch. With 14 edits, nearest-rank P95 selects the slowest edit. Electron and desktop use independent pixel observers, whose notification and capture timing can differ.');
-    console.log('The first matching capture completes at the desktop pixel time. Its start and the preceding capture show the sampling interval. Use the desktop-only trials as the resource baseline for the Electron frame subscription.');
+    console.log('The first matching capture completes at the desktop pixel time. The preceding capture’s end separates time spent sampling that image from the gap before the matching capture. The actual presentation time is not directly observed.');
+    if (followingObservers) console.log('Use the desktop-only trials as the resource baseline for the Electron frame subscription.');
   }
 } else if (platform === 'markdown-revisit') {
   const trials = report.trials.filter(trial => trial.workload === 'revisit' && trial.processTree);

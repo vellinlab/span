@@ -457,8 +457,11 @@ async function observeWindowsDraft(app, area) {
       assert.ok(Number.isFinite(desktopPaint.shownAt) && desktopPaint.frame === expected && desktopPaint.changes > 0,
         `Windows desktop did not paint ${value}: ${JSON.stringify({ initial, expected, ...desktopPaint })}`);
       assert.ok(desktopPaint.shownAt >= Math.floor(sample.sentAt), 'The Windows desktop frame must follow the input.');
-      assert.ok(Number.isFinite(desktopPaint.captureStartedAt) && desktopPaint.captureStartedAt <= desktopPaint.shownAt &&
-        (desktopPaint.previousCaptureStartedAt === null || desktopPaint.previousCaptureStartedAt <= desktopPaint.captureStartedAt),
+      const { previousCaptureStartedAt, previousCaptureFinishedAt, captureStartedAt, shownAt } = desktopPaint;
+      const previousCaptureOrdered = (previousCaptureStartedAt === null && previousCaptureFinishedAt === null) ||
+        (Number.isFinite(previousCaptureStartedAt) && Number.isFinite(previousCaptureFinishedAt) &&
+          previousCaptureStartedAt <= previousCaptureFinishedAt && previousCaptureFinishedAt <= captureStartedAt);
+      assert.ok(Number.isFinite(captureStartedAt) && captureStartedAt <= shownAt && previousCaptureOrdered,
         'Capture timestamps must follow the desktop observer’s sampling order.');
       return { ...sample, desktopPaint };
     },
@@ -570,13 +573,14 @@ async function prepareInputSampling(app, page, composer, area, desktop, measureE
       const shownAt = desktopPaint?.shownAt ?? desktopPaints?.edits[index].shownAt;
       if (desktop) assert.ok(Number.isFinite(shownAt) && shownAt >= Math.floor(sentAt),
         'The correct desktop pixels must appear after the edit was sent.');
-      const { captureStartedAt, previousCaptureStartedAt } = desktopPaint ?? {};
+      const { captureStartedAt, previousCaptureStartedAt, previousCaptureFinishedAt } = desktopPaint ?? {};
       return {
         inputSpacingMs: index ? sentAt - samples[index - 1].sentAt : undefined,
         inputMs: receivedAt - sentAt,
         animationFrameMs: frameRequestedAt - sentAt,
         electronMs: latency,
         previousDesktopCaptureStartMs: previousCaptureStartedAt == null ? undefined : previousCaptureStartedAt - sentAt,
+        previousDesktopCaptureFinishMs: previousCaptureFinishedAt == null ? undefined : previousCaptureFinishedAt - sentAt,
         desktopCaptureStartMs: captureStartedAt === undefined ? undefined : captureStartedAt - sentAt,
         desktopMs: shownAt === undefined ? undefined : shownAt - sentAt,
       };
