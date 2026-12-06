@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { AgentMemberList, AgentStatus, memberName } from './agent-members.jsx';
 import { sessionKey } from './agent.js';
@@ -336,7 +336,7 @@ function SubagentTranscript({ panel, delegation, scroll, showLatest, onScrollPos
   </>;
 }
 
-function DiffPanel({ panel }) {
+const DiffPanel = memo(function DiffPanel({ panel }) {
   const files = useRef(null);
   if (panel.change) return <PatchView files={panel.change.files ?? []} text={panel.change.text} />;
   const result = panel.result;
@@ -353,7 +353,7 @@ function DiffPanel({ panel }) {
     </section>}
     {result && !result.patch && !untracked && !result.mayBeTruncated && <p>工作区没有 Git 改动。</p>}
   </div>;
-}
+});
 
 const mcpAuthentication = {
   unknown: '登录状态未知', unsupported: '不支持登录', required: '未登录', token: 'Token 鉴权', oauth: 'OAuth 鉴权',
