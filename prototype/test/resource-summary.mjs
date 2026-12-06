@@ -30,21 +30,21 @@ if (platform === 'startup') {
   const linux = report.platform === 'linux';
   const desktop = linux ? 'EL8' : 'Windows';
   const memoryColumns = linux ? ['Tree RSS (MiB)', 'Tree PSS (MiB)', 'Tree private dirty (MiB)']
-    : ['Chromium working set (MiB)', 'Chromium private bytes (MiB)'];
+    : ['Tree working set (MiB)', 'Tree private bytes (MiB)'];
   console.log(`## ${desktop} empty conversation startup\n`);
   console.log(`Preview \`${report.candidateCommit}\`, renderer baseline \`${report.baselineCommit}\`. Both builds use the same packaged desktop runtime.\n`);
   printTable(['Trial', 'Build', ...(linux ? ['First on new X11 display'] : []), 'First paint (ms)', 'Ready observed (ms)',
-    'Renderer CPU (ms)', ...(linux ? ['Tree CPU (ms)'] : []), 'Renderer heap used (MiB)', ...memoryColumns], report.trials.map((trial, index) => {
+    'Renderer CPU (ms)', 'Tree CPU (ms)', 'Renderer heap used (MiB)', ...memoryColumns], report.trials.map((trial, index) => {
     const tree = trial.startupTree;
     const memory = linux ? [tree.Rss, tree.Pss, tree.Private_Dirty]
-      : ['workingSetKiB', 'privateKiB'].map(field => trial.chromiumProcesses.reduce((total, process) => total + process[field], 0));
+      : [tree.workingSetKiB, tree.privateKiB];
     return [index + 1, trial.label, ...(linux ? [trial.firstOnDisplay ? 'Yes' : 'No'] : []),
       trial.firstContentfulPaintMs.toFixed(1), trial.readyObservedMs.toFixed(1), trial.rendererReady.cpuMs.toFixed(1),
-      ...(linux ? [tree.tree_cpu_ms.toFixed(1)] : []), mib(trial.rendererReady.usedHeapBytes / 1024),
+      (linux ? tree.tree_cpu_ms : tree.cpuMs).toFixed(1), mib(trial.rendererReady.usedHeapBytes / 1024),
       ...memory.map(value => Number.isFinite(value) ? mib(value) : '—')];
   }));
-  console.log('Paint and readiness use the renderer navigation clock. Memory is sampled after readiness.');
-  if (!linux) console.log('Windows memory covers the processes returned by Electron, excluding the Rust service and Agent subprocess.');
+  console.log('Paint and readiness use the renderer navigation clock. The startup snapshot sums memory and accumulated CPU time across the sampled process tree after readiness.');
+  if (!linux) console.log('Windows working set counts shared pages in each process. Private bytes measures private committed memory.');
 } else if (platform === 'el8') {
   console.log(`## EL8 scroll and resize with terminal output\n\n${report.runner}\n`);
   console.log(`Preview commit \`${report.candidate_commit}\`, compared with ${report.baseline}.\n`);
