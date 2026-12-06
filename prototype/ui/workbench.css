@@ -2423,21 +2423,18 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .usage-panel dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 3px 16px; }
 .usage-panel :is(dl, dd, p), .agent-groups p { margin: 0; }
 .agent-panel[data-kind="usage"] header { gap: 4px; }
-#usage-context-panel { width: min(100%, 264px); }
-#usage-context-panel .agent-panel-content { padding: 8px 12px 10px; line-height: 18px; }
-#usage-context-panel .usage-group { gap: 8px; }
+#usage-context-panel { width: min(100%, 224px); }
+#usage-context-panel > header { padding-block: 2px; }
+#usage-context-panel .agent-panel-content { padding: 6px 10px 8px; line-height: 18px; }
 #usage-context-panel .quota-heading { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; }
 #usage-context-panel .quota-label { color: var(--accent); font-weight: 600; }
 #usage-context-panel [data-near-limit="true"] .quota-label { color: #e0c78c; }
 #usage-context-panel .usage-value { color: var(--secondary); text-align: end; }
-#usage-context-panel dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 70px), 1fr)); gap: 6px 8px; }
-#usage-context-panel dl > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
-#usage-context-panel dt { font-size: var(--text-meta); }
-#usage-context-panel :is(.usage-value, dd) { white-space: normal; overflow-wrap: anywhere; }
+#usage-context-panel .usage-value { white-space: normal; overflow-wrap: anywhere; }
 @container conversation (max-height: 180px) {
   .composer-wrap:not(:has(> .approval)) #usage-context-panel {
     /* Leave room for the toolbar below the popover, even in a shorter viewport. */
-    --context-panel-height: min(102px, 100cqb - 62px);
+    --context-panel-height: min(76px, 100cqb - 62px);
     inset-block-end: min(5px, 100% - 8px - var(--context-panel-height));
     max-height: max(100% - 10px, var(--context-panel-height));
   }
@@ -2445,7 +2442,6 @@ button.transcript-jump:is(:hover, :focus-visible) {
   #usage-context-panel > header .icon-button { width: 22px; height: 22px; }
   #usage-context-panel .agent-panel-content { padding: 2px 8px 6px; line-height: 16px; }
   #usage-context-panel .quota { gap: 2px; }
-  #usage-context-panel dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 60px), 1fr)); }
 }
 #usage-account-panel > header .panel-meta { margin-inline: 3px 0; }
 #usage-account-panel > header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
