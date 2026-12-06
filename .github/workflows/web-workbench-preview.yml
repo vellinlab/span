@@ -14,6 +14,11 @@ on:
       - 'packaging/test-responses-gateway.py'
       - '.github/workflows/web-workbench-preview.yml'
   workflow_dispatch:
+    inputs:
+      wrapped_code:
+        description: Include the wrapped code resize comparison
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -122,7 +127,7 @@ jobs:
           cp -a "$source_dir/prototype/dist" "$artifacts/output-baseline/resources/app/"
           printf '%s\n' "$baseline" > "$artifacts/output-baseline-commit.txt"
       - name: Prepare the baseline for wrapped code resizing
-        if: github.head_ref == 'codex/measure-wrapped-code-layout'
+        if: github.head_ref == 'codex/measure-wrapped-code-layout' || inputs.wrapped_code
         run: bash prototype/test/build-wrapped-code-baseline.sh /tmp/span-workbench-artifacts/linux /tmp/span-workbench-artifacts/wrapped-code-baseline
       - name: Prepare the baseline renderers for streaming, startup and terminal output
         run: |
@@ -249,7 +254,7 @@ jobs:
 
   windows:
     runs-on: windows-2025
-    timeout-minutes: ${{ github.head_ref == 'codex/measure-wrapped-code-layout' && 32 || 25 }}
+    timeout-minutes: ${{ (github.head_ref == 'codex/measure-wrapped-code-layout' || inputs.wrapped_code) && 32 || 25 }}
     defaults:
       run:
         shell: bash
@@ -286,7 +291,7 @@ jobs:
           cmp preview/span-preview.exe verified-preview/preview/span-preview.exe
           diff -qr preview/resources/app verified-preview/preview/resources/app
       - name: Compare wrapped code while resizing the Windows preview
-        if: github.head_ref == 'codex/measure-wrapped-code-layout'
+        if: github.head_ref == 'codex/measure-wrapped-code-layout' || inputs.wrapped_code
         timeout-minutes: 6
         run: |
           bash prototype/test/build-wrapped-code-baseline.sh "$PWD/verified-preview/preview" "$PWD/wrapped-code-baseline"
