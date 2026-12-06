@@ -12,6 +12,36 @@ const OUTPUT_BATCH_MS = 64;
 const HIDDEN_OUTPUT_BATCH_MS = 160;
 const INPUT_PRIORITY_MS = 140;
 
+const stableRowRenderer = Symbol('stableRowRenderer');
+
+function replaceChangedTerminalRow(...nodes) {
+  let current = this.firstChild;
+  for (const node of nodes) {
+    if (!current?.isEqualNode(node)) {
+      Element.prototype.replaceChildren.call(this, ...nodes);
+      return;
+    }
+    current = current.nextSibling;
+  }
+  if (current) Element.prototype.replaceChildren.call(this, ...nodes);
+}
+
+function keepUnchangedTerminalRows(renderer) {
+  const rows = renderer?._rowElements;
+  const render = renderer?.renderRows;
+  if (!Array.isArray(rows) || typeof render !== 'function' || renderer[stableRowRenderer]) return;
+  // xterm 6 builds passive spans for each row. Let it compute every paint and
+  // keep the current children only when the new row has the same DOM content.
+  renderer[stableRowRenderer] = true;
+  renderer.renderRows = function(start, end) {
+    for (let index = Math.max(0, start); index <= end && index < rows.length; index++) {
+      const row = rows[index];
+      if (row.replaceChildren !== replaceChangedTerminalRow) row.replaceChildren = replaceChangedTerminalRow;
+    }
+    return render.call(this, start, end);
+  };
+}
+
 function dockGeometry(panel) {
   const style = getComputedStyle(panel);
   return {
@@ -166,6 +196,8 @@ export const TerminalPanel = memo(function TerminalPanel({
       if (!fitPending) fit.fit();
     };
     const renderService = terminal._core?._renderService;
+    const keepDomRows = () => keepUnchangedTerminalRows(renderService?._renderer?.value);
+    keepDomRows();
     const viewport = terminal._core?._viewport;
     let syncViewport;
     let viewportSyncDeferred = false;
@@ -232,6 +264,7 @@ export const TerminalPanel = memo(function TerminalPanel({
           terminal.loadAddon(webgl);
         } catch {
           webgl.dispose();
+          keepDomRows();
           return;
         }
         host.dataset.renderer = 'webgl';
@@ -240,6 +273,7 @@ export const TerminalPanel = memo(function TerminalPanel({
         webgl.onContextLoss(() => {
           webgl.dispose();
           host.dataset.renderer = 'dom';
+          keepDomRows();
           fitWhenVisible();
         });
       }).catch(() => {
