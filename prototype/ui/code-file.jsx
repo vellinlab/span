@@ -107,13 +107,13 @@ function layoutCode(tree, text, wrap) {
     const rows = splitSourceLines(tree ? tree.children : [{ type: 'text', value: text }]);
     if (rows.length > 1 && !rows.at(-1).children.length) rows.pop();
     const content = [];
-    for (const [index, { children, ending }] of rows.entries()) {
+    rows.forEach(({ children, ending }, index) => {
       content.push(<span key={index} className="code-line" data-line={index + 1}
         style={{ '--continuation-indent': `${indentationColumns(sourceLines[index] ?? '')}ch` }}>
         <span>{renderTokens({ type: 'root', children })}</span>
       </span>);
       if (ending) content.push(ending);
-    }
+    });
     return {
       style: { tabSize, '--line-number-width': `${String(rows.length).length}ch` },
       content: <code>{content}</code>,
