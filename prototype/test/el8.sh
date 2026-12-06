@@ -31,9 +31,14 @@ test "$(stat -c '%U:%G:%a' /usr/libexec/span-web-preview/chrome-sandbox)" = root
 test_password="$(openssl rand -hex 32)"
 useradd --create-home --password "$(openssl passwd -6 "$test_password")" span-preview-ci
 unset test_password
-runuser -u span-preview-ci -- env -u SPAN_TEST_SSH_ALIAS SPAN_TEST_SANDBOX=1 \
-    dbus-run-session -- /artifacts/node prototype/test/smoke.mjs /usr/bin/span-web-preview
-cp /tmp/span-preview-rpmbuild/RPMS/x86_64/span-web-preview-*.rpm /artifacts/
+installed_result=0
+if runuser -u span-preview-ci -- env -u SPAN_TEST_SSH_ALIAS SPAN_TEST_SANDBOX=1 \
+    dbus-run-session -- /artifacts/node prototype/test/smoke.mjs /usr/bin/span-web-preview; then
+    cp /tmp/span-preview-rpmbuild/RPMS/x86_64/span-web-preview-*.rpm /artifacts/
+else
+    installed_result=$?
+    printf 'EL8 installed smoke test exited with %s. Continuing desktop measurements.\n' "$installed_result" >&2
+fi
 
 wrapped_result=0
 if [[ -x /artifacts/wrapped-code-baseline/span-preview ]]; then
@@ -183,7 +188,7 @@ SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffini
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/process-history-baseline/span-preview /artifacts/el8-process-history \
     --process-history --same-process-history-layout | tee /artifacts/process-history.json || result=$?
-if ((result == 0 && acp_result == 0)); then
+if ((installed_result == 0 && result == 0 && acp_result == 0)); then
     tar -czf /artifacts/span-web-el8-x86_64.tar.gz -C /artifacts linux
 fi
 if ((result == 0)); then result=$resource_result; fi
@@ -195,5 +200,6 @@ SPAN_TEST_DISPLAY_PID="$display_pid" python3.9 prototype/test/benchmark.py --sid
 python3.9 prototype/test/benchmark.py --catalog /artifacts/catalog-benchmark.json || result=$?
 bash prototype/test/backend.sh "$fixture" || result=$?
 bash prototype/test/pi-backend.sh "$fixture" || result=$?
+if ((installed_result != 0)); then exit "$installed_result"; fi
 if ((acp_result != 0)); then exit "$acp_result"; fi
 exit "$result"
