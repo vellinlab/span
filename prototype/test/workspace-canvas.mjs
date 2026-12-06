@@ -748,6 +748,15 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const [firstColumnEnd, secondColumnEnd] = await wordColumns();
   assert.ok(Math.abs(firstColumnEnd - firstColumnStart) <= 1 && secondColumnStart - secondColumnEnd >= 24,
     'Keyboard scrolling keeps the first Word table column visible while later columns move.');
+  assert.ok(await wordTable.evaluate(scroll => {
+    const style = getComputedStyle(scroll);
+    const offset = parseFloat(style.outlineOffset);
+    const outset = offset + parseFloat(style.outlineWidth);
+    const table = scroll.getBoundingClientRect();
+    const reader = scroll.closest('.preview-content').getBoundingClientRect();
+    return scroll.matches(':focus-visible') && style.outlineStyle !== 'none' && offset >= 0 && outset > 0 &&
+      table.left - outset >= reader.left && table.right + outset <= reader.right;
+  }), 'The keyboard focus outline surrounds the scrolled Word table without overlapping its sticky cells.');
   await captureZoomed('-word-table-scrolled-125');
   await wordTable.evaluate(scroll => { scroll.scrollLeft = 0; scroll.blur(); });
   await captureZoomed('-word-table-125');

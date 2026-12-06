@@ -766,6 +766,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .code-card pre { margin: 0; padding: 10px 12px; overflow: auto; font-size: var(--text-meta); }
 :is(.table-scroll, .code-card pre) { overscroll-behavior-inline: contain; scrollbar-width: thin; }
 :is(.table-scroll, .code-card pre):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.table-scroll:focus-visible { outline-offset: 1px; }
 @media (forced-colors: none) {
   :is(.table-scroll, .code-card pre),
   .preview-content[data-kind="image"],
