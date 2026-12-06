@@ -2107,7 +2107,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   for (let step = 0; step < 3; step++) await page.keyboard.press('ArrowUp');
   const folderToRestore = subfolders.at(-4);
   await page.waitForFunction(name => document.activeElement.getAttribute('aria-label') === name, folderToRestore);
-  const folderPosition = () => focusedFolder.evaluate(button => {
+  const folderPosition = (folder = focusedFolder) => folder.evaluate(button => {
     const list = button.closest('.file-list');
     return { top: list.scrollTop, inset: button.offsetTop - list.scrollTop };
   });
@@ -2119,6 +2119,23 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.waitForFunction(name => document.activeElement.getAttribute('aria-label') === name, folderToRestore);
   assert.deepEqual(await folderPosition(), openingPosition, 'Returning to the parent preserves the folder position and focus.');
   await captureZoomed('-workspace-folder-return');
+
+  const sidebarTools = sidebar.getByRole('navigation', { name: '工作台面板' });
+  const fileFolder = sidebar.getByRole('button', { name: folderToRestore, exact: true });
+  await sidebarTools.getByRole('button', { name: '会话', exact: true }).press('Enter');
+  await fileList.waitFor({ state: 'detached' });
+  await sidebarTools.getByRole('button', { name: '文件', exact: true }).press('Enter');
+  assert.deepEqual(await folderPosition(fileFolder), openingPosition, 'Returning from conversations restores the file list position.');
+
+  await page.getByRole('button', { name: '收起侧栏', exact: true }).press('Enter');
+  await fileList.waitFor({ state: 'detached' });
+  await mkdir(join(workspace, parentWithManyFolders, '00-新增归档'));
+  await page.getByRole('button', { name: '展开侧栏', exact: true }).press('Enter');
+  await page.waitForFunction(count => Number(document.querySelector('.file-list')?.dataset.items) === count, subfolders.length + 1);
+  const refreshedPosition = await folderPosition(fileFolder);
+  assert.ok(refreshedPosition.top > openingPosition.top && refreshedPosition.inset === openingPosition.inset,
+    'Expanding the sidebar refreshes the directory and keeps the same folder at the same screen position.');
+
   await parentFolder.press('Enter');
   await page.waitForFunction(name => document.activeElement.getAttribute('aria-label') === name, parentWithManyFolders);
 

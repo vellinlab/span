@@ -160,6 +160,7 @@ function App() {
   const rememberBeforePreviewResize = useRef(null);
   const catalogScroll = useRef({ scope: '', top: 0 });
   const searchScroll = useRef({ scope: '', top: 0 });
+  const fileScroll = useRef({ scope: '', top: 0 });
   const readingViews = useRef(new Map());
   const previewScope = useRef(0);
   const pendingPreview = useRef();
@@ -289,15 +290,17 @@ function App() {
   }, [move, report]);
 
   useEffect(() => {
-    if (tab !== 'files' || !config || config.ssh) return;
+    if (!sidebarOpen || tab !== 'files' || !config || config.ssh) return;
     let active = true;
     window.span.request('files.list', { cwd: config.cwd, path: directory }).then(files => {
-      if (active) setEntries(files);
+      if (!active) return;
+      setEntries(previous => previous.length === files.length && previous.every((entry, index) =>
+        entry.name === files[index].name && entry.directory === files[index].directory) ? previous : files);
     }).catch(error => {
       if (active) report(error);
     });
     return () => { active = false; };
-  }, [tab, config, directory, directoryRevision, report]);
+  }, [sidebarOpen, tab, config, directory, directoryRevision, report]);
 
   useLayoutEffect(() => {
     if (!directoryFocus.current) return;
@@ -630,6 +633,7 @@ function App() {
     dismissPreview();
     directoryTrail.current = [];
     returnFolder.current = null;
+    fileScroll.current = { scope: '', top: 0 };
     setEntries([]);
     setDirectory('');
     closePanel({ restoreFocus: false });
@@ -1420,7 +1424,7 @@ function App() {
           ? <div className="file-directory file-directory-status" ref={directoryLabel} tabIndex={-1}>仅支持预览本地文件</div>
           : <WorkspaceFiles key={directoryPath} entries={entries} cwd={cwd} directory={directory} parent={parentDirectory}
             directoryTitle={directoryTitle} directoryPath={directoryPath} parentTitle={parentDirectoryTitle} labelRef={directoryLabel}
-            returnFolder={returnFolder}
+            returnFolder={returnFolder} scrollPosition={fileScroll}
             currentPath={currentWorkspaceFile}
             chooseWorkspace={running || !config ? undefined : openWorkspacePicker}
             openingFile={openingFile}
