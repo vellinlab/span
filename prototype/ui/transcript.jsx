@@ -278,13 +278,17 @@ const TranscriptRow = memo(function TranscriptRow({
   openArtifact, canPreviewArtifact, openImage, canOpenSession,
   streaming, following, scroll, outputPositions, awaiting, inTurnProcess,
 }) {
-  if (row.kind === 'user') return <div className="user-message" data-attachment-only={(!row.text && !row.queued) || undefined}>
-    {row.attachments?.length && row.text ? <span>{row.text}</span> : row.text}
-    {row.queued && row.queued !== 'delivered' && <small className="queued-input">
+  if (row.kind === 'user') {
+    const queued = row.queued && row.queued !== 'delivered';
+    const message = <div className="user-message">{row.text}{queued && <small className="queued-input">
       {row.queued === 'cancelled' ? '已取消排队' : '等待当前任务结束'}
-    </small>}{Boolean(row.attachments?.length) && <ArtifactList artifacts={row.attachments} openArtifact={openArtifact}
-      openImage={openImage} label="已发送的附件" />}
-  </div>;
+    </small>}</div>;
+    if (!row.attachments?.length) return message;
+    return <div className="user-message-group">
+      <ArtifactList artifacts={row.attachments} openArtifact={openArtifact} openImage={openImage} label="已发送的附件" />
+      {(row.text || queued) && message}
+    </div>;
+  }
   if (row.kind === 'message') return <div className={row.phase === 'commentary' || row.phase === 'partial' ? 'agent-commentary' : 'agent-reply'}>
     <StreamingMarkdown text={row.text} streaming={streaming} following={following} scroll={scroll} />
   </div>;
