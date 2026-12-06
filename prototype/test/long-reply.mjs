@@ -3,9 +3,9 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,7 @@ const [candidate, baseline, screenshot] = process.argv.slice(2).filter(arg => !a
 const linux = process.platform === 'linux';
 const windows = process.platform === 'win32';
 const compareFullWindowDrag = process.argv.includes('--compare-full-window-drag');
+const compareNativeResize = process.argv.includes('--compare-native-resize');
 const deviceScaleFactor = Number(process.env.SPAN_TEST_DEVICE_SCALE ?? 1);
 const lastFragment = `追加记录 ${following ? '160' : '040'}。继续核对正在生成的结果。`;
 
@@ -106,7 +107,7 @@ async function checkSidebarReflow(app, page, transcript, latest, tailInView) {
   }), 'Resizing while following should keep the final text visible.');
 }
 
-async function checkWindowReflow(app, page, transcript, latest, tailInView) {
+async function checkWindowReflow(app, page, transcript, latest, tailInView, resizeVariant) {
   const setWidth = async width => {
     await app.evaluate(({ BrowserWindow }, width) => {
       const window = BrowserWindow.getAllWindows()[0];
@@ -233,6 +234,14 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
   await setWidth(880);
   await placeInTimeline(passage, 8);
   await latest.waitFor();
+  if (resizeVariant) {
+    const style = await passage.evaluate(element => {
+      const row = getComputedStyle(element.closest('.message'));
+      return { translated: row.transform !== 'none', top: parseFloat(row.top), zIndex: row.zIndex };
+    });
+    if (resizeVariant === 'baseline') assert.ok(style.translated && style.top === 0);
+    else assert.ok(!style.translated && style.top > 0 && style.zIndex === '0');
+  }
   const before = await measure();
   await capture('wide');
   const narrowTiming = await resize(-145);
@@ -1094,7 +1103,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
   }
 }
 
-async function check(binary, label, trial) {
+async function check(binary, label, trial, resizeVariant) {
   const currentProcessLayout = label === 'candidate' || sameProcessHistoryLayout || compareHistoryObservers;
   const profile = await mkdtemp(join(tmpdir(), 'span-long-reply-'));
   let app;
@@ -1390,8 +1399,8 @@ async function check(binary, label, trial) {
       await firstLink.dispose();
     }
     let windowResize;
-    if (!following && !grouped && label === 'candidate' && trial === 0) {
-      windowResize = await checkWindowReflow(app, page, transcript, latest, tailInView);
+    if (resizeVariant || (!following && !grouped && label === 'candidate' && trial === 0)) {
+      windowResize = await checkWindowReflow(app, page, transcript, latest, tailInView, resizeVariant);
       await checkSidebarReflow(app, page, transcript, latest, tailInView);
     }
     const link = transcript.getByRole('link', { name: '复核链接' });
@@ -1423,7 +1432,33 @@ async function check(binary, label, trial) {
   }
 }
 
-const trials = [];
+async function compareNativeResizeVariants() {
+  assert.ok(windows && baseline && deviceScaleFactor === 1 && !compareFullWindowDrag,
+    'Pass a Windows preview executable and the baseline renderer directory at 100% zoom.');
+  const runtime = await realpath(candidate);
+  const referenceRenderer = await realpath(baseline);
+  const appDir = join(dirname(runtime), 'resources', 'app');
+  const renderer = join(appDir, 'dist');
+  const saved = await mkdtemp(join(appDir, '.native-resize-'));
+  const candidateRenderer = join(saved, 'dist');
+  const trials = [];
+  await rename(renderer, candidateRenderer);
+  try {
+    for (const [index, variant] of ['baseline', 'candidate', 'candidate', 'baseline'].entries()) {
+      await rm(renderer, { recursive: true, force: true });
+      await cp(variant === 'baseline' ? referenceRenderer : candidateRenderer, renderer, { recursive: true });
+      // Both builds must satisfy today's transcript checks before recording their resize comparison.
+      trials.push({ ...await check(runtime, 'candidate', index, variant), label: variant });
+    }
+  } finally {
+    await rm(renderer, { recursive: true, force: true });
+    await rename(candidateRenderer, renderer);
+    await rm(saved, { recursive: true });
+  }
+  return trials;
+}
+
+const trials = compareNativeResize ? await compareNativeResizeVariants() : [];
 const alternate = following || grouped || toolOutput || streamedReasoning;
 async function checkBaseline(trial) {
   // The refresh comparison uses two builds with the same UI, including its accessibility names.
@@ -1433,7 +1468,7 @@ async function checkBaseline(trial) {
 }
 if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
 const compare = Boolean(baseline || compareHistoryObservers);
-for (let trial = 0; trial < (compare ? 2 : 1); trial++) {
+for (let trial = 0; !compareNativeResize && trial < (compare ? 2 : 1); trial++) {
   if (compare && (!alternate || trial === 0)) trials.push(await checkBaseline(trial));
   trials.push(await check(candidate, 'candidate', trial));
   if (compare && alternate && trial === 1) trials.push(await checkBaseline(trial));
@@ -1442,8 +1477,20 @@ const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-fo
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
   reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
   compareHistoryObservers ? 'process-history-observers' : processHistory ? 'process-history' :
-  following ? 'following-reply' : undefined;
+  following ? 'following-reply' : compareNativeResize ? 'native-transcript-resize' : undefined;
 console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, trials }, null, 2));
+if (compareNativeResize) {
+  for (const scene of ['reflow', 'centered']) {
+    const reference = trials[0].windowResize[scene].finalMove;
+    for (const trial of trials) {
+      const result = trial.windowResize[scene].finalMove;
+      assert.equal(result.samples.length, 20);
+      assert.equal(result.expected, reference.expected, `The ${scene} desktop pixels must match across trials.`);
+      assert.equal(result.nativeWidth, reference.nativeWidth);
+      assert.equal(result.beforeRelease.desktop, result.samples.length, 'Every frame must paint before mouse release.');
+    }
+  }
+}
 if (compareReasoningRefresh) {
   const original = trials.filter(trial => trial.label === 'baseline');
   const batched = trials.filter(trial => trial.label === 'candidate');

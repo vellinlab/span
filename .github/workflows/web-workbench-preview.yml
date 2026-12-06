@@ -218,7 +218,7 @@ jobs:
 
   windows:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: ${{ github.ref_name == 'codex/measure-transcript-row-offsets' && 40 || 25 }}
     defaults:
       run:
         shell: bash
@@ -365,6 +365,20 @@ jobs:
         if: ${{ !cancelled() && (steps.desktop_checks.outcome == 'success' || steps.desktop_checks.outcome == 'failure') }}
         timeout-minutes: 3
         run: node prototype/test/scroll-windows.mjs "$PWD/verified-preview/preview/span-preview.exe" "$PWD/windows-workbench-scroll.json"
+      - name: Compare native Windows resizing with positioned transcript rows
+        if: ${{ !cancelled() && github.ref_name == 'codex/measure-transcript-row-offsets' && steps.desktop_checks.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          baseline=db4b51dba48e6cac48ed8666bc4756d80d71eab2
+          git fetch --no-tags --depth=1 origin "$baseline"
+          source_dir=$(mktemp -d "$PWD/prototype/.ci-row-offsets.XXXXXX")
+          trap 'rm -rf -- "$source_dir"' EXIT
+          git archive "$baseline" prototype | tar -x -C "$source_dir"
+          cmp prototype/package-lock.json "$source_dir/prototype/package-lock.json"
+          npm --prefix "$source_dir/prototype" run build
+          printf 'baseline=%s\ncandidate=%s\n' "$baseline" "$(git rev-parse HEAD)" > windows-workbench-row-offsets-commits.txt
+          node prototype/test/long-reply.mjs "$PWD/verified-preview/preview/span-preview.exe" \
+            "$source_dir/prototype/dist" --compare-native-resize > windows-workbench-row-offsets.json
       - name: Summarize Windows resource measurements
         if: ${{ !cancelled() && steps.wheel_comparison.outcome == 'success' }}
         continue-on-error: true
@@ -409,4 +423,6 @@ jobs:
             windows-workbench-following-reply.json
             windows-workbench-streaming-output.json
             windows-workbench-scroll.json
+            windows-workbench-row-offsets.json
+            windows-workbench-row-offsets-commits.txt
           if-no-files-found: warn

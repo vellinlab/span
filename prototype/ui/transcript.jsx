@@ -849,7 +849,7 @@ export const Transcript = memo(function Transcript({
           const streaming = row.kind === 'message' && !row.final && row.turnId === activeTurnId && Boolean(activeTurnId);
           return <div className="message" key={item.key} data-index={item.index} data-kind={row.kind} data-empty={!show}
             data-grouped={show && groupDepth > 0 || undefined}
-            ref={virtual.measureElement} style={{ transform: `translateY(${item.start}px)`, '--depth': depth }}>
+            ref={virtual.measureElement} style={{ top: item.start, zIndex: 0, '--depth': depth }}>
             {show && (row.kind === 'activity-group' || row.kind === 'turn-process' ? <ActivityGroup group={row} open={openGroups.has(row.key)}
               toggle={toggleGroup} releaseAnchor={releaseGroupAnchor} />
               : <TranscriptRow row={row} activePlan={activePlan} awaiting={row.final ? undefined : waiting?.get(row.key)}
