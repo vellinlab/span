@@ -146,6 +146,7 @@ public sealed class SpanResources : IDisposable {
                 var tree = Descendants(root);
                 var readings = new Dictionary<int, ProcessReading>();
                 long workingSet = 0;
+                long mainWorkingSet = 0, rendererWorkingSet = 0;
                 int processes = 0;
                 int rejectedStaleLineage = 0;
                 double? mainCpuMs = null;
@@ -175,8 +176,14 @@ public sealed class SpanResources : IDisposable {
                     var reading = entry.Value;
                     workingSet += reading.WorkingSet;
                     observedCpu[Tuple.Create(entry.Key, reading.Created)] = reading.CpuMs;
-                    if (entry.Key == root) mainCpuMs = reading.CpuMs;
-                    if (entry.Key == renderer) rendererCpuMs = reading.CpuMs;
+                    if (entry.Key == root) {
+                        mainCpuMs = reading.CpuMs;
+                        mainWorkingSet = reading.WorkingSet;
+                    }
+                    if (entry.Key == renderer) {
+                        rendererCpuMs = reading.CpuMs;
+                        rendererWorkingSet = reading.WorkingSet;
+                    }
                     processes++;
                 }
                 if (!mainCpuMs.HasValue) throw new InvalidOperationException("Span exited during process-tree sampling.");
@@ -185,6 +192,7 @@ public sealed class SpanResources : IDisposable {
                 double cpuMs = 0;
                 foreach (double value in observedCpu.Values) cpuMs += value;
                 samples.Add(new { elapsedMs, workingSetKiB = workingSet / 1024,
+                    mainWorkingSetKiB = mainWorkingSet / 1024, rendererWorkingSetKiB = rendererWorkingSet / 1024,
                     cpuMs, mainCpuMs, rendererCpuMs, processes, rejectedStaleLineage,
                     unavailable = tree.Count - processes - rejectedStaleLineage });
                 ready.Set();

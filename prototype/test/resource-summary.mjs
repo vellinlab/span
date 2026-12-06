@@ -17,6 +17,15 @@ function memoryByRole(total, roles) {
   return [...known, total - known.reduce((sum, value) => sum + value, 0)];
 }
 
+function printWindowsWorkingSetRoles(trials) {
+  const rows = trials.flatMap(([label, tree]) => Object.entries(tree.workingSetByRoleKiB ?? {})
+    .map(([rank, roles]) => [label, rank.toUpperCase(), mib(roles.main), mib(roles.renderer), mib(roles.other)]));
+  if (!rows.length) return;
+  console.log('\n### Process contributions to the tree working-set percentiles\n');
+  printTable(['Trial', 'Tree working-set rank', 'Main (MiB)', 'Active renderer (MiB)', 'Other processes (MiB)'], rows);
+  console.log('Each row uses the same whole-tree samples as the reported percentile. P50 averages both middle samples when the count is even.');
+}
+
 if (platform === 'el8') {
   console.log(`## EL8 scroll and resize with terminal output\n\n${report.runner}\n`);
   console.log(`Preview commit \`${report.candidate_commit}\`, compared with ${report.baseline}.\n`);
@@ -88,6 +97,7 @@ if (platform === 'el8') {
       `${trial.matched}/${trial.samples.length}`, trial.exactPixelP95Ms];
   }));
   console.log('The working set sums observed processes, counting shared pages for each process. CPU can undercount short-lived processes. Paint timing uses matched desktop pixels. See the Windows verification reports for raw samples.');
+  printWindowsWorkingSetRoles(report.trials.map((trial, index) => [index + 1, trial.resourceUsage.scrollWithTerminalOutput]));
 } else if (platform === 'windows-process-history' || platform === 'el8-process-history') {
   const el8 = platform === 'el8-process-history';
   const desktop = el8 ? 'EL8' : 'Windows';
@@ -132,7 +142,8 @@ if (platform === 'el8') {
   printTable(['Scene', 'Final viewport width (CSS px)', 'Live drags', 'Desktop captures', 'Correct frames before release', 'Native client width P95 (ms)',
     'Renderer viewport P95 (ms)', 'Exact desktop paint P95 (ms)', 'Slowest exact desktop paint (ms)'], rows);
   console.log('Full-window dragging is enabled for the measurements. Intervals start at the final mouse movement. Each drag holds the mouse for 250 ms and reaches the calibrated native client width and desktop pixels. See the Windows verification reports for individual samples.');
-  const resources = measurements.filter(({ finalMove }) => finalMove.processTree)
+  const resourceMeasurements = measurements.filter(({ finalMove }) => finalMove.processTree);
+  const resources = resourceMeasurements
     .map(({ label, finalMove: { processTree } }) => [
       label, mib(processTree.workingSetKiB.p50), mib(processTree.workingSetKiB.p95), processTree.cpuTreeMs.toFixed(1),
       processTree.cpuPercentOfOneCore.toFixed(2), processTree.nativeRendererCpuMs.toFixed(1), processTree.sampleCount,
@@ -142,6 +153,7 @@ if (platform === 'el8') {
     printTable(['Scene', 'Working set P50 (MiB)', 'Working set P95 (MiB)', 'Tree CPU (ms)', 'CPU (% of one core)',
       'Renderer CPU (ms)', 'Working set samples'], resources);
     console.log('Resource samples span the repeated drags and their starting-position resets. The working set sums per-process resident pages. CPU can undercount short-lived processes.');
+    printWindowsWorkingSetRoles(resourceMeasurements.map(({ label, finalMove }) => [label, finalMove.processTree]));
   }
 } else {
   throw new Error(`Unknown resource report platform ${platform}`);
