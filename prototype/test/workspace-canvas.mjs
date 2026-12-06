@@ -1239,6 +1239,17 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     window.webContents.setZoomFactor(1.25);
   }, codeWindowSize);
   await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
+  assert.deepEqual(await fileList.evaluate(list => ({
+    width: getComputedStyle(list, '::-webkit-scrollbar').width,
+    endButtons: getComputedStyle(list, '::-webkit-scrollbar-button').display,
+  })), { width: '8px', endButtons: 'none' }, 'The workspace file list uses the workbench scrollbar at 125%.');
+  if (screenshot && await fileList.evaluate(list => list.scrollHeight > list.clientHeight)) {
+    await page.mouse.move(0, 0);
+    await captureZoomed('-workspace-file-list-125');
+    const nativeFileScrollbar = await page.addStyleTag({ content: '.file-list { scrollbar-width: thin; }' });
+    try { await captureZoomed('-workspace-file-list-before-125'); }
+    finally { await nativeFileScrollbar.evaluate(element => element.remove()); }
+  }
   await grip.dblclick();
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, codePaneWidth);
   await source.evaluate(code => {
