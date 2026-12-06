@@ -1517,8 +1517,12 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.keyboard.press('Enter');
   await tabPicker.waitFor({ state: 'hidden' });
   assert.equal(await editor.inputValue(), edited);
-  const canvasModeLabels = () => mode.locator('button > span').evaluateAll(labels =>
+  const canvasModeLabels = () => mode.locator('button > span, .canvas-current-mode').evaluateAll(labels =>
     labels.filter(label => label.getClientRects().length).map(label => label.textContent));
+  const modeTargets = () => mode.getByRole('button').evaluateAll(buttons => buttons.map(button => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return { x, y, width, height, reachable: button.contains(document.elementFromPoint(x + width / 2, y + height / 2)) };
+  }));
   const statusFits = () => preview.locator('.canvas-save-status').evaluate(status => {
     const toolbar = status.closest('.canvas-toolbar');
     const group = toolbar.querySelector('.canvas-mode-switch').getBoundingClientRect();
@@ -1529,9 +1533,13 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   });
   assert.deepEqual(await canvasModeLabels(), ['编辑'], 'The narrow saved Canvas identifies its current mode.');
   assert.ok(await statusFits(), 'The saved status stays readable beside the mode without a second save control.');
+  const editTargets = await modeTargets();
+  assert.equal(editTargets.length, 2);
+  assert.ok(editTargets.every(target => target.reachable));
   await previewMode.press('Enter');
   assert.deepEqual(await canvasModeLabels(), ['预览']);
   assert.ok(await statusFits());
+  assert.deepEqual(await modeTargets(), editTargets, 'The two compact mode targets stay in place when the selection changes.');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(width => Math.abs(innerWidth - width / 1.25) <= 2, standardWidth);
   assert.deepEqual(await canvasModeLabels(), ['预览']);
@@ -1552,9 +1560,12 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   }), 'A clipped inactive tab keeps the beginning, full extension and unsaved marker even without an overflow picker.');
   await captureZoomed('-workspace-canvas-saved-toolbar-125');
   if (screenshot) {
-    const iconOnly = await page.addStyleTag({ content: '.canvas-mode-switch button > span { display: none; }' });
+    const previousMode = await page.addStyleTag({ content: `
+      .canvas-toolbar:not([data-naming]) .canvas-current-mode { display: none; }
+      .canvas-toolbar:not([data-naming]) .canvas-mode-switch button[aria-pressed="true"] > span { display: inline; }
+    ` });
     try { await captureZoomed('-workspace-canvas-saved-toolbar-before-125'); }
-    finally { await iconOnly.evaluate(element => element.remove()); }
+    finally { await previousMode.evaluate(element => element.remove()); }
   }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
