@@ -2451,7 +2451,9 @@ try {
   await context.getByText('剩余 73%', { exact: true }).waitFor();
   assert.equal(await contextRing.getAttribute('aria-description'), '剩余 73%');
   assert.equal(await context.getByRole('region', { name: '账号额度', exact: true }).count(), 0);
-  assert.equal(await context.getByRole('heading', { name: '会话用量' }).count(), 0);
+  assert.equal(await context.getByRole('region', { name: '会话用量', exact: true }).count(), 0);
+  assert.equal(await context.getByRole('region', { name: '最近一次用量', exact: true }).count(), 0);
+  assert.equal(await context.locator('dl').count(), 0);
   const contextMeter = context.getByRole('progressbar', { name: '上下文', exact: true });
   assert.deepEqual(await contextMeter.evaluate(meter => [meter.value, meter.max]), [73, 100]);
   assert.equal(await contextMeter.getAttribute('aria-valuetext'), '剩余 73%');
@@ -2468,39 +2470,25 @@ try {
     const meter = rect(panel.querySelector('progress'));
     const close = panel.querySelector('header > button');
     const button = rect(close);
-    const stats = [...panel.querySelector('.usage-group dl').children];
     return {
-      fits: Math.abs(frame.width - Math.min(form.width, 264)) <= 1 && frame.left >= form.left - 1
-        && frame.right <= form.right + 1 && frame.top >= conversation.top && frame.bottom <= bottomLimit
-        && body.scrollWidth === body.clientWidth,
+      withinComposer: Math.abs(frame.width - Math.min(form.width, 224)) <= 1 && frame.left >= form.left - 1
+        && frame.right <= form.right + 1 && frame.top >= conversation.top && frame.bottom <= bottomLimit,
+      fitsHeight: frame.height <= 76,
+      withoutOverflow: body.scrollWidth === body.clientWidth && body.scrollHeight === body.clientHeight,
       inline: Math.abs(remaining.top - amount.top) <= 1 && remaining.right < amount.left,
       summaryVisible: Math.min(remaining.top, amount.top) >= viewport.top && meter.bottom <= viewport.bottom + 0.5,
-      statsVisible: stats.every(item => rect(item).top >= viewport.top && rect(item).bottom <= viewport.bottom + 0.5),
       reachable: close.contains(document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)),
-      columns: new Set(stats.map(item => Math.round(rect(item).left))).size,
     };
   }, compact);
-  const readableContext = { fits: true, inline: true, summaryVisible: true, statsVisible: true, reachable: true, columns: 3 };
-  assert.deepEqual(await contextLayout(), readableContext);
+  const readableContext = { withinComposer: true, fitsHeight: true, withoutOverflow: true, inline: true, summaryVisible: true, reachable: true };
   await captureZoomedWindow(page, '-context-remaining');
+  assert.deepEqual(await contextLayout(), readableContext);
   for (const zoom of [1.25, 2]) {
     await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom);
     await page.waitForFunction(({ width, zoom }) => Math.abs(innerWidth * zoom - width) <= 2, { width: originalWidth, zoom });
-    assert.deepEqual(await contextLayout(zoom === 2), readableContext,
-      `Context summary, token totals and dismissal fit at ${zoom * 100}% zoom.`);
     await captureZoomedWindow(page, `-context-remaining-${zoom * 100}`, frame => checkQuotaFill(contextMeter, 73, frame));
-    if (screenshot && zoom === 2) {
-      const previousContextLayout = await page.addStyleTag({ content: `
-        .composer-wrap #usage-context-panel { inset-block-end: 5px !important; max-height: min(100% - 10px, 55vh) !important; }
-        #usage-context-panel dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 70px), 1fr)); }
-      ` });
-      try {
-        assert.equal((await contextLayout()).statsVisible, false);
-        await captureZoomedWindow(page, '-context-remaining-before-200');
-      } finally {
-        await previousContextLayout.evaluate(element => element.remove());
-      }
-    }
+    assert.deepEqual(await contextLayout(zoom === 2), readableContext,
+      `The complete context meter and its close button fit at ${zoom * 100}% zoom.`);
   }
   await context.getByRole('button', { name: '关闭面板' }).press('Escape');
   await context.waitFor({ state: 'detached' });
@@ -2546,6 +2534,7 @@ try {
   await sessionUsage.getByText('140 / 512', { exact: true }).waitFor();
   assert.deepEqual(await sessionUsage.getByRole('progressbar', { name: '上下文', exact: true })
     .evaluate(meter => [meter.value, meter.max]), [140, 512]);
+  assert.deepEqual((await sessionUsage.locator('dt').allTextContents()).slice(0, 3), ['总计', '输入', '输出']);
   await accountUsage.getByText('剩余 76%', { exact: true }).waitFor();
   const weekly = accountUsage.getByRole('progressbar', { name: /项目共享额度与连续交付窗口 · 每周$/ });
   const specificQuota = accountUsage.locator('.quota-disclosure > summary');
@@ -3586,8 +3575,17 @@ try {
   const attach = page.getByRole('button', { name: '添加本机文件', exact: true });
   const draftFiles = page.getByRole('list', { name: '待发送的附件' });
   const fileName = '会话交接记录.txt';
+  const settingsName = 'settings.json';
+  const previewSettingsName = `预览附件 · ${settingsName}`;
   const imageName = '会话窗口示意.png';
   const previewImageName = '预览图片 · ' + imageName;
+  const checkSettingsPreview = async button => {
+    await button.press('Enter');
+    await preview.locator('.code-file .hljs-attr').filter({ hasText: /^"workspace"$/ }).waitFor();
+    await preview.getByRole('button', { name: '关闭预览', exact: true }).press('Escape');
+    await preview.waitFor({ state: 'detached' });
+    assert.ok(await button.evaluate(element => element === document.activeElement));
+  };
   if (process.env.SPAN_TEST_SSH_ALIAS) {
     assert.equal(await attach.count(), 0);
   } else {
@@ -3665,6 +3663,11 @@ try {
     await retryScreenshot.waitFor();
     assert.equal(await composer.inputValue(), retryDraft);
     if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-composer-files.png') });
+    const { cwd } = await page.evaluate(() => window.span.workspace());
+    await pick([join(cwd, settingsName)]);
+    await checkSettingsPreview(draftFiles.getByRole('button', { name: previewSettingsName, exact: true }));
+    assert.equal(await draftFiles.getByRole('button', { name: `预览附件 · ${fileName}`, exact: true }).count(), 0);
+    assert.equal(await composer.inputValue(), retryDraft);
   }
   await composer.press('Enter');
   await page.getByRole('alert').getByText('模拟发送失败，请重试。', { exact: true }).waitFor();
@@ -3680,6 +3683,7 @@ try {
     await sentFiles.getByRole('button', { name: '预览图片 · 截图 2.png', exact: true }).waitFor();
     const sentImage = sentFiles.getByRole('button', { name: previewImageName, exact: true });
     await sentImage.waitFor();
+    await checkSettingsPreview(sentFiles.getByRole('button', { name: previewSettingsName, exact: true }));
     const attachmentsAlignWithPrompt = () => sentFiles.evaluate((list, draft) => {
       const prompt = list.nextElementSibling;
       if (prompt?.textContent !== draft) return false;
@@ -4013,8 +4017,13 @@ try {
     await runtime.press('Enter');
     await quickModel.press('Enter');
     await page.keyboard.press('Home');
-    for (let index = 0; index < 3; index++) await page.keyboard.press('ArrowDown');
-    assert.ok(await longModelChoice.evaluate(option => option === document.activeElement));
+    await page.keyboard.type('Long');
+    assert.ok(await longModelChoice.evaluate(option => {
+      const bounds = option.getBoundingClientRect();
+      const list = option.parentElement.getBoundingClientRect();
+      return option === document.activeElement && bounds.top >= list.top && bounds.bottom <= list.bottom + 1;
+    }), 'Typing a model name fragment reveals the matching option in the 200% list.');
+    assert.equal(await longModelChoice.getAttribute('aria-selected'), 'false', 'Typing moves focus without changing the model.');
     await page.keyboard.press('Enter');
     assert.equal(await quickModel.getAttribute('aria-description'), longModelName);
     await quickModel.press('Enter');
