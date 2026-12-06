@@ -14,7 +14,8 @@ import { watchPiTeamTranscript } from '../ui/pi-teams.js';
 import { rememberWorkspace, savedSession, startupWorkspace } from '../ui/recent-workspaces.js';
 import { indexOutput, indexText, LINES_PER_PAGE, readOutputRange, readTextPage, textPageLine } from '../ui/text-pages.js';
 import { activityFailurePreview, applyTimeline, delegatedMembers, groupedTimelineLayout, hasReasoningSection, historyRows,
-  itemKey, mergeHistory, sameTranscriptRows, timelineLayout, turnReasoning, turnReasoningRows, visibleRow } from '../ui/timeline.js';
+  isLongReplyDelta, itemKey, longReplyLength, mergeHistory, sameTranscriptRows, timelineLayout, turnReasoning,
+  turnReasoningRows, visibleRow } from '../ui/timeline.js';
 import { workspacePathKey } from '../ui/workspace-path.js';
 import { mergeAccountQuota, mostUsedPlanLimit } from '../ui/usage.js';
 
@@ -1136,6 +1137,22 @@ test('older pages preserve mounted rows and ignore copies of optimistic or rende
   assert.deepEqual(merged, [earlier[0], rendered, pending]);
   assert.equal(merged[1], rendered);
   assert.equal(merged[2], pending);
+});
+
+test('stream batching follows the current reply fragment and stops at completion', () => {
+  const delta = text => ({ kind: 'delta', delta: { kind: 'message', id: 'answer', turnId: 'live', text } });
+  const earlier = delta('x'.repeat(longReplyLength - 1));
+  const short = applyTimeline([], [earlier]);
+  assert.equal(isLongReplyDelta(short, earlier.delta), false);
+  const long = applyTimeline(short, [delta('x')]);
+  assert.equal(isLongReplyDelta(long, earlier.delta), true);
+  const tool = { kind: 'item', final: true, item: { kind: 'tool', id: 'tool', turnId: 'live' } };
+  const continued = applyTimeline(long, [tool, delta('continued')]);
+  assert.equal(isLongReplyDelta(continued, earlier.delta), false);
+  const finished = applyTimeline(long, [{ kind: 'item', final: true, item: {
+    ...earlier.delta, text: `${earlier.delta.text}x`,
+  } }]);
+  assert.equal(isLongReplyDelta(finished, earlier.delta), false);
 });
 
 test('replaying saved turns can still reconcile a pending message with its saved copy', () => {

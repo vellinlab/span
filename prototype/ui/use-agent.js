@@ -3,7 +3,7 @@ import { createAgent, mergeSessions, mergeStartupSessions, sessionKey } from './
 import { reconcileRoster, recordRosterUpdate, updateRoster } from './delegation.js';
 import { attachmentArtifacts } from './file-references.js';
 import { rememberWorkspace, savedSession } from './recent-workspaces.js';
-import { applyTimeline, historyRows, mergeHistory } from './timeline.js';
+import { applyTimeline, historyRows, isLongReplyDelta, mergeHistory, streamRefreshMs } from './timeline.js';
 import { mergeAccountQuota } from './usage.js';
 import { observeWindowHidden } from './window-visibility.js';
 
@@ -11,7 +11,6 @@ const PAGE_SIZE = 20;
 const RESTORE_LOOKAHEAD = 3;
 const TIMELINE_EVENT_LIMIT = 128;
 const TIMELINE_TEXT_LIMIT = 64 * 1024;
-const REASONING_REFRESH_MS = 80;
 
 export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest, suspendTimeline }) {
   const [api, setApi] = useState(null);
@@ -54,8 +53,8 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
   const rosterRefresh = useRef(null);
   const queue = useRef({ events: [], characters: 0 });
   const frame = useRef(0);
-  const reasoningTimer = useRef(0);
-  const reasoningPublication = useRef(null);
+  const streamTimer = useRef(0);
+  const streamPublication = useRef(null);
   const bufferedRows = useRef(rows);
   const publicationPaused = useRef(false);
   const cancelRows = useCallback(() => {
@@ -63,9 +62,9 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
       cancelAnimationFrame(frame.current);
       frame.current = 0;
     }
-    if (reasoningTimer.current) {
-      clearTimeout(reasoningTimer.current);
-      reasoningTimer.current = 0;
+    if (streamTimer.current) {
+      clearTimeout(streamTimer.current);
+      streamTimer.current = 0;
     }
   }, []);
   const updateRows = useCallback(update => {
@@ -73,14 +72,17 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
     const pending = queue.current;
     if (pending.events.length) {
       const last = pending.events.at(-1);
-      if (!publicationPaused.current && last.kind === 'delta' && last.delta.kind === 'reasoning') {
-        const { turnId, id, section } = last.delta;
-        reasoningPublication.current = { turnId, id, section, time: performance.now() };
-      } else {
-        reasoningPublication.current = null;
-      }
+      const delta = last.kind === 'delta' ? last.delta : undefined;
+      const time = delta && !publicationPaused.current ? performance.now() : undefined;
       queue.current = { events: [], characters: 0 };
       bufferedRows.current = applyTimeline(bufferedRows.current, pending.events);
+      if (time !== undefined && (delta.kind === 'reasoning' ||
+        (delta.kind === 'message' && isLongReplyDelta(bufferedRows.current, delta)))) {
+        const { kind, turnId, id, section } = delta;
+        streamPublication.current = { kind, turnId, id, section, time };
+      } else {
+        streamPublication.current = null;
+      }
     }
     if (update) bufferedRows.current = update(bufferedRows.current);
     if (!publicationPaused.current) publishRows(bufferedRows.current);
@@ -96,7 +98,7 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
       const paused = covered || windowHidden;
       if (paused === publicationPaused.current) return;
       publicationPaused.current = paused;
-      reasoningPublication.current = null;
+      streamPublication.current = null;
       // Commit the previous batch. Revealing the conversation also publishes it.
       updateRows();
     }
@@ -118,7 +120,7 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
     rosterRefresh.current = null;
     jumpToLatest.current = true;
     cancelRows();
-    reasoningPublication.current = null;
+    streamPublication.current = null;
     queue.current = { events: [], characters: 0 };
     // A covered view may defer streaming updates, but it must release the previous session.
     const empty = [];
@@ -213,14 +215,15 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
         if (event.kind === 'delta' && typeof event.delta.text === 'string') pending.characters += event.delta.text.length;
         if (!publicationPaused.current) {
           if (frame.current) break;
-          const last = reasoningPublication.current;
-          const delta = event.kind === 'delta' && event.delta.kind === 'reasoning' ? event.delta : null;
-          const continuing = last && delta && delta.turnId === last.turnId && delta.id === last.id && delta.section === last.section;
-          const remaining = continuing ? last.time + REASONING_REFRESH_MS - performance.now() : 0;
+          const last = streamPublication.current;
+          const delta = event.kind === 'delta' ? event.delta : null;
+          const continuing = last && delta?.kind === last.kind && delta.turnId === last.turnId &&
+            delta.id === last.id && delta.section === last.section;
+          const remaining = continuing ? last.time + streamRefreshMs - performance.now() : 0;
           // A new step or another timeline event flushes the queued fragments on the next frame.
           if (remaining > 0 && pending.events.length < TIMELINE_EVENT_LIMIT && pending.characters < TIMELINE_TEXT_LIMIT) {
-            if (!reasoningTimer.current) reasoningTimer.current = setTimeout(() => {
-              reasoningTimer.current = 0;
+            if (!streamTimer.current) streamTimer.current = setTimeout(() => {
+              streamTimer.current = 0;
               frame.current = requestAnimationFrame(flushFrame);
             }, remaining);
           } else {
@@ -244,6 +247,7 @@ export function useAgent(config, { report, clearError, adoptDraft, jumpToLatest,
         if (event.run.error) report(new Error(event.run.error));
         break;
       case 'interaction':
+        if (queue.current.events.length) updateRows();
         setRequests(previous => [...previous.filter(request => request.id !== event.request.id), event.request]);
         break;
       case 'interactionResolved':
