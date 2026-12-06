@@ -1275,7 +1275,13 @@ async function check(binary, label, trial) {
       assert.ok(Math.abs(position - 28) <= 2, `Expected to start reading the reply at 28 pixels, observed ${position}.`);
     }
     const firstLink = following ? await transcript.getByRole('link', { name: '复核链接' }).elementHandle() : undefined;
-    if (following) await transcript.getByText('查看[后补引用][later]的链接。', { exact: true }).waitFor();
+    let originalParagraphs;
+    const paragraphs = heading.locator('xpath=..').locator(':scope > p');
+    if (following) {
+      await transcript.getByText('查看[后补引用][later]的链接。', { exact: true }).waitFor();
+      originalParagraphs = (await paragraphs.allTextContents()).slice(0, -1);
+      assert.equal(originalParagraphs.length, 145);
+    }
 
     const observation = await heading.evaluateHandle(element => {
       const parent = element.closest('.prose');
@@ -1391,6 +1397,10 @@ async function check(binary, label, trial) {
       await tailInView();
       assert.equal(await transcript.getByRole('link', { name: '后补引用' }).getAttribute('href'),
         'https://example.com/span/reference');
+      const completed = await paragraphs.allTextContents();
+      assert.deepEqual(completed.slice(0, 145), originalParagraphs, 'Stable Markdown keeps every original paragraph in order.');
+      assert.deepEqual(completed.slice(146, -1), Array.from({ length: 160 }, (_, index) =>
+        `追加记录 ${String(index + 1).padStart(3, '0')}。继续核对正在生成的结果。`));
       assert.ok(await firstLink.evaluate(element => element.isConnected));
       await firstLink.dispose();
     }
@@ -1438,10 +1448,12 @@ async function checkBaseline(trial) {
 }
 if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
 const compare = Boolean(baseline || compareHistoryObservers);
-for (let trial = 0; trial < (compare ? 2 : 1); trial++) {
-  if (compare && (!alternate || trial === 0)) trials.push(await checkBaseline(trial));
+const pairs = following ? 4 : 2;
+for (let trial = 0; trial < (compare ? pairs : 1); trial++) {
+  const baselineFirst = !alternate || trial % 2 === 0;
+  if (compare && baselineFirst) trials.push(await checkBaseline(trial));
   trials.push(await check(candidate, 'candidate', trial));
-  if (compare && alternate && trial === 1) trials.push(await checkBaseline(trial));
+  if (compare && !baselineFirst) trials.push(await checkBaseline(trial));
 }
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
