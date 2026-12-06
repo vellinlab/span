@@ -3680,6 +3680,15 @@ try {
     await sentFiles.getByRole('button', { name: '预览图片 · 截图 2.png', exact: true }).waitFor();
     const sentImage = sentFiles.getByRole('button', { name: previewImageName, exact: true });
     await sentImage.waitFor();
+    const attachmentsAlignWithPrompt = () => sentFiles.evaluate((list, draft) => {
+      const prompt = list.nextElementSibling;
+      if (prompt?.textContent !== draft) return false;
+      const files = list.getBoundingClientRect();
+      const message = prompt.getBoundingClientRect();
+      return files.bottom + 4 <= message.top && Math.abs(files.right - message.right) <= 1 &&
+        message.width < files.width && list.scrollWidth <= list.clientWidth;
+    }, retryDraft);
+    assert.ok(await attachmentsAlignWithPrompt(), 'The sent attachments align above the shorter text bubble.');
     assert.equal(await transcript.getByText('Span 附件路径', { exact: false }).count(), 0);
     assert.equal(await draftFiles.count(), 0);
     const previousSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
@@ -3873,6 +3882,7 @@ try {
       await oldSidebar.evaluate(element => element.remove());
     }
     assert.deepEqual(await splitColumns(), compactColumns);
+    assert.ok(await attachmentsAlignWithPrompt(), 'At 125% in split view, the attachments stay aligned above the text bubble.');
     await captureZoomedWindow(page, '-split-view-125');
     await runtime.press('Enter');
     await quickModel.press('Enter');
