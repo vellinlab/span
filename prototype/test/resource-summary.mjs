@@ -28,22 +28,28 @@ function printWindowsWorkingSetRoles(trials) {
 
 if (platform === 'startup') {
   const linux = report.platform === 'linux';
+  const fullTree = linux || report.trials.every(trial => trial.startupTree);
   const desktop = linux ? 'EL8' : 'Windows';
   const memoryColumns = linux ? ['Tree RSS (MiB)', 'Tree PSS (MiB)', 'Tree private dirty (MiB)']
-    : ['Tree working set (MiB)', 'Tree private bytes (MiB)'];
+    : ['working set', 'private bytes'].map(field => `${fullTree ? 'Tree' : 'Chromium'} ${field} (MiB)`);
   console.log(`## ${desktop} empty conversation startup\n`);
   console.log(`Preview \`${report.candidateCommit}\`, renderer baseline \`${report.baselineCommit}\`. Both builds use the same packaged desktop runtime.\n`);
   printTable(['Trial', 'Build', ...(linux ? ['First on new X11 display'] : []), 'First paint (ms)', 'Ready observed (ms)',
-    'Renderer CPU (ms)', 'Tree CPU (ms)', 'Renderer heap used (MiB)', ...memoryColumns], report.trials.map((trial, index) => {
+    'Renderer CPU (ms)', ...(fullTree ? ['Tree CPU (ms)'] : []),
+    'Renderer heap used (MiB)', ...memoryColumns], report.trials.map((trial, index) => {
     const tree = trial.startupTree;
     const memory = linux ? [tree.Rss, tree.Pss, tree.Private_Dirty]
-      : [tree.workingSetKiB, tree.privateKiB];
+      : fullTree ? [tree.workingSetKiB, tree.privateKiB]
+      : ['workingSetKiB', 'privateKiB'].map(field => trial.chromiumProcesses.reduce((total, process) => total + process[field], 0));
+    const treeCpu = linux ? tree.tree_cpu_ms : tree?.cpuMs;
     return [index + 1, trial.label, ...(linux ? [trial.firstOnDisplay ? 'Yes' : 'No'] : []),
       trial.firstContentfulPaintMs.toFixed(1), trial.readyObservedMs.toFixed(1), trial.rendererReady.cpuMs.toFixed(1),
-      (linux ? tree.tree_cpu_ms : tree.cpuMs).toFixed(1), mib(trial.rendererReady.usedHeapBytes / 1024),
+      ...(fullTree ? [treeCpu.toFixed(1)] : []), mib(trial.rendererReady.usedHeapBytes / 1024),
       ...memory.map(value => Number.isFinite(value) ? mib(value) : '—')];
   }));
-  console.log('Paint and readiness use the renderer navigation clock. The startup snapshot sums memory and accumulated CPU time across the sampled process tree after readiness.');
+  console.log('Paint and readiness use the renderer navigation clock. Memory is sampled after readiness.');
+  if (fullTree) console.log('Tree CPU sums the accumulated CPU time of the sampled processes.');
+  if (!fullTree) console.log('This Windows report contains memory samples from Electron’s Chromium processes.');
   if (!linux) console.log('Windows working set counts shared pages in each process. Private bytes measures private committed memory.');
 } else if (platform === 'el8') {
   console.log(`## EL8 scroll and resize with terminal output\n\n${report.runner}\n`);
