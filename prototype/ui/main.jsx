@@ -126,6 +126,7 @@ function App() {
   const refreshDirectory = useCallback(() => setDirectoryRevision(value => value + 1), []);
   const canvas = useCanvas(refreshDirectory);
   const activeCanvas = canvas.tabs.find(tab => tab.id === preview?.canvasId);
+  const closingCanvas = Boolean(activeCanvas && canvas.closePrompt === activeCanvas.id);
   const previewTabId = activeCanvas?.id ?? preview?.pinnedId;
   const tabPosition = canvas.position;
   const workspaceCanvases = useMemo(() => canvas.tabs.filter(tab => tab.workspace === config?.cwd), [canvas.tabs, config?.cwd]);
@@ -1259,6 +1260,8 @@ function App() {
     : `${cwd.replace(/\/$/, '')}/${directory}` : cwd;
   const parentDirectory = directory.slice(0, Math.max(0, directorySeparator));
   const parentDirectoryTitle = parentDirectory ? parentDirectory.slice(parentDirectory.lastIndexOf('/') + 1) : directoryName(cwd);
+  const visibleFile = preview?.parked ? null : activeCanvas ?? preview;
+  const currentWorkspaceFile = visibleFile?.root === cwd ? visibleFile?.path : undefined;
   const previewPath = activeCanvas?.name || preview?.path;
   const previewSeparator = previewPath?.lastIndexOf('/') ?? -1;
   const previewName = previewPath?.slice(previewSeparator + 1);
@@ -1408,7 +1411,7 @@ function App() {
           : <WorkspaceFiles key={directoryPath} entries={entries} cwd={cwd} directory={directory} parent={parentDirectory}
             directoryTitle={directoryTitle} directoryPath={directoryPath} parentTitle={parentDirectoryTitle} labelRef={directoryLabel}
             returnFolder={returnFolder}
-            preview={activeCanvas ? { ...preview, root: activeCanvas.root, path: activeCanvas.path } : preview}
+            currentPath={currentWorkspaceFile}
             chooseWorkspace={running || !config ? undefined : openWorkspacePicker}
             openingFile={openingFile}
             openDirectory={openDirectory} openFile={readPreview} />)}
@@ -1597,8 +1600,8 @@ function App() {
             onScroll={documentScroll ? undefined : rememberPreviewScroll} onCopy={wrapCode ? copyWrappedCode : undefined}>
             {activeCanvas ? <CanvasEditor tab={activeCanvas} position={canvas.position(activeCanvas.id)}
               update={canvas.update} save={canvas.save} parked={Boolean(preview.parked)}
-              closing={canvas.closePrompt === activeCanvas.id} cancelClose={() => canvas.setClosePrompt(null)}
-              discard={() => closePreview(true)} />
+              cancelClose={closingCanvas ? () => canvas.setClosePrompt(null) : undefined}
+              discard={closingCanvas ? () => closePreview(true) : undefined} />
               : preview.kind === 'image' ? preview.imageError ? <p role="status">无法显示这张图片。</p>
               : !preview.parked && <PreviewImage name={preview.path} blob={preview.blob} scale={imageScale} onLoad={event => {
                 const image = event.currentTarget;

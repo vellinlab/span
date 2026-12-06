@@ -176,6 +176,100 @@ async function verifyCanvasDraftIsolation(page, editor, rename) {
   }
 }
 
+async function verifyComposerIsolation(page, currentFile, otherFile, editor, mode) {
+  const session = await page.context().newCDPSession(page);
+  const collect = async () => (await session.send('Profiler.takePreciseCoverage')).result;
+  await session.send('Debugger.enable');
+  await session.send('Profiler.enable');
+  await session.send('Profiler.startPreciseCoverage', { callCount: true });
+  try {
+    await otherFile.focus();
+    await currentFile.focus();
+    await mode.getByRole('button', { name: '预览', exact: true }).click();
+    await mode.getByRole('button', { name: '编辑', exact: true }).click();
+    const canvasDraft = await editor.inputValue();
+    const bundle = (await collect()).find(script => /\/assets\/index-[^/]+\.js$/.test(script.url));
+    assert.ok(bundle, 'Moving file focus and changing Canvas mode execute the packaged workbench.');
+    const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: bundle.scriptId });
+    const renderOffset = (marker, name) => {
+      const match = marker.exec(scriptSource);
+      assert.ok(match, `Locate ${name} in the packaged workbench.`);
+      const [render] = bundle.functions.map(fn => fn.ranges[0])
+        .filter(range => range.count > 0 && range.startOffset <= match.index && range.endOffset > match.index)
+        .sort((a, b) => a.endOffset - a.startOffset - (b.endOffset - b.startOffset));
+      assert.ok(render, `The setup renders ${name}.`);
+      return render.startOffset;
+    };
+    const fileList = renderOffset(/className:\s*["']side-list file-list["']/, 'the file list');
+    const canvas = renderOffset(/className:\s*["']canvas-editor["']/, 'the Canvas editor');
+
+    const composer = page.getByRole('textbox', { name: '消息', exact: true });
+    const draft = await composer.inputValue();
+    await composer.press('Control+End');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await collect();
+    const suffix = ' workspace review';
+    await composer.pressSequentially(suffix);
+    assert.equal(await composer.inputValue(), draft + suffix);
+    assert.equal(await editor.inputValue(), canvasDraft);
+    assert.equal(await currentFile.getAttribute('aria-current'), 'true');
+    const edits = (await collect()).find(script => script.scriptId === bundle.scriptId);
+    assert.ok(edits, 'Record packaged workbench calls from the composer input.');
+    const count = offset => edits.functions.find(fn => fn.ranges[0].startOffset === offset)?.ranges[0].count ?? 0;
+    assert.equal(count(fileList), 0, 'Typing beside an open Canvas keeps the file list unchanged.');
+    assert.equal(count(canvas), 0, 'Typing beside an open Canvas keeps the editor unchanged.');
+    await composer.fill(draft);
+    await editor.focus();
+    console.log(`Verified ${suffix.length} composer input events with no file list or Canvas editor renders.`);
+  } finally {
+    await session.send('Profiler.stopPreciseCoverage');
+    await session.detach();
+  }
+}
+
+async function verifyPdfComposerIsolation(page, open, firstPage) {
+  const session = await page.context().newCDPSession(page);
+  const collect = async () => (await session.send('Profiler.takePreciseCoverage')).result;
+  await session.send('Debugger.enable');
+  await session.send('Profiler.enable');
+  await session.send('Profiler.startPreciseCoverage', { callCount: true });
+  try {
+    await open();
+    await firstPage.waitFor();
+    const pdf = (await collect()).find(script => /\/assets\/pdf-preview-[^/]+\.js$/.test(script.url));
+    assert.ok(pdf, 'Opening the PDF executes the packaged preview.');
+    const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: pdf.scriptId });
+    const marker = /className:\s*["']pdf-preview["']/.exec(scriptSource);
+    assert.ok(marker, 'Locate the PDF component in the packaged preview.');
+    const [render] = pdf.functions.map(fn => fn.ranges[0])
+      .filter(range => range.count > 0 && range.startOffset <= marker.index && range.endOffset > marker.index)
+      .sort((a, b) => a.endOffset - a.startOffset - (b.endOffset - b.startOffset));
+    assert.ok(render, 'The initial PDF page renders the component.');
+
+    const composer = page.getByRole('textbox', { name: '消息', exact: true });
+    const draft = await composer.inputValue();
+    await composer.press('Control+End');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const raster = () => firstPage.evaluate(canvas => [canvas.width, canvas.height, canvas.closest('.pdf-page').scrollTop]);
+    const displayed = await raster();
+    await collect();
+    const suffix = ' review document';
+    await composer.pressSequentially(suffix);
+    assert.equal(await composer.inputValue(), draft + suffix);
+    assert.deepEqual(await raster(), displayed, 'The same PDF page and scroll position remain visible.');
+    const edits = await collect();
+    assert.ok(edits.some(script => /\/assets\/index-[^/]+\.js$/.test(script.url)), 'Record the composer input calls.');
+    const calls = edits.find(script => script.scriptId === pdf.scriptId)?.functions
+      .find(fn => fn.ranges[0].startOffset === render.startOffset)?.ranges[0].count ?? 0;
+    assert.equal(calls, 0, 'Conversation edits leave the PDF component idle.');
+    await composer.fill(draft);
+    console.log(`Verified ${suffix.length} composer input events with ${calls} PDF preview renders.`);
+  } finally {
+    await session.send('Profiler.stopPreciseCoverage');
+    await session.detach();
+  }
+}
+
 async function verifyWrappedCodeReuse(page, show, resume) {
   const session = await page.context().newCDPSession(page);
   const collect = async () => (await session.send('Profiler.takePreciseCoverage')).result;
@@ -363,11 +457,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     ]);
     return cmap.byteLength > 1024 && font.byteLength > 1024;
   }));
-  await open('报告.pdf');
+  const firstPage = preview.locator('canvas[aria-label="PDF 第 1 页"]');
+  await verifyPdfComposerIsolation(page, () => open('报告.pdf'), firstPage);
   const windowWidth = await page.evaluate(() => innerWidth);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
-  const firstPage = preview.locator('canvas[aria-label="PDF 第 1 页"]');
   await firstPage.waitFor();
   const iconShapes = new Set();
   for (const [filename, type] of Object.entries({
@@ -1267,6 +1361,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const previewMode = mode.getByRole('button', { name: '预览', exact: true });
   await editor.waitFor();
   assert.equal(await editor.inputValue(), script);
+  await verifyComposerIsolation(page, sidebar.getByRole('button', { name: 'runner.js', exact: true }),
+    sidebar.getByRole('button', { name: 'release-check.js', exact: true }), editor, mode);
   const editorType = () => editor.evaluate(element => {
     const { fontFamily, fontSize, lineHeight } = getComputedStyle(element);
     const text = document.createElement('canvas').getContext('2d');
@@ -1485,9 +1581,16 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.keyboard.press('ArrowLeft');
   assert.ok(await focused(runnerTab), 'Left reveals the preceding tab at 125% zoom.');
   assert.ok(await runnerTab.evaluate(tab => {
-    const { x, y, width, height } = tab.getBoundingClientRect();
-    return tab.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-  }), 'The focused tab is visible inside the scrolling strip.');
+    const strip = tab.parentElement.getBoundingClientRect();
+    const bounds = tab.getBoundingClientRect();
+    const label = tab.querySelector('.file-reference-name');
+    const prefix = label.firstElementChild;
+    const extension = document.createRange();
+    extension.selectNode(label.lastChild);
+    return tab.matches(':focus-visible') && bounds.left >= strip.left - 1 && bounds.right <= strip.right + 1 &&
+      prefix.textContent === 'runner' && prefix.scrollWidth <= prefix.clientWidth && label.lastChild.textContent === '.js' &&
+      extension.getBoundingClientRect().right <= label.getBoundingClientRect().right + 1;
+  }), 'The entire short filename is visible in the focused tab.');
   assert.equal(await activeTab.getAttribute('title'), longDraftName);
   assert.equal(await editor.inputValue(), draftBeforeTabNavigation);
   await captureZoomed('-workspace-canvas-keyboard-125');

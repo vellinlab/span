@@ -35,7 +35,7 @@ env:
   TERMINAL_COVER_BASELINE: 6d3fe55dd6c192b162eec43c4f7bdb62c3db9b20
   TERMINAL_WINDOW_BASELINE: 127feffb69fbd7a752c49b7666f3198a3c0e8cb6
   TERMINAL_COLLAPSE_BASELINE: 074cc7a5a1324fbf3840cddfd05c3d4fff1bff46
-  SPAN_WRAPPED_CODE_BASELINE: 921d69c58bac94584e858096d4316a84d1c0790e
+  SPAN_WRAPPED_CODE_BASELINE: 8516c83f710755953243066760f33bd0dc34e041
 
 concurrency:
   group: span-web-workbench-${{ github.ref }}
@@ -87,49 +87,10 @@ jobs:
             test "$(tail -1 /artifacts/glibc-service.txt | cat - <(echo GLIBC_2.28) | sort -V | tail -1)" = GLIBC_2.28
           '
           bash prototype/test/package.sh linux prototype/core/target/release/span-workbench-core /tmp/span-workbench-artifacts/linux
-      - name: Prepare the pre-virtualization renderer for the same-run comparison
-        run: |
-          baseline=6832bd32033f165eaeeff83cd42af1a670527227
-          artifacts=/tmp/span-workbench-artifacts
-          source_dir=$(mktemp -d)
-          git fetch --no-tags --depth=1 origin "$baseline"
-          git archive "$baseline" prototype | tar -x -C "$source_dir"
-          npm --prefix "$source_dir/prototype" ci --no-audit --no-fund
-          npm --prefix "$source_dir/prototype" run build
-          cp -al "$artifacts/linux" "$artifacts/catalog-baseline"
-          rm -r "$artifacts/catalog-baseline/resources/app/dist"
-          cp -a "$source_dir/prototype/dist" "$artifacts/catalog-baseline/resources/app/"
-          printf '%s\n' "$baseline" > "$artifacts/catalog-baseline-commit.txt"
-      - name: Prepare the baseline renderer for streaming under file preview
-        run: |
-          baseline=e92b0193424d6a29de9a23a23a58a34ae6d91bef
-          artifacts=/tmp/span-workbench-artifacts
-          source_dir=$(mktemp -d)
-          git fetch --no-tags --depth=1 origin "$baseline"
-          git archive "$baseline" prototype | tar -x -C "$source_dir"
-          npm --prefix "$source_dir/prototype" ci --no-audit --no-fund
-          npm --prefix "$source_dir/prototype" run build
-          cp -al "$artifacts/linux" "$artifacts/covered-baseline"
-          rm -r "$artifacts/covered-baseline/resources/app/dist"
-          cp -a "$source_dir/prototype/dist" "$artifacts/covered-baseline/resources/app/"
-          printf '%s\n' "$baseline" > "$artifacts/covered-baseline-commit.txt"
-      - name: Prepare the baseline renderer for command output
-        run: |
-          baseline=a60db7ad82b8c970d75b1e60ef31d44c89c996a7
-          artifacts=/tmp/span-workbench-artifacts
-          source_dir=$(mktemp -d)
-          git fetch --no-tags --depth=1 origin "$baseline"
-          git archive "$baseline" prototype | tar -x -C "$source_dir"
-          npm --prefix "$source_dir/prototype" ci --no-audit --no-fund
-          npm --prefix "$source_dir/prototype" run build
-          cp -al "$artifacts/linux" "$artifacts/output-baseline"
-          rm -r "$artifacts/output-baseline/resources/app/dist"
-          cp -a "$source_dir/prototype/dist" "$artifacts/output-baseline/resources/app/"
-          printf '%s\n' "$baseline" > "$artifacts/output-baseline-commit.txt"
       - name: Prepare the baseline for wrapped code resizing
         if: github.head_ref == 'codex/measure-wrapped-code-layout' || inputs.wrapped_code
         run: bash prototype/test/build-wrapped-code-baseline.sh /tmp/span-workbench-artifacts/linux /tmp/span-workbench-artifacts/wrapped-code-baseline
-      - name: Prepare the baseline renderers for streaming, startup and terminal output
+      - name: Prepare the EL8 baseline renderers for desktop comparisons
         run: |
           artifacts=/tmp/span-workbench-artifacts
           source_root=$(mktemp -d)
@@ -137,6 +98,9 @@ jobs:
           source prototype/test/renderer-baseline-dependencies.sh
           seed_baseline_dependencies "$PWD/prototype"
           for spec in \
+            catalog:6832bd32033f165eaeeff83cd42af1a670527227 \
+            covered:e92b0193424d6a29de9a23a23a58a34ae6d91bef \
+            output:a60db7ad82b8c970d75b1e60ef31d44c89c996a7 \
             long-reply:3b8abac80eb31c73f4360a0721bb5c8823ab575e \
             following-reply:"$FOLLOWING_REPLY_BASELINE" \
             hidden-timeline:6de67d5933a3c733bfad6c2988de39e29719c60c \

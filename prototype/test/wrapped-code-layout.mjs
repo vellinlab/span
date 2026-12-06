@@ -60,7 +60,7 @@ async function verifyPreview(app, page, variant, trialNumber) {
     });
     assert.match(rowStyle.computedIndent, /\bhanging\b/);
     assert.equal(rowStyle.lineVariable, '6ch');
-    assert.equal(rowStyle.display, variant === 'baseline' ? 'grid' : 'flex');
+    assert.equal(rowStyle.display, 'grid');
     assert.equal(rowStyle.gutterPosition, 'static');
     const afterOpen = await resources.snapshot();
 
