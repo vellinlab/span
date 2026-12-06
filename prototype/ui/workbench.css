@@ -3012,6 +3012,9 @@ summary.extension-heading { cursor: pointer; }
 .word-preview :is(th, td) > p + p { margin-block-start: 4px; }
 .word-preview .table-scroll:has(> table > :is(thead, tbody) > tr > :nth-child(4)) {
   inline-size: 100%;
+  &:not(:has(> table table, > table > :is(thead, tbody) > tr > :is([colspan], [rowspan]))) {
+    container: reading-table / inline-size scroll-state;
+  }
   & > table > :is(thead, tbody) > tr > :is(th, td):not([colspan]) { min-inline-size: 7em; }
 }
 .preview-content:is([data-kind="xlsx"], [data-kind="pdf"]), .excel-preview, .pdf-preview {
