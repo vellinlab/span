@@ -176,6 +176,46 @@ async function verifyCanvasDraftIsolation(page, editor, rename) {
   }
 }
 
+async function verifyFileListDuringComposerInput(page, currentFile, otherFile, editor) {
+  const session = await page.context().newCDPSession(page);
+  const collect = async () => (await session.send('Profiler.takePreciseCoverage')).result;
+  await session.send('Debugger.enable');
+  await session.send('Profiler.enable');
+  await session.send('Profiler.startPreciseCoverage', { callCount: true });
+  try {
+    await otherFile.focus();
+    await currentFile.focus();
+    const bundle = (await collect()).find(script => /\/assets\/index-[^/]+\.js$/.test(script.url));
+    assert.ok(bundle, 'Moving file focus executes the packaged workbench.');
+    const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: bundle.scriptId });
+    const list = /className:\s*["']side-list file-list["']/.exec(scriptSource);
+    assert.ok(list, 'Locate the file list in the packaged workbench.');
+    const [render] = bundle.functions.map(fn => fn.ranges[0])
+      .filter(range => range.count > 0 && range.startOffset <= list.index && range.endOffset > list.index)
+      .sort((a, b) => a.endOffset - a.startOffset - (b.endOffset - b.startOffset));
+    assert.ok(render, 'Changing file focus renders the file list.');
+
+    const composer = page.getByRole('textbox', { name: '消息', exact: true });
+    const draft = await composer.inputValue();
+    await composer.press('Control+End');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await collect();
+    const suffix = ' workspace review';
+    await composer.pressSequentially(suffix);
+    assert.equal(await composer.inputValue(), draft + suffix);
+    assert.equal(await currentFile.getAttribute('aria-current'), 'true');
+    const edits = (await collect()).find(script => script.scriptId === bundle.scriptId);
+    const calls = edits?.functions.find(fn => fn.ranges[0].startOffset === render.startOffset)?.ranges[0].count ?? 0;
+    assert.equal(calls, 0, 'Typing beside an open Canvas keeps the file list unchanged.');
+    await composer.fill(draft);
+    await editor.focus();
+    console.log(`Verified ${suffix.length} composer input events with ${calls} workspace file list renders.`);
+  } finally {
+    await session.send('Profiler.stopPreciseCoverage');
+    await session.detach();
+  }
+}
+
 async function verifyWrappedCodeReuse(page, show, resume) {
   const session = await page.context().newCDPSession(page);
   const collect = async () => (await session.send('Profiler.takePreciseCoverage')).result;
@@ -1267,6 +1307,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const previewMode = mode.getByRole('button', { name: '预览', exact: true });
   await editor.waitFor();
   assert.equal(await editor.inputValue(), script);
+  await verifyFileListDuringComposerInput(page, sidebar.getByRole('button', { name: 'runner.js', exact: true }),
+    sidebar.getByRole('button', { name: 'release-check.js', exact: true }), editor);
   const editorType = () => editor.evaluate(element => {
     const { fontFamily, fontSize, lineHeight } = getComputedStyle(element);
     const text = document.createElement('canvas').getContext('2d');
@@ -1485,9 +1527,16 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.keyboard.press('ArrowLeft');
   assert.ok(await focused(runnerTab), 'Left reveals the preceding tab at 125% zoom.');
   assert.ok(await runnerTab.evaluate(tab => {
-    const { x, y, width, height } = tab.getBoundingClientRect();
-    return tab.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-  }), 'The focused tab is visible inside the scrolling strip.');
+    const strip = tab.parentElement.getBoundingClientRect();
+    const bounds = tab.getBoundingClientRect();
+    const label = tab.querySelector('.file-reference-name');
+    const prefix = label.firstElementChild;
+    const extension = document.createRange();
+    extension.selectNode(label.lastChild);
+    return tab.matches(':focus-visible') && bounds.left >= strip.left - 1 && bounds.right <= strip.right + 1 &&
+      prefix.textContent === 'runner' && prefix.scrollWidth <= prefix.clientWidth && label.lastChild.textContent === '.js' &&
+      extension.getBoundingClientRect().right <= label.getBoundingClientRect().right + 1;
+  }), 'The entire short filename is visible in the focused tab.');
   assert.equal(await activeTab.getAttribute('title'), longDraftName);
   assert.equal(await editor.inputValue(), draftBeforeTabNavigation);
   await captureZoomed('-workspace-canvas-keyboard-125');
@@ -1559,8 +1608,12 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.keyboard.press('Enter');
   await tabPicker.waitFor({ state: 'hidden' });
   assert.equal(await editor.inputValue(), edited);
-  const canvasModeLabels = () => mode.locator('button > span').evaluateAll(labels =>
+  const canvasModeLabels = () => mode.locator('button > span, .canvas-current-mode').evaluateAll(labels =>
     labels.filter(label => label.getClientRects().length).map(label => label.textContent));
+  const modeTargets = () => mode.getByRole('button').evaluateAll(buttons => buttons.map(button => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return { x, y, width, height, reachable: button.contains(document.elementFromPoint(x + width / 2, y + height / 2)) };
+  }));
   const statusFits = () => preview.locator('.canvas-save-status').evaluate(status => {
     const toolbar = status.closest('.canvas-toolbar');
     const group = toolbar.querySelector('.canvas-mode-switch').getBoundingClientRect();
@@ -1571,9 +1624,13 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   });
   assert.deepEqual(await canvasModeLabels(), ['编辑'], 'The narrow saved Canvas identifies its current mode.');
   assert.ok(await statusFits(), 'The saved status stays readable beside the mode without a second save control.');
+  const editTargets = await modeTargets();
+  assert.equal(editTargets.length, 2);
+  assert.ok(editTargets.every(target => target.reachable));
   await previewMode.press('Enter');
   assert.deepEqual(await canvasModeLabels(), ['预览']);
   assert.ok(await statusFits());
+  assert.deepEqual(await modeTargets(), editTargets, 'The two compact mode targets stay in place when the selection changes.');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(width => Math.abs(innerWidth - width / 1.25) <= 2, standardWidth);
   assert.deepEqual(await canvasModeLabels(), ['预览']);
@@ -1594,9 +1651,12 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   }), 'A clipped inactive tab keeps the beginning, full extension and unsaved marker even without an overflow picker.');
   await captureZoomed('-workspace-canvas-saved-toolbar-125');
   if (screenshot) {
-    const iconOnly = await page.addStyleTag({ content: '.canvas-mode-switch button > span { display: none; }' });
+    const previousMode = await page.addStyleTag({ content: `
+      .canvas-toolbar:not([data-naming]) .canvas-current-mode { display: none; }
+      .canvas-toolbar:not([data-naming]) .canvas-mode-switch button[aria-pressed="true"] > span { display: inline; }
+    ` });
     try { await captureZoomed('-workspace-canvas-saved-toolbar-before-125'); }
-    finally { await iconOnly.evaluate(element => element.remove()); }
+    finally { await previousMode.evaluate(element => element.remove()); }
   }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
