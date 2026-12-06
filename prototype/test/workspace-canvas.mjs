@@ -1527,9 +1527,16 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.keyboard.press('ArrowLeft');
   assert.ok(await focused(runnerTab), 'Left reveals the preceding tab at 125% zoom.');
   assert.ok(await runnerTab.evaluate(tab => {
-    const { x, y, width, height } = tab.getBoundingClientRect();
-    return tab.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-  }), 'The focused tab is visible inside the scrolling strip.');
+    const strip = tab.parentElement.getBoundingClientRect();
+    const bounds = tab.getBoundingClientRect();
+    const label = tab.querySelector('.file-reference-name');
+    const prefix = label.firstElementChild;
+    const extension = document.createRange();
+    extension.selectNode(label.lastChild);
+    return tab.matches(':focus-visible') && bounds.left >= strip.left - 1 && bounds.right <= strip.right + 1 &&
+      prefix.textContent === 'runner' && prefix.scrollWidth <= prefix.clientWidth && label.lastChild.textContent === '.js' &&
+      extension.getBoundingClientRect().right <= label.getBoundingClientRect().right + 1;
+  }), 'The entire short filename is visible in the focused tab.');
   assert.equal(await activeTab.getAttribute('title'), longDraftName);
   assert.equal(await editor.inputValue(), draftBeforeTabNavigation);
   await captureZoomed('-workspace-canvas-keyboard-125');
