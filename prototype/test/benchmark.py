@@ -17,7 +17,7 @@ from Xlib import X, Xatom, display, error, protocol
 from Xlib.ext import damage, xtest
 
 from el8_resources import (
-    CLOCK_TICKS, RESOURCE_INTERVAL_SECONDS, ResourceSampler, chromium_type_switches, process_role, process_tree,
+    CLOCK_TICKS, RESOURCE_INTERVAL_SECONDS, ResourceSampler, memory_snapshot,
 )
 
 screen = display.Display()
@@ -42,68 +42,12 @@ def widget(*args):
     ).strip()
 
 
-def describe_process(process, parent, role, cdp_role, memory):
-    directory = Path(f"/proc/{process}")
-    try:
-        executable = os.path.basename((directory / "exe").readlink())
-    except OSError:
-        executable = None
-    try:
-        name = (directory / "comm").read_text().strip()
-    except OSError:
-        name = None
-    try:
-        command = (directory / "cmdline").read_bytes()
-    except OSError:
-        command = b""
-    # Keep only Chromium role switches. Command lines themselves can include paths and arguments.
-    return {"pid": process, "parent_pid": parent, "comm": name, "executable": executable,
-            "role": role, "cdp_role": cdp_role, "argv_count": len(command.rstrip(b"\0").split(b"\0")) if command else 0,
-            "type_switches": chromium_type_switches(command), "memory_kib": memory}
-
-
-def stats(pid, chromium_roles=None, *, include_process_details=False):
-    app = process_tree(pid)
-    ticks = {process: int(fields[11]) + int(fields[12]) for process, fields in app.items()}
-    memory = dict.fromkeys(("Pss", "Rss", "Private_Dirty"), 0)
-    roles = {}
-    details = []
-    chromium_roles = chromium_roles or {}
-    for process in app:
-        try:
-            lines = Path(f"/proc/{process}/smaps_rollup").read_text().splitlines()
-        except OSError:
-            continue
-        role = process_role(process, pid, chromium_roles)
-        group = roles.setdefault(role, dict.fromkeys((*memory, "processes", "cpu_ms"), 0))
-        group["processes"] += 1
-        group["cpu_ms"] += 1000 * ticks.get(process, 0) / CLOCK_TICKS
-        resident = {}
-        for line in lines:
-            key, _, value = line.partition(":")
-            if key in memory:
-                kib = int(value.split()[0])
-                memory[key] += kib
-                group[key] += kib
-                if include_process_details:
-                    resident[key] = kib
-        if include_process_details:
-            details.append(describe_process(process, int(app[process][1]), role, chromium_roles.get(process), resident))
-    app_ticks = sum(ticks.get(process, 0) for process in app)
-    memory.update(tree_cpu_ms=1000 * app_ticks / CLOCK_TICKS,
-                  main_cpu_ms=1000 * ticks.get(pid, 0) / CLOCK_TICKS,
-                  processes=len(app), by_role=roles)
-    if include_process_details:
-        memory["process_details"] = details
-    return memory
-
-
 def terminal_memory(pid, browser, phase):
     snapshot = json.loads(subprocess.check_output([*browser, phase], text=True, timeout=28))
     roles = {process["id"]: process["type"] for process in snapshot["processes"]}
     if "renderer" not in roles.values():
         raise RuntimeError("Chromium did not report a renderer PID")
-    measurement = stats(pid, roles)
+    measurement = memory_snapshot(pid, roles)
     if "renderer" not in measurement["by_role"]:
         raise RuntimeError("Chromium renderer PID did not match the process tree")
     return roles, {key: measurement[key] for key in ("Pss", "Rss", "Private_Dirty", "by_role")} | {
@@ -230,7 +174,7 @@ def trace_sidebar_drag(app, browser, chromium_roles, origin):
         if frames[0] == frames[distance]:
             raise RuntimeError("Both sidebar sizes painted the same frame.")
 
-        before = stats(app.pid, chromium_roles)
+        before = memory_snapshot(app.pid, chromium_roles)
         display_pid = int(os.environ["SPAN_TEST_DISPLAY_PID"])
         display_before = process_cpu_ms(display_pid)
         captures = 0
@@ -260,7 +204,7 @@ def trace_sidebar_drag(app, browser, chromium_roles, origin):
         finally:
             screen.damage_destroy(watched)
         display_cpu = process_cpu_ms(display_pid) - display_before
-        after = stats(app.pid, chromium_roles)
+        after = memory_snapshot(app.pid, chromium_roles)
     finally:
         mouse(1, False)
         screen.sync()
@@ -377,7 +321,7 @@ def trace_scroll(app, browser, chromium_roles, area):
             _, warm = observe_wheel(direction, target)
             assert warm["expected_pixel_ms"] is not None and warm["captures"] > 0, "X11 must report correct wheel frames"
         initial_state = browser_trace("start")
-        start = stats(app.pid, chromium_roles)
+        start = memory_snapshot(app.pid, chromium_roles)
         start_display = process_cpu_ms(display_pid)
         started = time.monotonic()
         for index, (direction, target) in enumerate(zip(directions, reference)):
@@ -387,7 +331,7 @@ def trace_scroll(app, browser, chromium_roles, area):
             time.sleep(max(0, sent_monotonic + gap / 1000 - time.monotonic()))
         elapsed = (time.monotonic() - started) * 1000
         end_display = process_cpu_ms(display_pid)
-        end = stats(app.pid, chromium_roles)
+        end = memory_snapshot(app.pid, chromium_roles)
         final_state = browser_trace("finish")
         for _ in range(2):
             top = browser_trace("start")["top"]
@@ -531,7 +475,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                     pos = origin()
                     pointer(pos.x + 650, pos.y + 240)
                     return {"app": name, **trace_scroll(app, browser, chromium_roles, (pos.x + 365, pos.y + 105, 450, 220))}
-                start_stats = stats(app.pid, chromium_roles)
+                start_stats = memory_snapshot(app.pid, chromium_roles)
                 xdo("mousemove", "--window", wid, 650, 240)
                 interaction = observers.enter_context(ResourceSampler(app.pid, chromium_roles))
                 scroll = []
@@ -597,7 +541,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                     screen.sync()
 
                 interaction.stop()
-                end = stats(app.pid, chromium_roles, include_process_details=electron)
+                end = memory_snapshot(app.pid, chromium_roles, include_process_details=electron)
                 phases = (("scroll", scroll_start, scroll_end), ("resize", resize_start, resize_end))
                 record = {"app": name, "memory_kib": {key: end[key] for key in
                           ("Pss", "Rss", "Private_Dirty")}, "processes": end["processes"],
@@ -672,7 +616,7 @@ def catalog_benchmark(name, binary):
                 def pixels():
                     return root.get_image(origin.x + 68, origin.y + 255, 115, 360, X.ZPixmap, 0xffffffff).data
 
-                start_stats = stats(app.pid, roles)
+                start_stats = memory_snapshot(app.pid, roles)
                 latencies = []
                 for index in range(24):
                     before = pixels()
@@ -684,7 +628,7 @@ def catalog_benchmark(name, binary):
                     if try_until(lambda: pixels() != before, .45):
                         latencies.append((time.monotonic() - start) * 1000)
                     time.sleep(.13)
-                end_stats = stats(app.pid, roles)
+                end_stats = memory_snapshot(app.pid, roles)
                 bottom = json.loads(subprocess.check_output([*browser, "--catalog-bottom"], text=True, timeout=32))
                 record = {"app": name, "mounted_top": top["mounted"], "mounted_bottom": bottom["mounted"],
                           "dom_nodes_top": top["dom"]["nodes"], "wheel_to_pixel_change": sample(latencies),

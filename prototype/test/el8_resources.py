@@ -71,6 +71,62 @@ def process_tree(pid):
     return {process: processes[process] for process in app if process in processes}
 
 
+def _describe_process(process, parent, role, cdp_role, memory):
+    directory = Path(f"/proc/{process}")
+    try:
+        executable = os.path.basename((directory / "exe").readlink())
+    except OSError:
+        executable = None
+    try:
+        name = (directory / "comm").read_text().strip()
+    except OSError:
+        name = None
+    try:
+        command = (directory / "cmdline").read_bytes()
+    except OSError:
+        command = b""
+    # Keep only Chromium role switches. Command lines themselves can include paths and arguments.
+    return {"pid": process, "parent_pid": parent, "comm": name, "executable": executable,
+            "role": role, "cdp_role": cdp_role, "argv_count": len(command.rstrip(b"\0").split(b"\0")) if command else 0,
+            "type_switches": chromium_type_switches(command), "memory_kib": memory}
+
+
+def memory_snapshot(pid, chromium_roles=None, *, include_process_details=False):
+    app = process_tree(pid)
+    ticks = {process: int(fields[11]) + int(fields[12]) for process, fields in app.items()}
+    memory = dict.fromkeys(("Pss", "Rss", "Private_Dirty"), 0)
+    roles = {}
+    details = []
+    chromium_roles = chromium_roles or {}
+    for process in app:
+        try:
+            lines = Path(f"/proc/{process}/smaps_rollup").read_text().splitlines()
+        except OSError:
+            continue
+        role = process_role(process, pid, chromium_roles)
+        group = roles.setdefault(role, dict.fromkeys((*memory, "processes", "cpu_ms"), 0))
+        group["processes"] += 1
+        group["cpu_ms"] += 1000 * ticks.get(process, 0) / CLOCK_TICKS
+        resident = {}
+        for line in lines:
+            key, _, value = line.partition(":")
+            if key in memory:
+                kib = int(value.split()[0])
+                memory[key] += kib
+                group[key] += kib
+                if include_process_details:
+                    resident[key] = kib
+        if include_process_details:
+            details.append(_describe_process(process, int(app[process][1]), role, chromium_roles.get(process), resident))
+    app_ticks = sum(ticks.get(process, 0) for process in app)
+    memory.update(tree_cpu_ms=1000 * app_ticks / CLOCK_TICKS,
+                  main_cpu_ms=1000 * ticks.get(pid, 0) / CLOCK_TICKS,
+                  processes=len(app), by_role=roles)
+    if include_process_details:
+        memory["process_details"] = details
+    return memory
+
+
 class ResourceSampler:
     """Sample kernel RSS counters outside the app's pinned CPU."""
 
