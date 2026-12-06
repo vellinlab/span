@@ -46,6 +46,9 @@ widget_socket="$fixture/widgets.sock"
 for _ in {1..50}; do [[ -S "$widget_socket" ]] && break; sleep 0.1; done
 benchmark_result=0
 python3.9 prototype/test/benchmark.py "$widget_socket" /artifacts/benchmark.json || benchmark_result=$?
+if [[ ${SPAN_MEASURE_TERMINAL_RECLAIM:-0} == 1 ]]; then
+    python3.9 prototype/test/benchmark.py --terminal-reclaim /artifacts/terminal-natural-reclaim.json || benchmark_result=$?
+fi
 
 chmod 0711 "$fixture"
 ssh-keygen -q -t ed25519 -N '' -f "$fixture/host-key"
