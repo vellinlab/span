@@ -62,6 +62,7 @@ function loadSyntax(language) {
 
 const tabSize = 4;
 const maxContinuationColumns = 12;
+const lineEnding = /(\r\n?|\n)/;
 
 function indentationColumns(line) {
   let columns = 0;
@@ -84,12 +85,22 @@ function splitSourceLines(nodes) {
   }
   for (const node of nodes) {
     if (node.type === 'text') {
-      const parts = node.value.split(/(\r\n?|\n)/);
+      if (!lineEnding.test(node.value)) {
+        if (node.value) current.children.push(node);
+        continue;
+      }
+      const parts = node.value.split(lineEnding);
       for (let index = 0; index < parts.length; index += 2) {
         if (parts[index]) current.children.push({ ...node, value: parts[index] });
         if (parts[index + 1]) nextLine(parts[index + 1]);
       }
     } else {
+      // Most syntax tokens occupy one line. Keep their existing text and span.
+      const child = node.children[0];
+      if (node.children.length === 1 && child.type === 'text' && !lineEnding.test(child.value)) {
+        if (child.value) current.children.push(node);
+        continue;
+      }
       for (const line of splitSourceLines(node.children)) {
         if (line.children.length) current.children.push({ ...node, children: line.children });
         if (line.ending) nextLine(line.ending);
