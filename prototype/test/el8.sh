@@ -159,6 +159,7 @@ taskset -c "$pressure_cpu" /artifacts/node prototype/test/covered-transcript.mjs
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/long-reply-baseline/span-preview /artifacts/el8-long-reply > /artifacts/long-reply.json
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
+SPAN_BENCHMARK_BASELINE="$(cat /artifacts/following-reply-baseline-commit.txt)" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/following-reply-baseline/span-preview --following > /artifacts/following-reply.json
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
@@ -194,6 +195,7 @@ taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/reasoning-refresh-baseline/span-preview \
     --compare-reasoning-refresh > /artifacts/reasoning-refresh.json || result=$?
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
+SPAN_BENCHMARK_BASELINE="$(cat /artifacts/process-history-baseline-commit.txt)" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/process-history-baseline/span-preview /artifacts/el8-process-history \
     --process-history --same-process-history-layout > /artifacts/process-history.json || result=$?
