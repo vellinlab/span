@@ -209,11 +209,21 @@ jobs:
             -v "$RUNNER_TEMP/span-workbench-dnf:/var/cache/dnf" \
             almalinux:8 bash prototype/test/el8.sh
       - name: Summarize EL8 resource measurements
+        if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
-          node prototype/test/resource-summary.mjs el8 /tmp/span-workbench-artifacts/benchmark.json >> "$GITHUB_STEP_SUMMARY"
-          node prototype/test/resource-summary.mjs el8-process-history /tmp/span-workbench-artifacts/process-history.json >> "$GITHUB_STEP_SUMMARY"
-          node prototype/test/resource-summary.mjs el8-process-history /tmp/span-workbench-artifacts/following-reply.json >> "$GITHUB_STEP_SUMMARY"
+          reports=/tmp/span-workbench-artifacts
+          summary_result=0
+          summarize_report() {
+            local format=$1 file="$reports/$2"
+            if [[ -s "$file" ]]; then
+              node prototype/test/resource-summary.mjs "$format" "$file" >> "$GITHUB_STEP_SUMMARY" || summary_result=$?
+            fi
+          }
+          summarize_report el8 benchmark.json
+          summarize_report el8-process-history process-history.json
+          summarize_report el8-process-history following-reply.json
+          exit "$summary_result"
       - name: Upload the install-tested EL8 preview RPM
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
