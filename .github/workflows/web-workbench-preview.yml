@@ -44,11 +44,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Check protocol and desktop test syntax
+        working-directory: prototype
+        run: |
+          shopt -s nullglob
+          for script in test/*.{js,mjs,cjs}; do node --check "$script"; done
+          npm run check
       - name: Build renderer
         working-directory: prototype
         run: |
           npm ci --no-audit --no-fund
-          npm run check
           npm run build
       - name: Build EL8 service and unpack the runtime
         run: |
@@ -119,31 +124,9 @@ jobs:
         run: |
           artifacts=/tmp/span-workbench-artifacts
           source_root=$(mktemp -d)
-          dependency_root=$(mktemp -d)
-          trap 'rm -rf -- "$source_root" "$dependency_root"' EXIT
-          baseline_dependency_key() {
-            node - "$1" <<'NODE'
-          const { createHash } = require('node:crypto');
-          const { existsSync, readFileSync } = require('node:fs');
-          const { join } = require('node:path');
-          const project = process.argv[2];
-          const manifest = readFileSync(join(project, 'package.json'));
-          const lock = readFileSync(join(project, 'package-lock.json'));
-          const { scripts, workspaces } = JSON.parse(manifest);
-          const { packages } = JSON.parse(lock);
-          // These builds can share a dependency directory when installation is independent of the source tree.
-          if (existsSync(join(project, '.npmrc')) || workspaces ||
-              Object.keys(scripts ?? {}).some(name => name !== 'build' && name !== 'check') ||
-              !packages || Object.values(packages).some(entry => entry.link || entry.resolved?.startsWith('file:'))) {
-            process.exit(1);
-          }
-          console.log(createHash('sha256').update(manifest).update('\0').update(lock).digest('hex'));
-          NODE
-          }
-          if key=$(baseline_dependency_key "$PWD/prototype"); then
-            mkdir "$dependency_root/$key"
-            ln -s "$PWD/prototype/node_modules" "$dependency_root/$key/node_modules"
-          fi
+          trap 'rm -rf -- "$source_root"' EXIT
+          source prototype/test/renderer-baseline-dependencies.sh
+          seed_baseline_dependencies "$PWD/prototype"
           for spec in \
             long-reply:3b8abac80eb31c73f4360a0721bb5c8823ab575e \
             following-reply:"$FOLLOWING_REPLY_BASELINE" \
@@ -172,20 +155,7 @@ jobs:
             git fetch --no-tags --depth=1 origin "$baseline"
             git archive "$baseline" prototype | tar -x -C "$source_dir"
             project="$source_dir/prototype"
-            if key=$(baseline_dependency_key "$project"); then
-              dependencies="$dependency_root/$key/node_modules"
-              if [[ -d "$dependencies" ]]; then
-                printf 'Reuse locked dependencies for %s\n' "$target"
-              else
-                printf 'Install locked dependencies for %s\n' "$target"
-                npm --prefix "$project" ci --prefer-offline --no-audit --no-fund
-                mkdir "$dependency_root/$key"
-                mv "$project/node_modules" "$dependencies"
-              fi
-              ln -s "$dependencies" "$project/node_modules"
-            else
-              npm --prefix "$project" ci --no-audit --no-fund
-            fi
+            prepare_baseline_dependencies "$project" "$target"
             npm --prefix "$project" run build
             cp -al "$artifacts/linux" "$artifacts/$target"
             rm -r "$artifacts/$target/resources/app/dist"
@@ -209,11 +179,21 @@ jobs:
             -v "$RUNNER_TEMP/span-workbench-dnf:/var/cache/dnf" \
             almalinux:8 bash prototype/test/el8.sh
       - name: Summarize EL8 resource measurements
+        if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
-          node prototype/test/resource-summary.mjs el8 /tmp/span-workbench-artifacts/benchmark.json >> "$GITHUB_STEP_SUMMARY"
-          node prototype/test/resource-summary.mjs el8-process-history /tmp/span-workbench-artifacts/process-history.json >> "$GITHUB_STEP_SUMMARY"
-          node prototype/test/resource-summary.mjs el8-process-history /tmp/span-workbench-artifacts/following-reply.json >> "$GITHUB_STEP_SUMMARY"
+          reports=/tmp/span-workbench-artifacts
+          summary_result=0
+          summarize_report() {
+            local format=$1 file="$reports/$2"
+            if [[ -s "$file" ]]; then
+              node prototype/test/resource-summary.mjs "$format" "$file" >> "$GITHUB_STEP_SUMMARY" || summary_result=$?
+            fi
+          }
+          summarize_report el8 benchmark.json
+          summarize_report el8-process-history process-history.json
+          summarize_report el8-process-history following-reply.json
+          exit "$summary_result"
       - name: Upload the install-tested EL8 preview RPM
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -272,6 +252,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Check protocol and desktop test syntax
+        working-directory: prototype
+        run: |
+          shopt -s nullglob
+          for script in test/*.{js,mjs,cjs}; do node --check "$script"; done
+          npm run check
       - name: Verify Windows resource sampler process lineage
         shell: powershell
         run: ./prototype/test/scroll-win.ps1 -VerifyResourceLineage
@@ -282,7 +268,6 @@ jobs:
           cargo +1.98.1 test --locked --release --manifest-path prototype/core/Cargo.toml agent::pi::transcript::tests
           cd prototype
           npm ci --no-audit --no-fund
-          npm run check
           npm run build
       - name: Package and extract the Windows preview
         id: package_preview
@@ -332,6 +317,8 @@ jobs:
         if: ${{ !cancelled() && steps.package_preview.outcome == 'success' }}
         run: |
           source_root=$(mktemp -d "$PWD/prototype/.ci-renderers.XXXXXX")
+          source prototype/test/renderer-baseline-dependencies.sh
+          seed_baseline_dependencies "$PWD/prototype"
           for spec in terminal:"$TERMINAL_RENDERER_BASELINE" terminal-cover:"$TERMINAL_COVER_BASELINE" \
             terminal-window:"$TERMINAL_WINDOW_BASELINE" terminal-collapse:"$TERMINAL_COLLAPSE_BASELINE" \
             following-reply:"$FOLLOWING_REPLY_BASELINE" \
@@ -345,21 +332,9 @@ jobs:
             mkdir "$source_dir"
             git fetch --no-tags --depth=1 origin "$baseline"
             git archive "$baseline" prototype | tar -x -C "$source_dir"
-            # Reuse ancestor dependencies only when every installed package record matches.
-            if ! node - prototype/package-lock.json "$source_dir/prototype/package-lock.json" <<'NODE'
-          const { readFileSync } = require('node:fs');
-          const { isDeepStrictEqual } = require('node:util');
-          const layouts = process.argv.slice(2).map(file => {
-            const { lockfileVersion, packages } = JSON.parse(readFileSync(file, 'utf8'));
-            delete packages[''];
-            return { lockfileVersion, packages };
-          });
-          process.exitCode = isDeepStrictEqual(...layouts) ? 0 : 1;
-          NODE
-            then
-              npm --prefix "$source_dir/prototype" ci --no-audit --no-fund
-            fi
-            npm --prefix "$source_dir/prototype" run build
+            project="$source_dir/prototype"
+            prepare_baseline_dependencies "$project" "$target"
+            npm --prefix "$project" run build
             cp -R verified-preview/preview "$target"
             rm -r "$target/resources/app/dist"
             cp -R "$source_dir/prototype/dist" "$target/resources/app/"

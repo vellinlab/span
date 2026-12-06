@@ -26,12 +26,16 @@ function workbookCell(value) {
 }
 
 function GridNavigation({ label, range, offset, length, step, change }) {
+  const canBack = offset > 0;
+  const canForward = offset + step < length;
   return <div className="document-pagination" role="group" aria-label={`${label}分页`}>
-    <button type="button" className="icon-button" aria-label={`上一组${label}`} disabled={offset === 0}
-      onClick={() => change(offset - step)}><ChevronLeft size={15} /></button>
+    <button type="button" className="icon-button" aria-label={`上一组${label}`} aria-disabled={!canBack}
+      tabIndex={canBack ? undefined : -1}
+      onClick={() => { if (canBack) change(offset - step); }}><ChevronLeft size={15} /></button>
     <span>{range}</span>
-    <button type="button" className="icon-button" aria-label={`下一组${label}`} disabled={offset + step >= length}
-      onClick={() => change(offset + step)}><ChevronRight size={15} /></button>
+    <button type="button" className="icon-button" aria-label={`下一组${label}`} aria-disabled={!canForward}
+      tabIndex={canForward ? undefined : -1}
+      onClick={() => { if (canForward) change(offset + step); }}><ChevronRight size={15} /></button>
   </div>;
 }
 
