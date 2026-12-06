@@ -40,7 +40,7 @@ env:
   STREAMING_OUTPUT_BASELINE: e8186515be3570ab328a65b84429d368679be1de
   PROCESS_HISTORY_BASELINE: 5626dc2111788dcc02a76f4e82d9ebbe1eaab1e5
   STARTUP_LOADING_BASELINE: 1e852ca2cd02b03ca57003a0a49bf5b9dfbf3a8c
-  MARKDOWN_SCROLL_BASELINE: 26f7e71c81c871da8ba9c2210d3af5a81242b3a1
+  MARKDOWN_SCROLL_BASELINE: f42deab50d621d2c8a9f9bd48965aa218e23e64b
   TERMINAL_REFLOW_BASELINE: 465237544508957d7b634bce14338777ab3b2ccc
   TERMINAL_RENDERER_BASELINE: b4d95f68481e073da9fa4df344629a5b9d07f1b5
   TERMINAL_COVER_BASELINE: 6d3fe55dd6c192b162eec43c4f7bdb62c3db9b20
@@ -189,6 +189,7 @@ jobs:
           summarize_report el8-process-history process-history.json
           summarize_report el8-process-history following-reply.json
           summarize_report el8-process-history parked-tool-output.json
+          summarize_report markdown-revisit resource-isolation.json
           exit "$summary_result"
       - name: Upload the install-tested EL8 preview RPM
         if: ${{ always() && !inputs.wrapped_code_only }}
@@ -425,6 +426,7 @@ jobs:
           node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-process-history.json" >> "$GITHUB_STEP_SUMMARY"
           node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-following-reply.json" >> "$GITHUB_STEP_SUMMARY"
           node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-parked-tool-output.json" >> "$GITHUB_STEP_SUMMARY"
+          node prototype/test/resource-summary.mjs markdown-revisit "$PWD/windows-workbench-resource-isolation.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the Windows portable preview
         if: >-
           ${{ !cancelled() && steps.desktop_checks.outcome == 'success' &&

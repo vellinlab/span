@@ -6,14 +6,14 @@ import {
 } from 'lucide-react';
 import { AgentMemberList, agentStatusLabels as statusLabels, memberName } from './agent-members.jsx';
 import { transientAgentStatus } from './delegation.js';
-import { FileReferenceName, ImageReference, PathText, WorkspaceFileIcon } from './file-reference-name.jsx';
+import { AttachmentReference, FileReferenceName, PathText, WorkspaceFileIcon } from './file-reference-name.jsx';
 import { attachmentName } from './file-references.js';
 import { Markdown, MarkdownCache, StreamingMarkdown } from './markdown.jsx';
 import { PatchView } from './patch-view.jsx';
 import { ReasoningText } from './reasoning.jsx';
 import { CopyTextButton, readTextPosition, rememberReaderPosition, TextReader } from './text-reader.jsx';
 import { activityFailurePreview, activityStatus, delegatedMembers, groupedTimelineLayout, hasPatchFilePreview, isDeliveredArtifact,
-  itemKey, sameTranscriptRows, timelineLayout, visibleRow } from './timeline.js';
+  itemKey, longReplyLength, sameTranscriptRows, timelineLayout, visibleRow } from './timeline.js';
 import { transcriptIsAtEnd } from './transcript-navigation.jsx';
 
 const stepIcons = { completed: Check, running: CircleDot, pending: Circle };
@@ -26,13 +26,13 @@ function SourceLink({ url, children, className, label, externalIcon = true }) {
   }}>{children}{externalIcon && <ArrowUpRight size={12} aria-hidden="true" />}</a>;
 }
 
-function ArtifactList({ artifacts, openArtifact, openImage, label }) {
+function ArtifactList({ artifacts, openArtifact, canPreviewArtifact, openImage, label }) {
   return <ul className="artifact-list" aria-label={label}>{artifacts.map(file => <li key={file.id}
     className={file.reference ? 'file-reference' : undefined}>
-    {file.reference && file.kind === 'image' ? <ImageReference file={file} onPreview={openImage} /> : <>
+    {file.reference ? <AttachmentReference file={file} onPreview={file.kind === 'image' ? openImage
+      : canPreviewArtifact?.(file) ? openArtifact : undefined} /> : <>
       {file.kind === 'image' ? <Image size={14} role="img" aria-label="图片" /> : <FileText size={14} aria-hidden="true" />}
-      {file.reference ? <FileReferenceName name={file.name} path={file.path} />
-        : file.url && /^https?:\/\//i.test(file.url) ? <SourceLink url={file.url}>{file.name}</SourceLink>
+      {file.url && /^https?:\/\//i.test(file.url) ? <SourceLink url={file.url}>{file.name}</SourceLink>
         : file.path ? <button type="button" title={file.path} onClick={() => openArtifact(file)}>{file.name}</button>
           : <span title={file.path}>{file.name}</span>}
     </>}
@@ -285,7 +285,8 @@ const TranscriptRow = memo(function TranscriptRow({
     </small>}</div>;
     if (!row.attachments?.length) return message;
     return <div className="user-message-group">
-      <ArtifactList artifacts={row.attachments} openArtifact={openArtifact} openImage={openImage} label="已发送的附件" />
+      <ArtifactList artifacts={row.attachments} openArtifact={openArtifact} canPreviewArtifact={canPreviewArtifact}
+        openImage={openImage} label="已发送的附件" />
       {(row.text || queued) && message}
     </div>;
   }
@@ -577,15 +578,26 @@ export const Transcript = memo(function Transcript({
   const target = restore && !loading ? anchorIndex(rows, layout, restore, liveReasoningItem) : -1;
   const estimate = useCallback(index => layout.estimateSize(index, liveReasoningItem), [layout, liveReasoningItem]);
   const rangeExtractor = useCallback(range => {
-    const indexes = defaultRangeExtractor(range);
-    if (target < indexes[0]) return [target, ...indexes];
-    if (target > indexes.at(-1)) return [...indexes, target];
+    const { startIndex, endIndex } = range;
+    let indexes = defaultRangeExtractor(range);
+    const isLongReply = index => {
+      const row = layout.rowAt(rows, index);
+      return row?.kind === 'message' && row.final && row.text.length >= longReplyLength;
+    };
+    // Once the visible edge reaches a long reply, stop pre-rendering before the next long reply on that side.
+    const before = isLongReply(startIndex)
+      ? indexes.findLastIndex(index => index < startIndex && isLongReply(index)) + 1 : 0;
+    const after = isLongReply(endIndex) ? indexes.findIndex(index => index > endIndex && isLongReply(index)) : -1;
+    if (before || after !== -1) indexes = indexes.slice(before, after === -1 ? undefined : after);
+    if (target >= 0 && !indexes.includes(target)) {
+      return target < indexes[0] ? [target, ...indexes] : [...indexes, target];
+    }
     return indexes;
-  }, [target]);
+  }, [layout, rows, target]);
   const virtual = useVirtualizer({
     count: layout.count, getScrollElement: () => scroll.current,
     getItemKey: layout.getItemKey, estimateSize: liveReasoningItem ? estimate : layout.estimateSize,
-    rangeExtractor: target >= 0 ? rangeExtractor : defaultRangeExtractor,
+    rangeExtractor,
     // The persistent slot between the transcript and composer already provides bottom spacing.
     overscan: 6, paddingStart: 20, paddingEnd: hasJumpSlot ? 0 : 14,
     anchorTo: 'end', followOnAppend: !inspectedCard,

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
+import { processTreeMonitor } from './desktop-resources.mjs';
 import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
 
 const [binary, reportPath, baselineBinary, baselineCommit, coveredBaseline, coveredBaselineCommit,
@@ -752,7 +753,7 @@ async function sampledAllocations(cdp) {
   return bytes;
 }
 
-async function revisitMarkdown(page, cdp, capture, screenshot) {
+async function revisitMarkdown(app, page, cdp, capture, screenshot) {
   const timeline = page.getByTestId('transcript');
   const hop = end => timeline.evaluate(async (element, end) => {
     const title = number => `第 ${number} 项 · 工作区报告`;
@@ -771,6 +772,7 @@ async function revisitMarkdown(page, cdp, capture, screenshot) {
       if (domMs === undefined) throw new Error(`Long reply did not remount: ${expected}`);
       await new Promise(requestAnimationFrame);
       return { domMs, mountedRows: element.querySelectorAll('.message').length,
+        mountedReports: element.querySelectorAll('.agent-reply .prose h2').length,
         edgeDistance: end ? element.scrollHeight - element.clientHeight - element.scrollTop : element.scrollTop };
     } finally {
       observer.disconnect();
@@ -790,6 +792,52 @@ async function revisitMarkdown(page, cdp, capture, screenshot) {
   const active = await capture();
   assert.ok(hops.every(sample => Math.abs(sample.edgeDistance) <= 2 && sample.mountedRows < 20), JSON.stringify(hops));
 
+  // Use a paced workload to give the OS sampler enough readings. Leave heap profiling
+  // off in this phase so its allocation hooks do not contribute to tree CPU time.
+  const resources = await processTreeMonitor(app);
+  const pacedHops = [];
+  const revisitIntervalMs = 100;
+  let processTree;
+  try {
+    await resources.start();
+    for (let step = 0; step < 40; step++) {
+      const enteredAt = performance.now();
+      pacedHops.push(await hop(step % 2 === 1));
+      await delay(Math.max(0, revisitIntervalMs - (performance.now() - enteredAt)));
+    }
+    processTree = await resources.stop();
+  } finally {
+    await resources.close();
+  }
+  assert.ok(pacedHops.every(sample => Math.abs(sample.edgeDistance) <= 2 && sample.mountedRows < 20), JSON.stringify(pacedHops));
+
+  // Wheel across the boundary between consecutive long replies. A reply omitted from
+  // overscan must render as soon as its start comes into view.
+  await hop(false);
+  const first = timeline.getByRole('heading', { name: '第 141 项 · 工作区报告', exact: true });
+  await first.evaluate(async heading => {
+    const scroller = heading.closest('.timeline');
+    const reply = heading.closest('.message');
+    scroller.scrollTop += reply.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom - 80;
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
+  const viewport = await timeline.boundingBox();
+  await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
+  await page.mouse.wheel(0, 320);
+  const second = timeline.getByRole('heading', { name: '第 142 项 · 工作区报告', exact: true });
+  const intersection = await second.evaluate(async heading => {
+    for (let frame = 0; frame < 30; frame++) {
+      const line = heading.getBoundingClientRect();
+      const viewport = heading.closest('.timeline').getBoundingClientRect();
+      if (line.top >= viewport.top && line.bottom <= viewport.bottom) return true;
+      await new Promise(requestAnimationFrame);
+    }
+    return false;
+  });
+  assert.ok(intersection, 'The next long reply becomes readable when the wheel crosses the previous reply.');
+  await hop(true);
+
   const reply = timeline.locator('.agent-reply .prose').filter({ hasText: '报告结尾 160。' });
   assert.equal(await reply.locator('table tr').count(), 3);
   assert.equal(await reply.locator('ul ul li').first().textContent(), '保留原始层次');
@@ -805,7 +853,7 @@ async function revisitMarkdown(page, cdp, capture, screenshot) {
   const settled = await capture();
   await cdp.send('HeapProfiler.collectGarbage');
   const diagnosticGc = await capture();
-  return { activeMs, sampledAllocatedBytes, events: { hops }, beforeOpen: beforeWorkload,
+  return { activeMs, sampledAllocatedBytes, processTree, events: { hops, pacedHops, revisitIntervalMs }, beforeOpen: beforeWorkload,
     beforeWorkload, active, closed, settled, diagnosticGc };
 }
 
@@ -987,7 +1035,7 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     }
     if (workload === 'revisit') {
       const screenshot = saveImage ? reportPath.replace(/\.json$/, `-${variant}-markdown-end.png`) : undefined;
-      return { workload, variant, ...await revisitMarkdown(page, cdp, capture, screenshot) };
+      return { workload, variant, ...await revisitMarkdown(app, page, cdp, capture, screenshot) };
     }
     const beforeOpen = await capture();
     const terminalFit = workload === 'reflow-static-grid' ? await watchTerminalFit(page) : undefined;
@@ -1038,6 +1086,7 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
 const report = {
   platform: process.platform, osRelease: release(), availableCpus: availableParallelism(), terminalRenderer: 'dom',
   window: initialSize, coveredWindow: coveredSize, activeWindowMs,
+  candidateCommit: process.env.SPAN_BENCHMARK_COMMIT ?? process.env.GITHUB_SHA,
   baselineCommit, coveredBaselineCommit, minimizedBaselineCommit, collapsedBaselineCommit,
   markdownBaselineCommit, reflowBaselineCommit, fileListBaselineCommit: reflowBaselineCommit,
   trials: [], interaction: [], palettes: [], covered: [], minimized: [], collapsed: [],

@@ -173,6 +173,26 @@ if (platform === 'startup') {
   }));
   const stream = parkedOutput ? '72-fragment command-output' : following ? '160-paragraph' : '40-command';
   console.log(`${resident} and CPU are sampled over the full ${stream} stream. Each trial times 14 edits and matches the expected desktop pixels. The Electron frame observer is enabled only for trials that show an Electron frame percentile. CPU covers the Span process tree and excludes the external desktop observer and display server.`);
+} else if (platform === 'markdown-revisit') {
+  const trials = report.trials.filter(trial => trial.workload === 'revisit' && trial.processTree);
+  if (!trials.length) process.exit(0);
+  const linux = report.platform === 'linux';
+  const resident = linux ? 'RSS' : 'Working set';
+  console.log(`## ${linux ? 'EL8' : 'Windows'} revisiting long Markdown replies\n`);
+  console.log(`Preview \`${report.candidateCommit}\`, renderer baseline \`${report.markdownBaselineCommit}\`, ${report.window.join(' × ')} viewport.\n`);
+  printTable(['Trial', 'Build', `${resident} P50 (MiB)`, `${resident} P95 (MiB)`, 'Tree CPU (ms)', 'CPU (% of one core)',
+    'Tree samples', 'History jumps', 'Response DOM P95 (ms)', 'Mounted reports (min–max)'], trials.map((trial, index) => {
+    const { processTree: tree, events: { pacedHops } } = trial;
+    const { p50, p95 } = linux ? tree.rss_kib : tree.workingSetKiB;
+    const cpu = linux ? tree.cpu_tree_ms : tree.cpuTreeMs;
+    const percent = linux ? tree.cpu_percent_of_one_core : tree.cpuPercentOfOneCore;
+    const samples = linux ? tree.sample_count : tree.sampleCount;
+    const latencies = pacedHops.map(hop => hop.domMs).sort((a, b) => a - b);
+    const mounted = pacedHops.map(hop => hop.mountedReports);
+    return [index + 1, trial.variant, mib(p50), mib(p95), cpu.toFixed(1), percent.toFixed(2), samples, pacedHops.length,
+      latencies[Math.ceil(latencies.length * .95) - 1].toFixed(1), `${Math.min(...mounted)}–${Math.max(...mounted)}`];
+  }));
+  console.log(`Tree samples cover the paced ${trials[0].events.revisitIntervalMs} ms jumps with heap allocation sampling disabled. ${resident} sums per-process resident pages. Response timing ends when the expected history region is present in the DOM.`);
 } else if (platform === 'windows-resize') {
   const scenes = [['reflow', 'Line wrapping'], ['centered', 'Fixed-width recentering']];
   const measurements = report.trials.flatMap(({ windowResize }) => scenes.map(([key, label]) => {

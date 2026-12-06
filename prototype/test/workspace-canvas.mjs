@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { strToU8, zipSync } from 'fflate';
 import { samplePng } from './clipboard-image.mjs';
+import { verifyPreviewComposerIsolation } from './desktop-resources.mjs';
 import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
 
 const packageRels = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -221,52 +222,6 @@ async function verifyComposerIsolation(page, currentFile, otherFile, editor, mod
     await composer.fill(draft);
     await editor.focus();
     console.log(`Verified ${suffix.length} composer input events with no file list or Canvas editor renders.`);
-  } finally {
-    await session.send('Profiler.stopPreciseCoverage');
-    await session.detach();
-  }
-}
-
-async function verifyPreviewComposerIsolation(page, open, { label, script, markers, snapshot }) {
-  const session = await page.context().newCDPSession(page);
-  const collect = async () => (await session.send('Profiler.takePreciseCoverage')).result;
-  await session.send('Debugger.enable');
-  await session.send('Profiler.enable');
-  await session.send('Profiler.startPreciseCoverage', { callCount: true });
-  try {
-    await open();
-    const bundle = (await collect()).find(entry => script.test(entry.url));
-    assert.ok(bundle, `Opening the ${label} executes the packaged preview.`);
-    const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: bundle.scriptId });
-    const renders = Object.entries(markers).map(([component, marker]) => {
-      const match = marker.exec(scriptSource);
-      assert.ok(match, `Locate the ${component} in the packaged preview.`);
-      const [render] = bundle.functions.map(fn => fn.ranges[0])
-        .filter(range => range.count > 0 && range.startOffset <= match.index && range.endOffset > match.index)
-        .sort((a, b) => a.endOffset - a.startOffset - (b.endOffset - b.startOffset));
-      assert.ok(render, `Opening the ${label} renders the ${component}.`);
-      return [component, render.startOffset];
-    });
-
-    const composer = page.getByRole('textbox', { name: '消息', exact: true });
-    const draft = await composer.inputValue();
-    await composer.press('Control+End');
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const displayed = await snapshot();
-    await collect();
-    const suffix = ' review document';
-    await composer.pressSequentially(suffix);
-    assert.equal(await composer.inputValue(), draft + suffix);
-    assert.deepEqual(await snapshot(), displayed, `The visible ${label} and its scroll position are preserved.`);
-    const edits = await collect();
-    assert.ok(edits.some(script => /\/assets\/index-[^/]+\.js$/.test(script.url)), 'Record the composer input calls.');
-    const functions = edits.find(entry => entry.scriptId === bundle.scriptId)?.functions;
-    for (const [component, offset] of renders) {
-      const calls = functions?.find(fn => fn.ranges[0].startOffset === offset)?.ranges[0].count ?? 0;
-      assert.equal(calls, 0, `Conversation edits leave the ${component} idle.`);
-    }
-    await composer.fill(draft);
-    console.log(`Verified ${suffix.length} composer input events with no renders of ${renders.map(([component]) => component).join(', ')}.`);
   } finally {
     await session.send('Profiler.stopPreciseCoverage');
     await session.detach();
@@ -2112,11 +2067,45 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.keyboard.press('Enter');
   await tabPicker.waitFor({ state: 'hidden' });
   await platformHeading('Windows').waitFor();
-  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await preview.getByRole('button', { name: '新建画布', exact: true }).click();
+  await editor.waitFor();
+  await matchingTab(canvasTabs, 'Windows').press('Enter');
+  await platformHeading('Windows').waitFor();
+  const paneWidths = () => preview.evaluate(pane => [pane.clientWidth, pane.previousElementSibling.clientWidth]);
+  const widthsBeforeClose = await paneWidths();
+  await app.evaluate(({ BrowserWindow, ipcMain }, { cwd, path }) => {
+    const { ipc } = BrowserWindow.getAllWindows()[0].webContents;
+    const channel = 'span:request';
+    const forward = ipcMain._invokeHandlers.get(channel);
+    if (!forward) throw new Error('The workbench request handler is unavailable');
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    ipc.handle(channel, async (event, method, params) => {
+      if (method === 'files.preview' && params?.cwd === cwd && params.path === path) await gate;
+      return forward(event, method, params);
+    });
+    globalThis.spanReleaseCanvasFile = () => {
+      ipc.removeHandler(channel);
+      release();
+      delete globalThis.spanReleaseCanvasFile;
+    };
+  }, { cwd: workspace, path: `${deliveryFolder}/EL8/${sharedName}` });
+  try {
+    await preview.getByRole('button', { name: '关闭预览', exact: true }).press('Enter');
+    await preview.getByText('正在打开文件…', { exact: true }).waitFor();
+    assert.equal(await canvasTabs.getByRole('button', { name: sharedName, exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await paneWidths(), widthsBeforeClose, 'Closing a tab must keep both panes at their current widths while the adjacent file loads.');
+    await captureZoomed('-workspace-canvas-close-loading-125');
+  } finally {
+    await app.evaluate(() => globalThis.spanReleaseCanvasFile());
+  }
   await platformHeading('EL8').waitFor();
+  assert.deepEqual(await paneWidths(), widthsBeforeClose);
   assert.equal(await canvasTabs.getByRole('button', { name: sharedName, exact: true }).count(), 1);
   await grip.dblclick();
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await editor.waitFor();
+  await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   await preview.waitFor({ state: 'detached' });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, windowWidth);
