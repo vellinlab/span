@@ -631,7 +631,7 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
       const box = await composer.boundingBox();
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
       desktop = await (linux ? observeDesktopDraft : observeWindowsDraft)(app, area);
-      sampleInput = await prepareInputSampling(app, page, composer, area, desktop);
+      sampleInput = await prepareInputSampling(app, page, composer, area, desktop, !parkedToolOutput);
     }
     await output.evaluate(element => { element.scrollTop = 90; });
     await settleFrame(page);

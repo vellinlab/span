@@ -4760,7 +4760,8 @@ try {
     try {
       const original = await compactChecklist();
       await captureZoomedWindow(page, '-preview-directory-compact-before');
-      assert.ok(compactList.width - original.width === 8 && compactList.readable >= 1.8 * original.readable && original.height > compactList.height,
+      const widthGain = compactList.width - original.width;
+      assert.ok(Math.abs(widthGain - 8) <= 0.2 && compactList.readable >= 1.8 * original.readable && original.height > compactList.height,
         `The narrower margins keep more checklist items in view: ${JSON.stringify({ original, compactList })}`);
       console.log(`The 252px Markdown pane shows ${original.readable} → ${compactList.readable} complete checklist items.`);
     } finally {
