@@ -385,7 +385,17 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(first[0] > first[1] + 80, `Expected the first PDF page's red fill, got ${first}`);
   const fit = preview.getByRole('combobox', { name: 'PDF 页面适配', exact: true });
   const pdfReader = preview.getByRole('region', { name: 'PDF 页面', exact: true });
+  const previousPage = preview.getByRole('button', { name: 'PDF 上一页', exact: true });
   const nextPage = preview.getByRole('button', { name: 'PDF 下一页', exact: true });
+  const verifyPagerFocus = async (pager, available) => {
+    const state = await pager.evaluate(button => ({
+      focused: button === document.activeElement,
+      outlined: button.matches(':focus-visible'),
+      tabIndex: button.tabIndex,
+      disabled: button.getAttribute('aria-disabled'),
+    }));
+    assert.deepEqual(state, { focused: true, outlined: true, tabIndex: available ? 0 : -1, disabled: String(!available) });
+  };
   const readingFocus = reader => reader.evaluate(element => ({
     focused: element.matches(':focus-visible'),
     outline: getComputedStyle(element).outlineStyle,
@@ -536,7 +546,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   });
   const secondPage = preview.locator('canvas[aria-label="PDF 第 2 页"]');
   try {
-    await nextPage.click();
+    await nextPage.press('Enter');
     await secondPage.waitFor();
     const { top, pending, oldRasterReleased } = await transition.evaluate(finish => finish());
     assert.ok(top > 0 && pending?.sameRaster && pending.visible && pending.scrollTop === top && pending.opacity < 1,
@@ -546,6 +556,19 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   } finally {
     await transition.dispose();
   }
+  await verifyPagerFocus(nextPage, false);
+  await captureZoomed('-pdf-keyboard-last-page-125');
+  await page.keyboard.press('Enter');
+  await verifyPagerFocus(nextPage, false);
+  await page.keyboard.press('Shift+Tab');
+  await verifyPagerFocus(previousPage, true);
+  await page.keyboard.press('Enter');
+  await firstPage.waitFor();
+  await verifyPagerFocus(previousPage, false);
+  await page.keyboard.press('Tab');
+  await verifyPagerFocus(nextPage, true);
+  await page.keyboard.press('Enter');
+  await secondPage.waitFor();
   const second = await pixel(secondPage);
   assert.ok(second[1] > second[0] + 80, `Expected the second PDF page's green fill, got ${second}`);
   await page.waitForFunction(() => {
@@ -772,13 +795,32 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       await oldColumns.evaluate(element => element.remove());
     }
   }
-  await preview.getByRole('button', { name: '下一组行', exact: true }).press('Enter');
+  const previousRows = preview.getByRole('button', { name: '上一组行', exact: true });
+  const nextRows = preview.getByRole('button', { name: '下一组行', exact: true });
+  const previousColumns = preview.getByRole('button', { name: '上一组列', exact: true });
+  const nextColumns = preview.getByRole('button', { name: '下一组列', exact: true });
+  await nextRows.press('Enter');
   await grid.getByRole('rowheader', { name: '51', exact: true }).waitFor();
   assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [0, 0]);
-  await preview.getByRole('button', { name: '上一组行', exact: true }).click();
-  await preview.getByRole('button', { name: '下一组列', exact: true }).click();
+  await verifyPagerFocus(nextRows, false);
+  await captureZoomed('-excel-keyboard-last-row-125');
+  await page.keyboard.press('Enter');
+  await verifyPagerFocus(nextRows, false);
+  await page.keyboard.press('Shift+Tab');
+  await verifyPagerFocus(previousRows, true);
+  await page.keyboard.press('Enter');
+  await grid.getByRole('rowheader', { name: '1', exact: true }).waitFor();
+  await verifyPagerFocus(previousRows, false);
+  await page.keyboard.press('Tab');
+  await verifyPagerFocus(nextRows, true);
+  await nextColumns.press('Enter');
   await grid.getByRole('columnheader', { name: 'Q', exact: true }).waitFor();
-  await preview.getByRole('button', { name: '上一组列', exact: true }).click();
+  await verifyPagerFocus(nextColumns, false);
+  await page.keyboard.press('Shift+Tab');
+  await verifyPagerFocus(previousColumns, true);
+  await page.keyboard.press('Enter');
+  await grid.getByRole('columnheader', { name: 'A', exact: true }).waitFor();
+  await verifyPagerFocus(previousColumns, false);
   await grip.dblclick();
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, sheetPaneWidth);
   assert.deepEqual(await toolbarLayout(), wideToolbar, 'Restoring the wider pane returns the toolbar to a single row.');
