@@ -1199,14 +1199,18 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     return list.scrollTop > 0 && row.top >= viewport.top - 0.5 && row.bottom <= viewport.bottom + 0.5;
   });
   const currentFile = sidebar.getByRole('button', { name: 'release-check.js', exact: true });
-  assert.ok(await currentFile.evaluate(file => {
+  const narrowFile = await currentFile.evaluate(file => {
     const name = file.querySelector('.file-reference-name');
     const range = document.createRange();
     range.selectNodeContents(name);
+    const list = file.closest('.file-list');
     const { right } = file.getBoundingClientRect();
-    return name.firstElementChild.scrollWidth === name.firstElementChild.clientWidth &&
-      range.getBoundingClientRect().right <= right - 1;
-  }), 'The current file name fits in the narrow sidebar at 200%.');
+    return { listWidth: list.clientWidth, gutter: list.offsetWidth - list.clientWidth,
+      prefixWidth: name.firstElementChild.clientWidth, prefixScrollWidth: name.firstElementChild.scrollWidth,
+      trailingSpace: right - range.getBoundingClientRect().right };
+  });
+  assert.ok(narrowFile.prefixScrollWidth === narrowFile.prefixWidth && narrowFile.trailingSpace >= 1,
+    `The current file name fits in the narrow sidebar at 200%: ${JSON.stringify(narrowFile)}.`);
   await codeReader.press('Home');
   const overlaySpacing = await codeSpacing();
   assert.ok(overlaySpacing.top === 8 && overlaySpacing.gutter === 28);
@@ -1256,6 +1260,17 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     window.webContents.setZoomFactor(1.25);
   }, codeWindowSize);
   await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
+  assert.deepEqual(await fileList.evaluate(list => ({
+    width: getComputedStyle(list, '::-webkit-scrollbar').width,
+    endButtons: getComputedStyle(list, '::-webkit-scrollbar-button').display,
+  })), { width: '6px', endButtons: 'none' }, 'The workspace file list uses the workbench scrollbar at 125%.');
+  if (screenshot && await fileList.evaluate(list => list.scrollHeight > list.clientHeight)) {
+    await page.mouse.move(0, 0);
+    await captureZoomed('-workspace-file-list-125');
+    const nativeFileScrollbar = await page.addStyleTag({ content: '.file-list { scrollbar-width: thin; }' });
+    try { await captureZoomed('-workspace-file-list-before-125'); }
+    finally { await nativeFileScrollbar.evaluate(element => element.remove()); }
+  }
   await grip.dblclick();
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, codePaneWidth);
   await source.evaluate(code => {

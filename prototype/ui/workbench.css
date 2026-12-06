@@ -479,7 +479,11 @@ p { margin-block: 0 12px; }
 }
 .file-directory:focus-visible { outline-width: 1px; outline-offset: 2px; border-radius: 3px; }
 .file-directory-status { padding: 4px 8px 6px; color: var(--muted); font-weight: 400; }
-.file-list { container: workspace-files / inline-size; overflow-anchor: none; }
+.file-list {
+  --scrollbar-width: 6px;
+  container: workspace-files / inline-size;
+  overflow-anchor: none;
+}
 .file-list-rows { position: relative; }
 .file-list-rows > button { position: absolute; inset-inline: 0; height: var(--file-row-height); }
 .file-list button:focus-visible { outline-offset: -2px; }
@@ -766,6 +770,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
   :is(.table-scroll, .code-card pre),
   .preview-content[data-kind="image"],
   :is(.preview-content, .canvas-rendered):has(> .code-file),
+  .file-list,
   .canvas-tab-list {
     scrollbar-width: auto;
     &::-webkit-scrollbar { width: var(--scrollbar-width); height: var(--scrollbar-width); }
