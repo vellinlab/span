@@ -36,6 +36,7 @@ const PdfPreview = lazy(() => import('./pdf-preview.jsx'));
 const WordPreview = lazy(() => import('./word-preview.jsx'));
 const ExcelPreview = lazy(() => import('./excel-preview.jsx'));
 const filePreviewFeedbackDelay = 180;
+const recentWrappedPreviewLimit = 24;
 const documentKinds = new Set(['pdf', 'docx', 'xlsx']);
 const initialDocumentView = {};
 const imageScales = [25, 50, 75, 100, 125, 150, 200];
@@ -165,6 +166,7 @@ function App() {
   const pendingPreview = useRef();
   const previewRegion = useRef(null);
   const previewReader = useRef(null);
+  const recentWrappedPreviews = useRef(new Set());
   const imageZoomAnchor = useRef(null);
   const previewTrigger = useRef(null);
   const previewFocus = useRef(null);
@@ -414,7 +416,15 @@ function App() {
   function toggleCodeWrap() {
     const reader = previewReader.current;
     if (!reader) return;
-    setPreview({ ...preview, view: { ...preview.view, wrapCode: !wrapCode }, position: previewPosition(reader) });
+    const wrap = !wrapCode;
+    if (preview.root && !preview.attachment) {
+      const key = JSON.stringify([preview.root, preview.path]);
+      const recent = recentWrappedPreviews.current;
+      recent.delete(key);
+      if (wrap) recent.add(key);
+      if (recent.size > recentWrappedPreviewLimit) recent.delete(recent.values().next().value);
+    }
+    setPreview({ ...preview, view: { ...preview.view, wrapCode: wrap }, position: previewPosition(reader) });
   }
   function changeImageScale(scale) {
     const center = imageViewportCenter(previewReader.current);
@@ -519,8 +529,11 @@ function App() {
         }
         rememberPinnedPreviewPosition();
         const saved = tabPosition(pinned);
+        const rememberedWrap = kind === 'text' && root && !attachment &&
+          recentWrappedPreviews.current.has(JSON.stringify([root, path]));
+        const view = saved?.view ?? (rememberedWrap ? { wrapCode: true } : undefined);
         if (!previewRegion.current || previewRegion.current.hidden) rememberBeforePreviewResize.current?.();
-        setPreview({ kind, ...content, path, scope, attachment, root, pinnedId: pinned, view: saved?.view, position: saved?.reading });
+        setPreview({ kind, ...content, path, scope, attachment, root, pinnedId: pinned, view, position: saved?.reading });
       }
     } catch (error) {
       if (scope === previewScope.current) report(error);

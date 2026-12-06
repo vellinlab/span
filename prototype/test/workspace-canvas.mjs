@@ -1092,6 +1092,20 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     return reader.scrollWidth === reader.clientWidth && longLine.offsetHeight > parseFloat(getComputedStyle(code).lineHeight)
       && Boolean(comment) && code.textContent.replaceAll('\r\n', '\n') === text;
   }, longCode), 'Wrapping keeps source lines and highlighting intact at 125% zoom.');
+  const reopenSource = async () => {
+    await open('runner.js');
+    await source.filter({ hasText: 'const value = 7;' }).waitFor();
+    assert.equal(await wrap.getAttribute('aria-pressed'), 'false', 'Wrapping is remembered for each file.');
+    await open('release-check.js');
+    await source.filter({ hasText: 'const workspace = {' }).waitFor();
+  };
+  await reopenSource();
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'true', 'An unpinned file reopens with wrapping already enabled.');
+  await source.locator('[data-line="3"] .hljs-string').waitFor();
+  await wrap.press('Enter');
+  await reopenSource();
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'false', 'Turning off wrapping applies to the next reopen.');
+  await wrap.press('Enter');
   const wrapIndents = await source.evaluate(code => [
     [3, 6], [7, 3], [10, 20],
   ].map(([line, columns]) => {
