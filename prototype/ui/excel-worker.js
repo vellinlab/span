@@ -38,11 +38,30 @@ function checkSpreadsheet(files) {
   }
 }
 
+function isSmallWorkbook(sheets) {
+  // Budget for row arrays, cell entries and their values, including heavily compressed text.
+  let remaining = 64 * 1024;
+  for (const { sheet, data } of sheets) {
+    remaining -= 128 + sheet.length * 2 + data.length * 48;
+    if (remaining < 0) return false;
+    for (const row of data) {
+      remaining -= row.length * 8;
+      if (remaining < 0) return false;
+      for (const cell of row) {
+        if (typeof cell === 'string') remaining -= 24 + cell.length * 2;
+        if (cell instanceof Date) remaining -= 48;
+        if (remaining < 0) return false;
+      }
+    }
+  }
+  return true;
+}
+
 serveOfficeDocument(async files => {
   checkSpreadsheet(files);
   const workbook = Object.fromEntries(Object.entries(files)
     .filter(([path]) => path.endsWith('.xml') || path.endsWith('.xml.rels')));
   // The bundled reader's first argument is an unused worker factory. This code already runs off the UI thread.
   const sheets = await parseSpreadsheetContents(undefined, parseXml, workbook);
-  return { sheets };
+  return { sheets, cacheable: isSmallWorkbook(sheets) };
 });
