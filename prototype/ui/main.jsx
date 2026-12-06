@@ -74,7 +74,7 @@ const ComposerInput = memo(function ComposerInput({ input, value, placeholder, s
   </div>;
 });
 
-function PreviewImage({ blob, name, scale, onLoad, onError }) {
+const PreviewImage = memo(function PreviewImage({ blob, name, scale, onLoad, onError }) {
   const attach = useCallback(image => {
     if (!image) return;
     const url = URL.createObjectURL(blob);
@@ -82,7 +82,7 @@ function PreviewImage({ blob, name, scale, onLoad, onError }) {
     return () => URL.revokeObjectURL(url);
   }, [blob]);
   return <img ref={attach} alt={name} style={scale ? { zoom: scale / 100 } : undefined} onLoad={onLoad} onError={onError} />;
-}
+});
 
 function imageViewportCenter(reader) {
   const image = reader?.querySelector('img');
@@ -370,7 +370,7 @@ function App() {
     setPreview({ ...value, parked: true, position, preserveSelection });
   }, [rememberPinnedPreviewPosition, tabPosition]);
 
-  const restoreTextPosition = useCallback(body => {
+  const restorePreviewBodyPosition = useCallback(body => {
     if (body && !preview?.parked && preview?.position) restorePreviewPosition(body.parentElement, preview.position);
   }, [preview?.parked, preview?.position]);
   const restoreDocumentPosition = useCallback(() => {
@@ -386,6 +386,16 @@ function App() {
   const documentScroll = previewKind === 'xlsx' || previewKind === 'pdf';
   const wrapCode = previewKind === 'text' && Boolean(preview.view?.wrapCode);
   const imageScale = previewKind === 'image' ? preview.view?.imageScale : undefined;
+  const onPreviewImageLoad = useCallback(event => {
+    const image = event.currentTarget;
+    restorePreviewBodyPosition(image);
+    const dimensions = `${image.naturalWidth} × ${image.naturalHeight}`;
+    setPreview(current => current?.scope === documentScope && current.imageDimensions !== dimensions
+      ? { ...current, imageDimensions: dimensions } : current);
+  }, [documentScope, restorePreviewBodyPosition]);
+  const onPreviewImageError = useCallback(() => {
+    setPreview(current => current?.scope === documentScope ? { ...current, blob: undefined, imageError: true } : current);
+  }, [documentScope]);
   const updateDocumentView = useCallback(patch => {
     if (documentScroll) {
       const saved = tabPosition(documentTab);
@@ -1603,24 +1613,17 @@ function App() {
               cancelClose={closingCanvas ? () => canvas.setClosePrompt(null) : undefined}
               discard={closingCanvas ? () => closePreview(true) : undefined} />
               : preview.kind === 'image' ? preview.imageError ? <p role="status">无法显示这张图片。</p>
-              : !preview.parked && <PreviewImage name={preview.path} blob={preview.blob} scale={imageScale} onLoad={event => {
-                const image = event.currentTarget;
-                if (preview.position) restorePreviewPosition(image.parentElement, preview.position);
-                const dimensions = `${image.naturalWidth} × ${image.naturalHeight}`;
-                setPreview(current => current?.scope === preview.scope && current.imageDimensions !== dimensions
-                  ? { ...current, imageDimensions: dimensions } : current);
-              }} onError={() => {
-                setPreview(current => current?.scope === preview.scope ? { ...current, blob: undefined, imageError: true } : current);
-              }} />
+              : !preview.parked && <PreviewImage name={preview.path} blob={preview.blob} scale={imageScale}
+                onLoad={onPreviewImageLoad} onError={onPreviewImageError} />
               : preview.kind === 'markdown' ? <FileMarkdown text={preview.data} parked={Boolean(preview.parked)}
-                preserveSelection={preview.preserveSelection} onBodyReady={restoreTextPosition} />
+                preserveSelection={preview.preserveSelection} onBodyReady={restorePreviewBodyPosition} />
               : documentKinds.has(preview.kind) ? !preview.parked && <Suspense fallback={<p role="status">正在打开文档…</p>}>
                 {preview.kind === 'pdf' ? <PdfPreview data={preview.data} view={preview.view ?? initialDocumentView} update={updateDocumentView}
                   scroll={previewReader} pinnedTab={documentTab} onReady={restoreDocumentPosition} />
                   : preview.kind === 'docx' ? <WordPreview data={preview.data} onReady={restoreDocumentPosition} />
                   : <ExcelPreview data={preview.data} view={preview.view ?? initialDocumentView} update={updateDocumentView}
                     onReady={restoreDocumentPosition} scroll={previewReader} onScroll={rememberPreviewScroll} />}
-              </Suspense> : <TextFile path={preview.path} text={preview.data} wrap={wrapCode} onReady={restoreTextPosition} />}
+              </Suspense> : <TextFile path={preview.path} text={preview.data} wrap={wrapCode} onReady={restorePreviewBodyPosition} />}
           </div>
           {preview.kind === 'image' && preview.blob && <footer className="image-preview-tools">
             <span title="原始像素尺寸">{preview.imageDimensions && `${preview.imageDimensions} px`}</span>
