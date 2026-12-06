@@ -26,7 +26,26 @@ function printWindowsWorkingSetRoles(trials) {
   console.log('Each row uses the same whole-tree samples as the reported percentile. P50 averages both middle samples when the count is even.');
 }
 
-if (platform === 'el8') {
+if (platform === 'startup') {
+  const linux = report.platform === 'linux';
+  const desktop = linux ? 'EL8' : 'Windows';
+  const memoryColumns = linux ? ['Tree RSS (MiB)', 'Tree PSS (MiB)', 'Tree private dirty (MiB)']
+    : ['Chromium working set (MiB)', 'Chromium private bytes (MiB)'];
+  console.log(`## ${desktop} empty conversation startup\n`);
+  console.log(`Preview \`${report.candidateCommit}\`, renderer baseline \`${report.baselineCommit}\`. Both builds use the same packaged desktop runtime.\n`);
+  printTable(['Trial', 'Build', ...(linux ? ['First on new X11 display'] : []), 'First paint (ms)', 'Ready observed (ms)',
+    'Renderer CPU (ms)', ...(linux ? ['Tree CPU (ms)'] : []), 'Renderer heap used (MiB)', ...memoryColumns], report.trials.map((trial, index) => {
+    const tree = trial.startupTree;
+    const memory = linux ? [tree.Rss, tree.Pss, tree.Private_Dirty]
+      : ['workingSetKiB', 'privateKiB'].map(field => trial.chromiumProcesses.reduce((total, process) => total + process[field], 0));
+    return [index + 1, trial.label, ...(linux ? [trial.firstOnDisplay ? 'Yes' : 'No'] : []),
+      trial.firstContentfulPaintMs.toFixed(1), trial.readyObservedMs.toFixed(1), trial.rendererReady.cpuMs.toFixed(1),
+      ...(linux ? [tree.tree_cpu_ms.toFixed(1)] : []), mib(trial.rendererReady.usedHeapBytes / 1024),
+      ...memory.map(value => Number.isFinite(value) ? mib(value) : '—')];
+  }));
+  console.log('Paint and readiness use the renderer navigation clock. Memory is sampled after readiness.');
+  if (!linux) console.log('Windows memory covers the processes returned by Electron, excluding the Rust service and Agent subprocess.');
+} else if (platform === 'el8') {
   console.log(`## EL8 scroll and resize with terminal output\n\n${report.runner}\n`);
   console.log(`Preview commit \`${report.candidate_commit}\`, compared with ${report.baseline}.\n`);
   printTable(['Trial', 'Build', 'RSS P50 (MiB)', 'RSS P95 (MiB)', 'End PSS (MiB)', 'CPU (ms)',

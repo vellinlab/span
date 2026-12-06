@@ -8,6 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 
 const [candidate, baseline, screenshot] = process.argv.slice(2);
+const candidateCommit = process.env.SPAN_BENCHMARK_COMMIT ?? process.env.GITHUB_SHA;
+const baselineCommit = process.env.SPAN_BENCHMARK_BASELINE;
+if (baseline) {
+  assert.match(candidateCommit ?? '', /^[0-9a-f]{40}$/, 'A paired startup report requires the candidate commit.');
+  assert.match(baselineCommit ?? '', /^[0-9a-f]{40}$/, 'A paired startup report requires the renderer baseline commit.');
+}
 const linux = process.platform === 'linux';
 const clockTicks = linux ? Number(execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8' })) : undefined;
 
@@ -272,4 +278,4 @@ if (baseline && linux) {
   await measureFreshDisplay(['candidate', 'baseline', 'baseline', 'candidate'], trials);
 } else if (baseline) await measureTrials(['baseline', 'candidate', 'candidate', 'baseline'], trials);
 else await measureTrials(['candidate'], trials, process.env.DISPLAY);
-console.log(JSON.stringify({ platform: process.platform, trials }, null, 2));
+console.log(JSON.stringify({ platform: process.platform, candidateCommit, baselineCommit, trials }, null, 2));
