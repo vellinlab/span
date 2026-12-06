@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { AgentMemberList, agentStatusLabels as statusLabels, memberName } from './agent-members.jsx';
 import { transientAgentStatus } from './delegation.js';
-import { FileReferenceName, ImageReference, PathText, WorkspaceFileIcon } from './file-reference-name.jsx';
+import { AttachmentReference, PathText, WorkspaceFileIcon } from './file-reference-name.jsx';
 import { attachmentName } from './file-references.js';
 import { Markdown, MarkdownCache, StreamingMarkdown } from './markdown.jsx';
 import { PatchView } from './patch-view.jsx';
@@ -26,13 +26,13 @@ function SourceLink({ url, children, className, label, externalIcon = true }) {
   }}>{children}{externalIcon && <ArrowUpRight size={12} aria-hidden="true" />}</a>;
 }
 
-function ArtifactList({ artifacts, openArtifact, openImage, label }) {
+function ArtifactList({ artifacts, openArtifact, canPreviewArtifact, openImage, label }) {
   return <ul className="artifact-list" aria-label={label}>{artifacts.map(file => <li key={file.id}
     className={file.reference ? 'file-reference' : undefined}>
-    {file.reference && file.kind === 'image' ? <ImageReference file={file} onPreview={openImage} /> : <>
+    {file.reference ? <AttachmentReference file={file} onPreview={file.kind === 'image' ? openImage
+      : canPreviewArtifact?.(file) ? openArtifact : undefined} /> : <>
       {file.kind === 'image' ? <Image size={14} role="img" aria-label="图片" /> : <FileText size={14} aria-hidden="true" />}
-      {file.reference ? <FileReferenceName name={file.name} path={file.path} />
-        : file.url && /^https?:\/\//i.test(file.url) ? <SourceLink url={file.url}>{file.name}</SourceLink>
+      {file.url && /^https?:\/\//i.test(file.url) ? <SourceLink url={file.url}>{file.name}</SourceLink>
         : file.path ? <button type="button" title={file.path} onClick={() => openArtifact(file)}>{file.name}</button>
           : <span title={file.path}>{file.name}</span>}
     </>}
@@ -285,7 +285,8 @@ const TranscriptRow = memo(function TranscriptRow({
     </small>}</div>;
     if (!row.attachments?.length) return message;
     return <div className="user-message-group">
-      <ArtifactList artifacts={row.attachments} openArtifact={openArtifact} openImage={openImage} label="已发送的附件" />
+      <ArtifactList artifacts={row.attachments} openArtifact={openArtifact} canPreviewArtifact={canPreviewArtifact}
+        openImage={openImage} label="已发送的附件" />
       {(row.text || queued) && message}
     </div>;
   }

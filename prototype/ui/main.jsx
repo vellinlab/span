@@ -1,7 +1,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Archive, ArrowUp, ChevronDown, FileText, Folder, FolderOpen, List,
+  Archive, ArrowUp, ChevronDown, Folder, FolderOpen, List,
   Maximize2, Minimize2, Network, PanelLeftClose, PanelLeftOpen, PanelRight, PanelsTopLeft,
   Paperclip, Pencil, Pin, Plus, Search, Square, SquarePen, SquareTerminal, X,
 } from 'lucide-react';
@@ -11,7 +11,7 @@ import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, Agen
 import { contextWindow } from './usage.js';
 import { canvasDirty, CanvasEditor, CanvasTabs, useCanvas } from './canvas.jsx';
 import { memberName } from './agent-members.jsx';
-import { FileReferenceName, ImageReference, WorkspaceFileIcon } from './file-reference-name.jsx';
+import { AttachmentReference, FileReferenceName, WorkspaceFileIcon } from './file-reference-name.jsx';
 import { imageFileName, maxFileReferences } from './file-references.js';
 import { Interactions } from './interactions.jsx';
 import { FileMarkdown, prepareMarkdown } from './markdown.jsx';
@@ -1525,9 +1525,8 @@ function App() {
               <form className="composer" onSubmit={event => { event.preventDefault(); submit(); }}>
                 {files.length > 0 && <ul className="composer-files" aria-label="待发送的附件">
                   {files.map(file => <li className="file-reference" key={file.path}>
-                    {file.kind === 'image' ? <ImageReference file={file} onPreview={previewImage} /> : <>
-                      <FileText size={14} aria-hidden="true" /><FileReferenceName name={file.name} path={file.path} />
-                    </>}
+                    <AttachmentReference file={file} onPreview={file.kind === 'image' ? previewImage
+                      : canPreviewArtifact(file) ? openArtifact : undefined} />
                     <button type="button" className="attachment-remove" aria-label={'移除附件 · ' + file.name} onClick={() => {
                       edit(composerKey, draft, files.filter(other => other.path !== file.path));
                       if (file.screenshot) window.span.discardScreenshot(file.path).catch(report);
