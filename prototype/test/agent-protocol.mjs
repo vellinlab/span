@@ -238,7 +238,7 @@ test('the native history reader verifies the parent and passes the opaque page c
   assert.equal(urls[2].searchParams.get('before'), params.cursor);
 });
 
-test('command output indexes only new chunks and can jump to a replaced or compacted log', () => {
+test('command output reuses its page index across a checkpoint and rejects a different branch', () => {
   const item = { kind: 'command', id: 'log', turnId: 'turn', status: 'running',
     text: '检查\r\n'.repeat(LINES_PER_PAGE - 1) + '末行\r' };
   const add = text => ({ kind: 'delta', delta: { id: item.id, turnId: item.turnId, kind: 'command', text } });
@@ -262,11 +262,23 @@ test('command output indexes only new chunks and can jump to a replaced or compa
   }
 
   const comments = Array.from({ length: 300 }, (_, i) => add(`记录 ${i}\n`));
+  const [intermediate] = applyTimeline(first, comments.slice(0, 70));
+  const previous = indexOutput(intermediate.outputChunks, initial);
+  const [continued] = applyTimeline([intermediate], comments.slice(70));
+  const preserved = indexOutput(continued.outputChunks, previous);
+  assert.equal(preserved.revision, previous.revision);
+  assert.equal(preserved.pages, previous.pages);
+  assert.equal(readPages(preserved, continued).join(''), continued.text);
+  assert.ok(continued.outputChunks.depth < comments.length);
+
   const [log] = applyTimeline(first, comments);
-  const rebuilt = indexOutput(log.outputChunks, initial);
-  assert.notEqual(rebuilt.revision, initial.revision);
-  assert.equal(readPages(rebuilt, log).join(''), log.text);
-  assert.ok(log.outputChunks.depth < comments.length);
+  const rebuilt = indexOutput(log.outputChunks, previous);
+  assert.notEqual(rebuilt.revision, previous.revision);
+  assert.deepEqual(readPages(rebuilt, log), readPages(preserved, continued));
+  const [later] = applyTimeline([continued], comments);
+  const missed = indexOutput(later.outputChunks, initial);
+  assert.notEqual(missed.revision, initial.revision);
+  assert.equal(readPages(missed, later).join(''), later.text);
   const [final] = applyTimeline([log], [{ kind: 'item', item: { ...item, text: '最终输出' }, final: true }]);
   assert.equal(final.outputChunks, undefined);
   assert.equal(final.text, '最终输出');

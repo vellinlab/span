@@ -2,16 +2,27 @@ export const LINES_PER_PAGE = 8192;
 const OUTPUT_CHECKPOINT_INTERVAL = 256;
 
 export function appendOutput(previous, fragment, text) {
-  if (!previous || previous.depth >= OUTPUT_CHECKPOINT_INTERVAL) return { fragment: text, depth: 0, length: text.length };
-  return { previous, fragment, depth: previous.depth + 1, length: text.length };
+  if (!previous) return { fragment: text, depth: 0, length: text.length };
+  if (previous.depth < OUTPUT_CHECKPOINT_INTERVAL) {
+    return { previous, fragment, depth: previous.depth + 1, length: text.length };
+  }
+  // Let a mounted reader recognize its last indexed node without keeping old chunks alive.
+  const ancestors = new WeakSet();
+  for (let node = previous; node; node = node.previous) ancestors.add(node);
+  return { fragment: text, depth: 0, length: text.length, ancestors };
 }
 
-// Only index chunks newer than the last committed view. A replaced or
-// compacted chain starts again at its full-text checkpoint.
+// Only index chunks newer than the last committed view when its ancestry is known.
 export function indexOutput(output, previous) {
+  const indexed = previous?.output;
   const fragments = [];
   let node = output;
-  while (node && node !== previous?.output) {
+  while (node && node !== indexed) {
+    if (indexed && node.ancestors?.has(indexed)) {
+      fragments.push(node.fragment.slice(indexed.length));
+      node = indexed;
+      break;
+    }
     fragments.push(node.fragment);
     node = node.previous;
   }

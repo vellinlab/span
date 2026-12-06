@@ -391,9 +391,15 @@ fn stream_command_output(
     if !wait_for_stream_gate(&gate.join("append"), running) {
         return Ok(());
     }
-    for index in 1..=72 {
+    for index in 1..=320 {
         if !running.load(Ordering::Acquire) {
             return Ok(());
+        }
+        if index == 241 {
+            fs::write(gate.join("output-checkpoint-ready"), b"")?;
+            if !wait_for_stream_gate(&gate.join("output-checkpoint-start"), running) {
+                return Ok(());
+            }
         }
         let fragment = format!("    实时检查 {index:03}\tworkspace/source/stream_{index:03}.rs\n");
         text.push_str(&fragment);
@@ -402,7 +408,7 @@ fn stream_command_output(
             "item/commandExecution/outputDelta",
             json!({"threadId":thread_id,"turnId":turn,"itemId":item["id"],"delta":fragment}),
         )?;
-        thread::sleep(Duration::from_millis(40));
+        thread::sleep(Duration::from_millis(if index <= 240 { 5 } else { 25 }));
     }
     fs::write(gate.join("appended"), b"")?;
     if !wait_for_stream_gate(&gate.join("finish"), running) {

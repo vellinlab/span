@@ -456,7 +456,7 @@ async function observeWindowsDraft(app, area) {
   };
 }
 
-async function prepareInputSampling(app, page, composer, area, desktop, measureElectronFrames = true) {
+async function prepareInputSampling(app, page, composer, area, desktop, measureElectronFrames = true, outputProgress) {
   assert.ok(measureElectronFrames || desktop, 'Desktop pixels must be verified outside Electron.');
   await composer.evaluate(element => { element.style.caretColor = 'transparent'; });
   const pixels = async value => {
@@ -475,14 +475,15 @@ async function prepareInputSampling(app, page, composer, area, desktop, measureE
     assert.ok(inserted.length && removed.length && inserted !== removed, 'Composer pixels must reflect the input.');
   }
   await composer.press('End');
-  await composer.evaluate(element => {
+  await composer.evaluate((element, progress) => {
     element.spanInputStages = [];
     element.addEventListener('input', () => {
       const stage = { value: element.value, receivedAt: performance.timeOrigin + performance.now() };
+      if (progress) stage.outputLine = Number(progress.textContent.match(/–(\d+)/)?.[1]);
       element.spanInputStages.push(stage);
       requestAnimationFrame(() => { stage.frameRequestedAt = performance.timeOrigin + performance.now(); });
     });
-  });
+  }, outputProgress);
   if (measureElectronFrames) await app.evaluate(({ BrowserWindow }, rect) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents;
     const state = { frames: 0, pending: null };
@@ -533,12 +534,12 @@ async function prepareInputSampling(app, page, composer, area, desktop, measureE
     const warmup = await desktop.request('finish');
     assert.deepEqual(warmup.edits.map(edit => edit.value), ['MMW', 'MM']);
   }
-  return async () => {
+  return async (phaseOffsetMs = 0) => {
     const startFrames = measureElectronFrames ? await app.evaluate(() => globalThis.spanLongReplyInput.frames) : undefined;
     await composer.evaluate(element => { element.spanInputStages.length = 0; });
     if (continuousDesktop) await desktop.request('observe');
     const samples = [];
-    let scheduled = performance.now();
+    let scheduled = performance.now() + phaseOffsetMs;
     for (let index = 0; index < 14; index++) {
       const interval = index % 2 ? 139 : 73;
       scheduled += interval;
@@ -555,7 +556,7 @@ async function prepareInputSampling(app, page, composer, area, desktop, measureE
     const desktopPaints = continuousDesktop && await desktop.request('finish');
     if (desktopPaints) assert.deepEqual(desktopPaints.edits.map(edit => edit.value), received.map(event => event.value));
     const stages = samples.map(({ sentAt, desktopPaint }, index) => {
-      const { receivedAt, frameRequestedAt } = received[index];
+      const { receivedAt, frameRequestedAt, outputLine } = received[index];
       assert.ok(Number.isFinite(frameRequestedAt), 'Each edit must reach a renderer animation frame.');
       const shownAt = desktopPaint?.shownAt ?? desktopPaints?.edits[index].shownAt;
       if (desktop) assert.ok(Number.isFinite(shownAt) && shownAt >= Math.floor(sentAt),
@@ -565,6 +566,7 @@ async function prepareInputSampling(app, page, composer, area, desktop, measureE
         inputMs: receivedAt - sentAt,
         animationFrameMs: frameRequestedAt - sentAt,
         desktopMs: shownAt === undefined ? undefined : shownAt - sentAt,
+        outputLine,
       };
     });
     const latencies = measureElectronFrames ? samples.map(({ latency }) => latency) : undefined;
@@ -620,11 +622,16 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
   let desktop;
   try {
     let sampleInput;
-    if (linux && baseline) {
+    if (linux || windows) {
       const box = await composer.boundingBox();
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
-      desktop = await observeDesktopDraft(app, area);
-      sampleInput = await prepareInputSampling(app, page, composer, area, desktop);
+      desktop = linux ? await observeDesktopDraft(app, area) : await observeWindowsDraft(app, area);
+      const progress = await command.locator('.text-page-lines').elementHandle();
+      try {
+        sampleInput = await prepareInputSampling(app, page, composer, area, desktop, false, progress);
+      } finally {
+        await progress.dispose();
+      }
     }
     await output.evaluate(element => { element.scrollTop = 90; });
     await settleFrame(page);
@@ -635,25 +642,47 @@ async function checkToolOutput(app, page, composer, profile, rendererPid, label,
     assert.equal(position.log, 90);
     const startMemory = await rendererMemory(app, rendererPid);
     const start = await metrics();
+    if (desktop) await desktop.startResources(rendererPid);
     await writeFile(join(profile, 'append'), '');
-    const [typing] = await Promise.all([sampleInput?.(), waitForMarker(join(profile, 'appended'))]);
-    await delay(160);
+    await waitForMarker(join(profile, 'output-checkpoint-ready'));
+    // Finish measuring the same stream while the reader crosses the checkpoint.
+    await command.getByText('16385–20241 行', { exact: true }).waitFor();
+    assert.deepEqual(await offsets(), position);
+    // Keep the cadence within each pair and vary its phase against the desktop refresh across pairs.
+    const phaseOffsetMs = [0, 9, 18, 27][trial % 4];
+    await writeFile(join(profile, 'output-checkpoint-start'), '');
+    const [typing] = await Promise.all([sampleInput?.(phaseOffsetMs), waitForMarker(join(profile, 'appended'))]);
+    await command.getByText('16385–20321 行', { exact: true }).waitFor();
     await settleFrame(page);
+    const processTree = desktop ? await desktop.stopResources() : undefined;
     const end = await metrics();
     const endMemory = await rendererMemory(app, rendererPid);
     assert.deepEqual(await offsets(), position);
-    await command.getByText('16385–20073 行', { exact: true }).waitFor();
+    if (typing) {
+      const checkpointLine = 20258;
+      assert.ok(typing.stages.every(({ outputLine }) => Number.isInteger(outputLine) && outputLine >= 20241));
+      assert.ok(typing.stages[0].outputLine < checkpointLine && typing.stages.at(-1).outputLine >= checkpointLine,
+        'Sample exact desktop edits on both sides of the output checkpoint.');
+    }
+    // The fixture is waiting for completion here, with the same expanded card and draft in view.
+    const idleTyping = await sampleInput?.(phaseOffsetMs);
+    if (idleTyping) {
+      assert.ok(idleTyping.stages.every(({ outputLine }) => outputLine === 20321));
+      assert.equal(await composer.inputValue(), 'MM');
+    }
+    assert.deepEqual(await offsets(), position);
     await output.evaluate(element => { element.scrollTop = element.scrollHeight; });
-    await output.getByText('workspace/source/stream_072.rs', { exact: false }).waitFor();
+    await output.getByText('workspace/source/stream_320.rs', { exact: false }).waitFor();
     assert.equal(await output.evaluate(element => element.tabIndex), 0);
     await writeFile(join(profile, 'finish'), '');
     await page.getByRole('button', { name: '发送', exact: true }).waitFor();
-    await output.getByText('workspace/source/stream_072.rs', { exact: false }).waitFor();
+    await output.getByText('workspace/source/stream_320.rs', { exact: false }).waitFor();
     if (screenshot && trial === 0) {
       await settleFrame(page);
       await page.screenshot({ path: `${screenshot}-${label}.png` });
     }
-    return { label, openPage, nextPages, startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB, typing,
+    return { label, openPage, nextPages, startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
+      processTree, typing, idleTyping, phaseOffsetMs,
       startMemory: { ...startMemory, usedHeapBytes: start.JSHeapUsedSize },
       endMemory: { ...endMemory, usedHeapBytes: end.JSHeapUsedSize },
       rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
@@ -1433,10 +1462,12 @@ async function checkBaseline(trial) {
 }
 if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
 const compare = Boolean(baseline || compareHistoryObservers);
-for (let trial = 0; trial < (compare ? 2 : 1); trial++) {
-  if (compare && (!alternate || trial === 0)) trials.push(await checkBaseline(trial));
+const pairs = compare ? (toolOutput ? 4 : 2) : 1;
+for (let trial = 0; trial < pairs; trial++) {
+  const baselineFirst = !alternate || trial % 4 === 0 || trial % 4 === 3;
+  if (compare && baselineFirst) trials.push(await checkBaseline(trial));
   trials.push(await check(candidate, 'candidate', trial));
-  if (compare && alternate && trial === 1) trials.push(await checkBaseline(trial));
+  if (compare && !baselineFirst) trials.push(await checkBaseline(trial));
 }
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
