@@ -12,6 +12,12 @@ const OUTPUT_BATCH_MS = 64;
 const HIDDEN_OUTPUT_BATCH_MS = 160;
 const INPUT_PRIORITY_MS = 140;
 
+function packetByteLength(data) {
+  // The PTY sends standard, padded Base64 for every packet.
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+  return data.length / 4 * 3 - padding;
+}
+
 function dockGeometry(panel) {
   const style = getComputedStyle(panel);
   return {
@@ -271,13 +277,15 @@ export const TerminalPanel = memo(function TerminalPanel({
       if (!queuedBytes) return;
       clearTimeout(outputTimer);
       outputTimer = undefined;
-      let batch = queuedOutput[0];
-      if (queuedOutput.length > 1) {
+      let batch;
+      if (queuedOutput.length === 1) {
+        batch = Uint8Array.fromBase64(queuedOutput[0]);
+      } else {
         batch = new Uint8Array(queuedBytes);
         let offset = 0;
-        for (const bytes of queuedOutput) {
-          batch.set(bytes, offset);
-          offset += bytes.length;
+        for (const data of queuedOutput) {
+          const result = batch.subarray(offset).setFromBase64(data);
+          offset += result.written;
         }
       }
       queuedOutput = [];
@@ -296,7 +304,7 @@ export const TerminalPanel = memo(function TerminalPanel({
     const unsubscribe = window.span.onEvent(packet => {
       if (packet.generation !== source) return;
       if (packet.event === 'terminal') {
-        const bytes = Uint8Array.fromBase64(packet.data);
+        const data = packet.data;
         const now = performance.now();
         const continuous = now - lastOutput < OUTPUT_GAP_MS;
         lastOutput = now;
@@ -305,10 +313,10 @@ export const TerminalPanel = memo(function TerminalPanel({
         const paused = hidden.current;
         const immediate = !paused && (!continuous || now < prioritizeInputUntil || host.dataset.renderer === 'webgl');
         if (immediate && !queuedBytes) {
-          writeOutput(bytes);
+          writeOutput(Uint8Array.fromBase64(data));
         } else {
-          queuedOutput.push(bytes);
-          queuedBytes += bytes.length;
+          queuedOutput.push(data);
+          queuedBytes += packetByteLength(data);
           // xterm can parse the first write after a key synchronously. Include the reply in that write.
           if (immediate || queuedBytes >= ACK_BYTES) flushOutput();
           else outputTimer ??= setTimeout(flushOutput, paused ? HIDDEN_OUTPUT_BATCH_MS : OUTPUT_BATCH_MS);
