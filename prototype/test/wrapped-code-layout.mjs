@@ -102,12 +102,18 @@ async function verifyPreview(app, page, variant, trialNumber) {
       const row = element.querySelector('[data-line="240"]');
       const text = row.firstElementChild;
       const box = row.getBoundingClientRect();
+      const gutter = getComputedStyle(row, '::before');
+      const gutterWidth = text.getBoundingClientRect().left - box.left;
+      const paintedGutter = parseFloat(gutter.width) + (gutter.boxSizing === 'border-box' ? 0 :
+        parseFloat(gutter.paddingInlineStart) + parseFloat(gutter.paddingInlineEnd) +
+        parseFloat(gutter.borderInlineStartWidth) + parseFloat(gutter.borderInlineEndWidth));
       return {
         readerWidth: panel.clientWidth, readerScrollWidth: panel.scrollWidth, scrollHeight: panel.scrollHeight,
         lineOffset: box.top - panel.getBoundingClientRect().top,
-        rowHeight: box.height, gutterWidth: text.getBoundingClientRect().left - box.left,
+        rowHeight: box.height, gutterWidth,
         emptyRowHeight: row.nextElementSibling.getBoundingClientRect().height,
         lineHeight: parseFloat(getComputedStyle(row).lineHeight),
+        gutterAligned: Math.abs(gutterWidth - paintedGutter) < 0.05,
       };
     });
     const firstVisibleLine = () => code.evaluate(element => {
@@ -160,6 +166,7 @@ async function verifyPreview(app, page, variant, trialNumber) {
       assert.equal(measured.readerScrollWidth, measured.readerWidth);
       assert.ok(Math.abs(measured.lineOffset + 2) <= 1);
       assert.equal(measured.emptyRowHeight, measured.lineHeight, 'A blank source line keeps one full line number row.');
+      assert.ok(measured.gutterAligned, 'The line number gutter ends where the source text column begins.');
       frames.push({ width, geometry: measured, pixels: createHash('sha256').update(pixels).digest('hex') });
     }
     assert.ok(frames[0].geometry.rowHeight > frames[1].geometry.rowHeight, 'The measured source line must actually rewrap.');

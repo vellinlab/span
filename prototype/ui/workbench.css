@@ -2971,6 +2971,7 @@ summary.extension-heading { cursor: pointer; }
 .code-line::before {
   content: attr(data-line) / "";
   position: absolute;
+  box-sizing: border-box;
   inset-block: 0;
   inset-inline-start: 0;
   inline-size: var(--code-gutter-width);
