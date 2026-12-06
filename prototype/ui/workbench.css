@@ -3006,7 +3006,11 @@ summary.extension-heading { cursor: pointer; }
   .document-toolbar + :is(.excel-scroll, .pdf-page):focus-visible { outline: none; }
 }
 .pdf-toolbar { justify-content: space-between; font-variant-numeric: tabular-nums; }
-.pdf-page { padding: 14px var(--preview-gutter); scrollbar-gutter: stable both-edges; }
+.pdf-page {
+  /* A PDF scales its text with the page width. Reduce the gutter smoothly in narrow panes. */
+  padding: 14px clamp(6px, calc(20cqi - 48px), var(--preview-gutter));
+  scrollbar-gutter: stable both-edges;
+}
 .pdf-page[data-fit="width"] { overflow-anchor: none; }
 .pdf-page canvas { display: block; max-inline-size: 100%; block-size: auto; margin-inline: auto; background: white; }
 .pdf-page[aria-busy="true"] canvas { opacity: .65; }
