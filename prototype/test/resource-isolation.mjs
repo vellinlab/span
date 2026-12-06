@@ -771,6 +771,7 @@ async function revisitMarkdown(page, cdp, capture, screenshot) {
       if (domMs === undefined) throw new Error(`Long reply did not remount: ${expected}`);
       await new Promise(requestAnimationFrame);
       return { domMs, mountedRows: element.querySelectorAll('.message').length,
+        mountedReports: element.querySelectorAll('.agent-reply .prose h2').length,
         edgeDistance: end ? element.scrollHeight - element.clientHeight - element.scrollTop : element.scrollTop };
     } finally {
       observer.disconnect();
@@ -789,6 +790,33 @@ async function revisitMarkdown(page, cdp, capture, screenshot) {
   const sampledAllocatedBytes = await sampledAllocations(cdp);
   const active = await capture();
   assert.ok(hops.every(sample => Math.abs(sample.edgeDistance) <= 2 && sample.mountedRows < 20), JSON.stringify(hops));
+
+  // Wheel across the boundary between consecutive long replies. A reply omitted from
+  // overscan must render as soon as its start comes into view.
+  await hop(false);
+  const first = timeline.getByRole('heading', { name: '第 141 项 · 工作区报告', exact: true });
+  await first.evaluate(async heading => {
+    const scroller = heading.closest('.timeline');
+    const reply = heading.closest('.message');
+    scroller.scrollTop += reply.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom - 80;
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
+  const viewport = await timeline.boundingBox();
+  await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
+  await page.mouse.wheel(0, 320);
+  const second = timeline.getByRole('heading', { name: '第 142 项 · 工作区报告', exact: true });
+  const intersection = await second.evaluate(async heading => {
+    for (let frame = 0; frame < 30; frame++) {
+      const line = heading.getBoundingClientRect();
+      const viewport = heading.closest('.timeline').getBoundingClientRect();
+      if (line.top >= viewport.top && line.bottom <= viewport.bottom) return true;
+      await new Promise(requestAnimationFrame);
+    }
+    return false;
+  });
+  assert.ok(intersection, 'The next long reply becomes readable when the wheel crosses the previous reply.');
+  await hop(true);
 
   const reply = timeline.locator('.agent-reply .prose').filter({ hasText: '报告结尾 160。' });
   assert.equal(await reply.locator('table tr').count(), 3);
