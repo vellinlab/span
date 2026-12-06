@@ -220,6 +220,7 @@ function EffortPicker({ model, effort, setEffort, input }) {
 
 function RuntimeChoices({ id, label, choices, selected, onSelect }) {
   const list = useRef(null);
+  const typeahead = useRef({ query: '', time: 0 });
   const [active, setActive] = useState(() => Math.max(0, choices.findIndex(choice => choice.id === selected)));
   function focusChoice(index) {
     const item = list.current?.children[index];
@@ -228,15 +229,38 @@ function RuntimeChoices({ id, label, choices, selected, onSelect }) {
   }
   useLayoutEffect(() => { focusChoice(active); }, []);
   return <div className="runtime-choices" ref={list} id={id} role="listbox" aria-label={label} onKeyDown={event => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing ||
+        (event.shiftKey && event.key.length !== 1)) return;
     let next;
     switch (event.key) {
       case 'ArrowDown': next = Math.min(choices.length - 1, active + 1); break;
       case 'ArrowUp': next = Math.max(0, active - 1); break;
       case 'Home': next = 0; break;
       case 'End': next = choices.length - 1; break;
-      default: return;
+      default: {
+        if (event.key.length !== 1 || event.key === ' ') return;
+        const now = performance.now();
+        const letter = event.key.toLocaleLowerCase();
+        const previous = now - typeahead.current.time < 600 ? typeahead.current.query : '';
+        const query = previous + letter;
+        typeahead.current = { query, time: now };
+        // Start after the current choice on a new key. Refine from the focused choice while typing a name.
+        const start = active + (query === letter ? 1 : 0);
+        for (let offset = 0; offset < choices.length; offset++) {
+          const index = (start + offset) % choices.length;
+          const choice = choices[index];
+          const name = choice.label.toLocaleLowerCase();
+          if (name.startsWith(query) || name.includes(' ' + query) || name.includes('-' + query) ||
+              choice.id.toLocaleLowerCase().startsWith(query)) {
+            event.preventDefault();
+            focusChoice(index);
+            break;
+          }
+        }
+        return;
+      }
     }
+    typeahead.current.query = '';
     event.preventDefault();
     focusChoice(next);
   }}>

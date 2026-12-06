@@ -403,15 +403,19 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     ${rows && '<c r="R1"><v>1017</v></c>'}
     </row>${rows}</sheetData></worksheet>`;
   const resultsSheet = 'Windows 与 EL8 工作台发布验收和交付记录汇总';
-  const sheetFile = officeFile('xl/workbook.xml', {
+  const makeWorkbook = (rows = resultRows) => officeFile('xl/workbook.xml', {
     'xl/workbook.xml': `<workbook xmlns="${spreadsheet}" xmlns:r="${documentRels}"><sheets>
       <sheet name="配置" sheetId="1" r:id="rId1"/><sheet name="${resultsSheet}" sheetId="2" r:id="rId2"/></sheets></workbook>`,
     'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${packageRels}">
       <Relationship Id="rId1" Type="${documentRels}/worksheet" Target="worksheets/sheet1.xml"/>
       <Relationship Id="rId2" Type="${documentRels}/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`,
     'xl/worksheets/sheet1.xml': sheetData('表格验收'),
-    'xl/worksheets/sheet2.xml': sheetData('第二张工作表', resultRows),
+    'xl/worksheets/sheet2.xml': sheetData('第二张工作表', rows),
   });
+  const longCell = '交付记录'.repeat(4500);
+  const textWorkbook = makeWorkbook([2, 3].map(row =>
+    `<row r="${row}"><c r="A${row}" t="inlineStr"><is><t>${longCell}</t></is></c></row>`).join(''));
+  assert.ok(textWorkbook.byteLength < 64 * 1024, 'The long-text workbook is small on disk.');
   const sharedName = '交付清单.md';
   const deliveryFolder = '发布验收';
   const largeSourceFile = 'workspace-large-source-reading-position.js';
@@ -432,7 +436,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     writeFile(join(workspace, '嵌入代码.html'), '<style>body { color: green; }</style>\n<script>const ready = true;</script>\n'),
     writeFile(join(workspace, '报告.pdf'), testPdf()),
     writeFile(join(workspace, '说明.docx'), wordFile),
-    writeFile(join(workspace, '数据.xlsx'), sheetFile),
+    writeFile(join(workspace, '数据.xlsx'), makeWorkbook()),
+    writeFile(join(workspace, '长文本数据.xlsx'), textWorkbook),
     writeFile(join(workspace, '截图.PNG'), samplePng),
     writeFile(join(workspace, 'workspace-history.js'), Array.from({ length: 550 }, (_, index) => {
       // Vary the line widths so even the smaller Windows desktop rewraps part of the file.
@@ -2117,11 +2122,45 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.keyboard.press('Enter');
   await tabPicker.waitFor({ state: 'hidden' });
   await platformHeading('Windows').waitFor();
-  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await preview.getByRole('button', { name: '新建画布', exact: true }).click();
+  await editor.waitFor();
+  await matchingTab(canvasTabs, 'Windows').press('Enter');
+  await platformHeading('Windows').waitFor();
+  const paneWidths = () => preview.evaluate(pane => [pane.clientWidth, pane.previousElementSibling.clientWidth]);
+  const widthsBeforeClose = await paneWidths();
+  await app.evaluate(({ BrowserWindow, ipcMain }, { cwd, path }) => {
+    const { ipc } = BrowserWindow.getAllWindows()[0].webContents;
+    const channel = 'span:request';
+    const forward = ipcMain._invokeHandlers.get(channel);
+    if (!forward) throw new Error('The workbench request handler is unavailable');
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    ipc.handle(channel, async (event, method, params) => {
+      if (method === 'files.preview' && params?.cwd === cwd && params.path === path) await gate;
+      return forward(event, method, params);
+    });
+    globalThis.spanReleaseCanvasFile = () => {
+      ipc.removeHandler(channel);
+      release();
+      delete globalThis.spanReleaseCanvasFile;
+    };
+  }, { cwd: workspace, path: `${deliveryFolder}/EL8/${sharedName}` });
+  try {
+    await preview.getByRole('button', { name: '关闭预览', exact: true }).press('Enter');
+    await preview.getByText('正在打开文件…', { exact: true }).waitFor();
+    assert.equal(await canvasTabs.getByRole('button', { name: sharedName, exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await paneWidths(), widthsBeforeClose, 'Closing a tab must keep both panes at their current widths while the adjacent file loads.');
+    await captureZoomed('-workspace-canvas-close-loading-125');
+  } finally {
+    await app.evaluate(() => globalThis.spanReleaseCanvasFile());
+  }
   await platformHeading('EL8').waitFor();
+  assert.deepEqual(await paneWidths(), widthsBeforeClose);
   assert.equal(await canvasTabs.getByRole('button', { name: sharedName, exact: true }).count(), 1);
   await grip.dblclick();
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await editor.waitFor();
+  await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   await preview.waitFor({ state: 'detached' });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, windowWidth);
@@ -2199,6 +2238,26 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     await wordTitle.waitFor();
     assert.equal(workerStarts, 2, 'Reopening from the filesystem reads and parses the current file.');
     await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+
+    async function checkWorkbookResume(name, expectedNewWorkers) {
+      const before = workerStarts;
+      await open(name);
+      await sheetPicker.waitFor();
+      assert.equal(workerStarts, before + 1, 'Opening a workbook starts one Excel parser.');
+      await sheetPicker.selectOption('1');
+      const cell = preview.getByRole('cell', { name: '第二张工作表', exact: true });
+      await cell.waitFor();
+      await page.getByRole('button', { name: '返回会话', exact: true }).press('Enter');
+      await sheetPicker.waitFor({ state: 'detached' });
+      await page.getByRole('button', { name: '继续预览', exact: true }).press('Enter');
+      await cell.waitFor();
+      assert.equal(await sheetPicker.inputValue(), '1', 'Returning to a workbook restores the selected sheet.');
+      assert.equal(workerStarts, before + 1 + expectedNewWorkers,
+        'Only the workbook with large decoded text needs to be parsed again.');
+      await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+    }
+    await checkWorkbookResume('数据.xlsx', 0);
+    await checkWorkbookResume('长文本数据.xlsx', 1);
   } finally {
     page.off('worker', observeOfficeWorker);
   }
