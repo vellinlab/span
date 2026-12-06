@@ -459,11 +459,15 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   }
   assert.equal(iconShapes.size, 5, 'The file types use distinct outlines at 125% zoom.');
   assert.equal(await preview.locator('header > .file-type-icon').getAttribute('data-file-type'), 'pdf');
-  const pixel = el => el.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(2, 2, 1, 1).data));
-  const first = await pixel(firstPage);
+  const pdfReader = preview.getByRole('region', { name: 'PDF 页面', exact: true });
+  // Read from the currently displayed raster. Resizing can release an earlier canvas between Playwright calls.
+  const pixel = number => pdfReader.evaluate((reader, number) => {
+    const canvas = reader.querySelector(`canvas[aria-label="PDF 第 ${number} 页"]`);
+    return Array.from(canvas.getContext('2d').getImageData(2, 2, 1, 1).data);
+  }, number);
+  const first = await pixel(1);
   assert.ok(first[0] > first[1] + 80, `Expected the first PDF page's red fill, got ${first}`);
   const fit = preview.getByRole('combobox', { name: 'PDF 页面适配', exact: true });
-  const pdfReader = preview.getByRole('region', { name: 'PDF 页面', exact: true });
   const previousPage = preview.getByRole('button', { name: 'PDF 上一页', exact: true });
   const nextPage = preview.getByRole('button', { name: 'PDF 下一页', exact: true });
   const verifyPagerFocus = async (pager, available) => {
@@ -655,7 +659,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await verifyPagerFocus(nextPage, true);
   await page.keyboard.press('Enter');
   await secondPage.waitFor();
-  const second = await pixel(secondPage);
+  const second = await pixel(2);
   assert.ok(second[1] > second[0] + 80, `Expected the second PDF page's green fill, got ${second}`);
   await page.waitForFunction(() => {
     const reader = document.querySelector('.pdf-page');
@@ -1885,8 +1889,18 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const narrowCanvas = await readingLayout(renderedCanvas);
   assert.deepEqual(headingScale(narrowCanvas), headingScale(canvasLayout), 'The heading hierarchy survives a narrow preview.');
   const listIndent = layout => layout['ul ul li'].x - layout['.prose'].x;
-  assert.ok(narrowCanvas['.prose'].x === 10 && listIndent(narrowCanvas) === listIndent(canvasLayout),
+  let readingInset = narrowCanvas['.prose'].x;
+  assert.ok(readingInset >= 10 && readingInset <= 10.2 && listIndent(narrowCanvas) === listIndent(canvasLayout),
     'The narrow Markdown Canvas uses the compact gutter and keeps the nested list indentation.');
+  for (const width of [276, 300, 324]) {
+    await grip.press('ArrowLeft');
+    await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, width);
+    const inset = (await readingLayout(renderedCanvas))['.prose'].x;
+    assert.ok(inset > readingInset && inset - readingInset <= 1.1, `The reading gutter grows smoothly at ${width}px.`);
+    readingInset = inset;
+  }
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
   const checkNarrowMarkdownTable = async reader => {
     const scroll = reader.locator('.table-scroll').last();
     const labelPositions = await scroll.evaluate(element => {
@@ -2499,6 +2513,24 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   await open('说明.docx');
   await wordParagraphAtBookmark.waitFor();
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  const wordInset = await wordArticle.evaluate(article => {
+    const reader = article.parentElement;
+    return article.getBoundingClientRect().left - reader.getBoundingClientRect().left;
+  });
+  assert.ok(Math.abs(wordInset - narrowCanvas['.prose'].x) <= 0.2,
+    'Word and Canvas give narrow prose the same horizontal space.');
+  await captureZoomed('-word-reading-gutter');
+  if (screenshot) {
+    const formerGutter = await page.addStyleTag({ content: '.preview-content[data-kind="docx"] { --preview-gutter: 14px; }' });
+    try {
+      await captureZoomed('-word-reading-gutter-before');
+    } finally {
+      await formerGutter.evaluate(style => style.remove());
+    }
+  }
+  await grip.dblclick();
   await measureNativeResize('word', wordParagraphAtBookmark, wordBookmark);
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
 

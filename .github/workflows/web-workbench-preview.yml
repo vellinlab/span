@@ -290,7 +290,7 @@ jobs:
           '
           cmp preview/span-preview.exe verified-preview/preview/span-preview.exe
           diff -qr preview/resources/app verified-preview/preview/resources/app
-      - name: Compare Windows startup with only the service subsystem changed
+      - name: Compare Windows startup and live input with only the service subsystem changed
         if: ${{ !inputs.wrapped_code_only }}
         run: |
           candidate="$PWD/verified-preview/preview"
@@ -305,6 +305,9 @@ jobs:
           fi
           SPAN_BENCHMARK_BASELINE="$WINDOWS_CORE_BASELINE" node prototype/test/startup-loading.mjs \
             "$candidate/span-preview.exe" "$baseline/span-preview.exe" | tee windows-workbench-startup-core-subsystem.json
+          SPAN_BENCHMARK_BASELINE="$WINDOWS_CORE_BASELINE" node prototype/test/long-reply.mjs \
+            "$candidate/span-preview.exe" "$baseline/span-preview.exe" --following \
+            | tee windows-workbench-following-core-subsystem.json
       - name: Compare wrapped code while resizing the Windows preview
         id: wrapped_code
         if: inputs.wrapped_code || inputs.wrapped_code_only
@@ -479,6 +482,7 @@ jobs:
           path: |
             windows-workbench-startup.json
             windows-workbench-startup-core-subsystem.json
+            windows-workbench-following-core-subsystem.json
             windows-workbench-startup-baseline-commit.txt
             windows-workbench-reasoning-*.json
             windows-workbench-process-history.json
