@@ -44,11 +44,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Check protocol and desktop test syntax
+        working-directory: prototype
+        run: |
+          shopt -s nullglob
+          for script in test/*.{js,mjs,cjs}; do node --check "$script"; done
+          npm run check
       - name: Build renderer
         working-directory: prototype
         run: |
           npm ci --no-audit --no-fund
-          npm run check
           npm run build
       - name: Build EL8 service and unpack the runtime
         run: |
@@ -247,6 +252,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Check protocol and desktop test syntax
+        working-directory: prototype
+        run: |
+          shopt -s nullglob
+          for script in test/*.{js,mjs,cjs}; do node --check "$script"; done
+          npm run check
       - name: Verify Windows resource sampler process lineage
         shell: powershell
         run: ./prototype/test/scroll-win.ps1 -VerifyResourceLineage
@@ -257,7 +268,6 @@ jobs:
           cargo +1.98.1 test --locked --release --manifest-path prototype/core/Cargo.toml agent::pi::transcript::tests
           cd prototype
           npm ci --no-audit --no-fund
-          npm run check
           npm run build
       - name: Package and extract the Windows preview
         id: package_preview
