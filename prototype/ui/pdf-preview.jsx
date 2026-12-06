@@ -179,6 +179,8 @@ export default function PdfPreview({ data, view, update, scroll, pinnedTab, onRe
 
   const rendered = paintedPage === pageNumber;
   const rendering = !rendered && !error;
+  const canBack = pageNumber > 1;
+  const canForward = pdf && pageNumber < pdf.numPages;
   useLayoutEffect(() => {
     if (rendered) onReady?.();
   }, [onReady, rendered]);
@@ -202,13 +204,15 @@ export default function PdfPreview({ data, view, update, scroll, pinnedTab, onRe
   return <div className="pdf-preview">
     {pdf && <div className="document-toolbar pdf-toolbar">
       <div className="document-pagination">
-        <button type="button" className="icon-button" aria-label="PDF 上一页" disabled={pageNumber <= 1}
-          onClick={() => update({ page: pageNumber - 1 })}><ChevronLeft size={16} /></button>
+        <button type="button" className="icon-button" aria-label="PDF 上一页" aria-disabled={!canBack}
+          tabIndex={canBack ? undefined : -1}
+          onClick={() => { if (canBack) update({ page: pageNumber - 1 }); }}><ChevronLeft size={16} /></button>
         <span role="status" aria-label={rendering ? `正在渲染第 ${pageNumber} 页` : undefined}>
           {pageNumber} / {pdf.numPages}
         </span>
-        <button type="button" className="icon-button" aria-label="PDF 下一页" disabled={pageNumber >= pdf.numPages}
-          onClick={() => update({ page: pageNumber + 1 })}><ChevronRight size={16} /></button>
+        <button type="button" className="icon-button" aria-label="PDF 下一页" aria-disabled={!canForward}
+          tabIndex={canForward ? undefined : -1}
+          onClick={() => { if (canForward) update({ page: pageNumber + 1 }); }}><ChevronRight size={16} /></button>
       </div>
       <select aria-label="PDF 页面适配" value={fitPage ? 'page' : 'width'}
         onChange={event => update({ pdfFit: event.target.value })}>

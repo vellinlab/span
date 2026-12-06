@@ -2970,6 +2970,11 @@ summary.extension-heading { cursor: pointer; }
 .document-toolbar { flex-wrap: wrap; margin-bottom: 8px; font-size: var(--text-ui); }
 .document-toolbar select { max-width: 100%; padding: 4px 6px; background: var(--panel); color: var(--foreground); }
 .document-pagination .icon-button { width: 24px; height: 24px; }
+.document-pagination .icon-button[aria-disabled="true"] {
+  background: none;
+  color: color-mix(in srgb, var(--secondary) 50%, transparent);
+  cursor: default;
+}
 .word-preview img { display: block; max-width: 100%; height: auto; }
 .word-preview .table-scroll > table { overflow-wrap: anywhere; }
 .word-preview :is(th, td) > p { margin-block: 0; }
