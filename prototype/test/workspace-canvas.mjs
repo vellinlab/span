@@ -176,7 +176,7 @@ async function verifyCanvasDraftIsolation(page, editor, rename) {
   }
 }
 
-async function verifyFileListDuringComposerInput(page, currentFile, otherFile, editor) {
+async function verifyComposerIsolation(page, currentFile, otherFile, editor, mode) {
   const session = await page.context().newCDPSession(page);
   const collect = async () => (await session.send('Profiler.takePreciseCoverage')).result;
   await session.send('Debugger.enable');
@@ -185,15 +185,23 @@ async function verifyFileListDuringComposerInput(page, currentFile, otherFile, e
   try {
     await otherFile.focus();
     await currentFile.focus();
+    await mode.getByRole('button', { name: '预览', exact: true }).click();
+    await mode.getByRole('button', { name: '编辑', exact: true }).click();
+    const canvasDraft = await editor.inputValue();
     const bundle = (await collect()).find(script => /\/assets\/index-[^/]+\.js$/.test(script.url));
-    assert.ok(bundle, 'Moving file focus executes the packaged workbench.');
+    assert.ok(bundle, 'Moving file focus and changing Canvas mode execute the packaged workbench.');
     const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: bundle.scriptId });
-    const list = /className:\s*["']side-list file-list["']/.exec(scriptSource);
-    assert.ok(list, 'Locate the file list in the packaged workbench.');
-    const [render] = bundle.functions.map(fn => fn.ranges[0])
-      .filter(range => range.count > 0 && range.startOffset <= list.index && range.endOffset > list.index)
-      .sort((a, b) => a.endOffset - a.startOffset - (b.endOffset - b.startOffset));
-    assert.ok(render, 'Changing file focus renders the file list.');
+    const renderOffset = (marker, name) => {
+      const match = marker.exec(scriptSource);
+      assert.ok(match, `Locate ${name} in the packaged workbench.`);
+      const [render] = bundle.functions.map(fn => fn.ranges[0])
+        .filter(range => range.count > 0 && range.startOffset <= match.index && range.endOffset > match.index)
+        .sort((a, b) => a.endOffset - a.startOffset - (b.endOffset - b.startOffset));
+      assert.ok(render, `The setup renders ${name}.`);
+      return render.startOffset;
+    };
+    const fileList = renderOffset(/className:\s*["']side-list file-list["']/, 'the file list');
+    const canvas = renderOffset(/className:\s*["']canvas-editor["']/, 'the Canvas editor');
 
     const composer = page.getByRole('textbox', { name: '消息', exact: true });
     const draft = await composer.inputValue();
@@ -203,13 +211,16 @@ async function verifyFileListDuringComposerInput(page, currentFile, otherFile, e
     const suffix = ' workspace review';
     await composer.pressSequentially(suffix);
     assert.equal(await composer.inputValue(), draft + suffix);
+    assert.equal(await editor.inputValue(), canvasDraft);
     assert.equal(await currentFile.getAttribute('aria-current'), 'true');
     const edits = (await collect()).find(script => script.scriptId === bundle.scriptId);
-    const calls = edits?.functions.find(fn => fn.ranges[0].startOffset === render.startOffset)?.ranges[0].count ?? 0;
-    assert.equal(calls, 0, 'Typing beside an open Canvas keeps the file list unchanged.');
+    assert.ok(edits, 'Record packaged workbench calls from the composer input.');
+    const count = offset => edits.functions.find(fn => fn.ranges[0].startOffset === offset)?.ranges[0].count ?? 0;
+    assert.equal(count(fileList), 0, 'Typing beside an open Canvas keeps the file list unchanged.');
+    assert.equal(count(canvas), 0, 'Typing beside an open Canvas keeps the editor unchanged.');
     await composer.fill(draft);
     await editor.focus();
-    console.log(`Verified ${suffix.length} composer input events with ${calls} workspace file list renders.`);
+    console.log(`Verified ${suffix.length} composer input events with no file list or Canvas editor renders.`);
   } finally {
     await session.send('Profiler.stopPreciseCoverage');
     await session.detach();
@@ -1350,8 +1361,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const previewMode = mode.getByRole('button', { name: '预览', exact: true });
   await editor.waitFor();
   assert.equal(await editor.inputValue(), script);
-  await verifyFileListDuringComposerInput(page, sidebar.getByRole('button', { name: 'runner.js', exact: true }),
-    sidebar.getByRole('button', { name: 'release-check.js', exact: true }), editor);
+  await verifyComposerIsolation(page, sidebar.getByRole('button', { name: 'runner.js', exact: true }),
+    sidebar.getByRole('button', { name: 'release-check.js', exact: true }), editor, mode);
   const editorType = () => editor.evaluate(element => {
     const { fontFamily, fontSize, lineHeight } = getComputedStyle(element);
     const text = document.createElement('canvas').getContext('2d');

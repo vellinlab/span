@@ -52,8 +52,8 @@ export function useCanvas(refreshDirectory) {
   }, []);
   const position = useCallback(id => positions.current.get(id), []);
 
-  async function save(tab, destination = tab.path || tab.name) {
-    if (!tab || pending.current.has(tab.id)) return;
+  const save = useCallback(async (tab, destination = tab.path || tab.name) => {
+    if (pending.current.has(tab.id)) return;
     const path = destination === tab.path ? destination : destination.trim().replaceAll('\\', '/');
     const same = path === tab.path;
     if (!path || binaryPath.test(path)) {
@@ -78,7 +78,7 @@ export function useCanvas(refreshDirectory) {
       pending.current.delete(tab.id);
       update(tab.id, { saving: false });
     }
-  }
+  }, [refreshDirectory, update]);
 
   return { tabs, add, lookup, update, remove, save, closePrompt, setClosePrompt, position };
 }
@@ -238,7 +238,7 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
   </div>;
 });
 
-export function CanvasEditor({ tab, position, update, save, parked, closing, cancelClose, discard }) {
+export const CanvasEditor = memo(function CanvasEditor({ tab, position, update, save, parked, cancelClose, discard }) {
   const editor = useRef(null);
   const rendered = useRef(null);
   const filename = useRef(null);
@@ -327,7 +327,7 @@ export function CanvasEditor({ tab, position, update, save, parked, closing, can
       </div>
     </div>
     {tab.error && <p className="canvas-error" role="alert">{tab.error}</p>}
-    {closing && <div className="canvas-confirm" role="alert">
+    {discard && <div className="canvas-confirm" role="alert">
       <span>放弃此画布的未保存修改？</span>
       <button type="button" onClick={cancelClose}>继续编辑</button>
       <button type="button" onClick={discard}>放弃修改</button>
@@ -357,4 +357,4 @@ export function CanvasEditor({ tab, position, update, save, parked, closing, can
           : <TextFile path={name} text={draft} wrap={wrapCode} onReady={restoreReading} />}
       </div>}
   </section>;
-}
+});
