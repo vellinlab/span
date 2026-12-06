@@ -163,6 +163,8 @@ jobs:
             fi
           }
           summarize_report el8 benchmark.json
+          summarize_report el8-scroll scroll-trace.json
+          summarize_report el8-sidebar-drag sidebar-drag.json
           summarize_report el8-process-history process-history.json
           summarize_report el8-process-history following-reply.json
           exit "$summary_result"
