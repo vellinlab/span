@@ -137,6 +137,8 @@ class ResourceSampler:
         self.thread.join()
 
     def elapsed_ms(self):
+        if self.error is not None:
+            raise self.error
         return (time.monotonic() - self.started) * 1000
 
     def report(self, phases=()):
