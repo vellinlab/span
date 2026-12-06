@@ -85,6 +85,7 @@ function UsagePanel({ usage, refreshing, accountQuota, scope }) {
   const hasLimits = limits.length > 0 || specific.length > 0;
   const compactContext = scope === 'context';
   const showSession = !compactAccount;
+  const showTokenDetails = showSession && !compactContext;
   const showAccount = !compactContext && Boolean(accountQuota || hasLimits);
   const { used: contextUsed, limit: contextLimit, usedPercent } = contextWindow(tokens);
   const hasContext = contextUsed !== undefined || contextLimit !== undefined;
@@ -92,15 +93,15 @@ function UsagePanel({ usage, refreshing, accountQuota, scope }) {
     : contextLimit === undefined ? `已用 ${number.format(contextUsed)}` : `${number.format(contextUsed)} / ${number.format(contextLimit)}`;
   const contextRemaining = compactContext && usedPercent !== undefined ? Math.round(remainingQuota(usedPercent)) : undefined;
   const remainingLabel = contextRemaining === undefined ? undefined : `剩余 ${contextRemaining}%`;
-  const stats = showSession ? tokenStats(tokens) : [];
-  const recent = showSession ? tokenStats(recentTokens) : [];
-  if (showSession && Number.isFinite(cost?.amount) && cost.currency) {
+  const stats = showTokenDetails ? tokenStats(tokens) : [];
+  const recent = showTokenDetails ? tokenStats(recentTokens) : [];
+  if (showTokenDetails && Number.isFinite(cost?.amount) && cost.currency) {
     const amount = cost.amount > 0 && cost.amount < 0.000001 ? '<0.000001'
       : cost.amount.toLocaleString('zh-CN', { maximumFractionDigits: 6 });
     stats.push(['费用', `${amount} ${cost.currency}`]);
   }
   return <div className="usage-panel">
-    {showSession && (hasContext || stats.length > 0) && <section className="usage-group" aria-label="会话用量">
+    {showSession && (hasContext || stats.length > 0) && <section className="usage-group" aria-label={compactContext ? '当前上下文' : '会话用量'}>
       {!compactContext && <h3>会话用量</h3>}
       {hasContext && <UsageMeter label="上下文" heading={compactContext ? remainingLabel ?? 'Token' : undefined}
         amount={contextAmount} valueText={remainingLabel} value={compactContext ? contextRemaining : contextUsed}

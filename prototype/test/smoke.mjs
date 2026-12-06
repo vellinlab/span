@@ -2451,7 +2451,9 @@ try {
   await context.getByText('剩余 73%', { exact: true }).waitFor();
   assert.equal(await contextRing.getAttribute('aria-description'), '剩余 73%');
   assert.equal(await context.getByRole('region', { name: '账号额度', exact: true }).count(), 0);
-  assert.equal(await context.getByRole('heading', { name: '会话用量' }).count(), 0);
+  assert.equal(await context.getByRole('region', { name: '会话用量', exact: true }).count(), 0);
+  assert.equal(await context.getByRole('region', { name: '最近一次用量', exact: true }).count(), 0);
+  assert.equal(await context.locator('dl').count(), 0);
   const contextMeter = context.getByRole('progressbar', { name: '上下文', exact: true });
   assert.deepEqual(await contextMeter.evaluate(meter => [meter.value, meter.max]), [73, 100]);
   assert.equal(await contextMeter.getAttribute('aria-valuetext'), '剩余 73%');
@@ -2468,39 +2470,24 @@ try {
     const meter = rect(panel.querySelector('progress'));
     const close = panel.querySelector('header > button');
     const button = rect(close);
-    const stats = [...panel.querySelector('.usage-group dl').children];
     return {
-      fits: Math.abs(frame.width - Math.min(form.width, 264)) <= 1 && frame.left >= form.left - 1
+      fits: Math.abs(frame.width - Math.min(form.width, 224)) <= 1 && frame.left >= form.left - 1
         && frame.right <= form.right + 1 && frame.top >= conversation.top && frame.bottom <= bottomLimit
-        && body.scrollWidth === body.clientWidth,
+        && frame.height <= 76 && body.scrollWidth === body.clientWidth && body.scrollHeight === body.clientHeight,
       inline: Math.abs(remaining.top - amount.top) <= 1 && remaining.right < amount.left,
       summaryVisible: Math.min(remaining.top, amount.top) >= viewport.top && meter.bottom <= viewport.bottom + 0.5,
-      statsVisible: stats.every(item => rect(item).top >= viewport.top && rect(item).bottom <= viewport.bottom + 0.5),
       reachable: close.contains(document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)),
-      columns: new Set(stats.map(item => Math.round(rect(item).left))).size,
     };
   }, compact);
-  const readableContext = { fits: true, inline: true, summaryVisible: true, statsVisible: true, reachable: true, columns: 3 };
+  const readableContext = { fits: true, inline: true, summaryVisible: true, reachable: true };
   assert.deepEqual(await contextLayout(), readableContext);
   await captureZoomedWindow(page, '-context-remaining');
   for (const zoom of [1.25, 2]) {
     await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom);
     await page.waitForFunction(({ width, zoom }) => Math.abs(innerWidth * zoom - width) <= 2, { width: originalWidth, zoom });
     assert.deepEqual(await contextLayout(zoom === 2), readableContext,
-      `Context summary, token totals and dismissal fit at ${zoom * 100}% zoom.`);
+      `The complete context meter and its close button fit at ${zoom * 100}% zoom.`);
     await captureZoomedWindow(page, `-context-remaining-${zoom * 100}`, frame => checkQuotaFill(contextMeter, 73, frame));
-    if (screenshot && zoom === 2) {
-      const previousContextLayout = await page.addStyleTag({ content: `
-        .composer-wrap #usage-context-panel { inset-block-end: 5px !important; max-height: min(100% - 10px, 55vh) !important; }
-        #usage-context-panel dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 70px), 1fr)); }
-      ` });
-      try {
-        assert.equal((await contextLayout()).statsVisible, false);
-        await captureZoomedWindow(page, '-context-remaining-before-200');
-      } finally {
-        await previousContextLayout.evaluate(element => element.remove());
-      }
-    }
   }
   await context.getByRole('button', { name: '关闭面板' }).press('Escape');
   await context.waitFor({ state: 'detached' });
@@ -2546,6 +2533,7 @@ try {
   await sessionUsage.getByText('140 / 512', { exact: true }).waitFor();
   assert.deepEqual(await sessionUsage.getByRole('progressbar', { name: '上下文', exact: true })
     .evaluate(meter => [meter.value, meter.max]), [140, 512]);
+  assert.deepEqual((await sessionUsage.locator('dt').allTextContents()).slice(0, 3), ['总计', '输入', '输出']);
   await accountUsage.getByText('剩余 76%', { exact: true }).waitFor();
   const weekly = accountUsage.getByRole('progressbar', { name: /项目共享额度与连续交付窗口 · 每周$/ });
   const specificQuota = accountUsage.locator('.quota-disclosure > summary');
