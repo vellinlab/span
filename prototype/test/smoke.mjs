@@ -3586,8 +3586,17 @@ try {
   const attach = page.getByRole('button', { name: '添加本机文件', exact: true });
   const draftFiles = page.getByRole('list', { name: '待发送的附件' });
   const fileName = '会话交接记录.txt';
+  const settingsName = 'settings.json';
+  const previewSettingsName = `预览附件 · ${settingsName}`;
   const imageName = '会话窗口示意.png';
   const previewImageName = '预览图片 · ' + imageName;
+  const checkSettingsPreview = async button => {
+    await button.press('Enter');
+    await preview.locator('.code-file .hljs-attr').filter({ hasText: /^"workspace"$/ }).waitFor();
+    await preview.getByRole('button', { name: '关闭预览', exact: true }).press('Escape');
+    await preview.waitFor({ state: 'detached' });
+    assert.ok(await button.evaluate(element => element === document.activeElement));
+  };
   if (process.env.SPAN_TEST_SSH_ALIAS) {
     assert.equal(await attach.count(), 0);
   } else {
@@ -3665,6 +3674,11 @@ try {
     await retryScreenshot.waitFor();
     assert.equal(await composer.inputValue(), retryDraft);
     if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-composer-files.png') });
+    const { cwd } = await page.evaluate(() => window.span.workspace());
+    await pick([join(cwd, settingsName)]);
+    await checkSettingsPreview(draftFiles.getByRole('button', { name: previewSettingsName, exact: true }));
+    assert.equal(await draftFiles.getByRole('button', { name: `预览附件 · ${fileName}`, exact: true }).count(), 0);
+    assert.equal(await composer.inputValue(), retryDraft);
   }
   await composer.press('Enter');
   await page.getByRole('alert').getByText('模拟发送失败，请重试。', { exact: true }).waitFor();
@@ -3680,6 +3694,7 @@ try {
     await sentFiles.getByRole('button', { name: '预览图片 · 截图 2.png', exact: true }).waitFor();
     const sentImage = sentFiles.getByRole('button', { name: previewImageName, exact: true });
     await sentImage.waitFor();
+    await checkSettingsPreview(sentFiles.getByRole('button', { name: previewSettingsName, exact: true }));
     const attachmentsAlignWithPrompt = () => sentFiles.evaluate((list, draft) => {
       const prompt = list.nextElementSibling;
       if (prompt?.textContent !== draft) return false;

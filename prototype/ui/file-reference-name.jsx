@@ -49,10 +49,13 @@ export function FileReferenceName({ name, path, preserveExtension = false }) {
   </span>;
 }
 
-export function ImageReference({ file, onPreview }) {
-  const label = <><Image size={14} role="img" aria-label="图片" /><FileReferenceName name={file.name} path={file.path} /></>;
+export function AttachmentReference({ file, onPreview }) {
+  const image = file.kind === 'image';
+  const label = <>{image ? <Image size={14} role="img" aria-label="图片" />
+    : <WorkspaceFileIcon path={file.path || file.name} size={14} />}
+    <FileReferenceName name={file.name} path={file.path} /></>;
   return onPreview && file.path
-    ? <button type="button" className="attachment-preview" title={file.path} aria-label={'预览图片 · ' + file.name}
+    ? <button type="button" className="attachment-preview" title={file.path} aria-label={`${image ? '预览图片' : '预览附件'} · ${file.name}`}
         onClick={() => onPreview(file)}>{label}</button>
     : label;
 }
