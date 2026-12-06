@@ -291,6 +291,7 @@ jobs:
           cmp preview/span-preview.exe verified-preview/preview/span-preview.exe
           diff -qr preview/resources/app verified-preview/preview/resources/app
       - name: Compare wrapped code while resizing the Windows preview
+        id: wrapped_code
         if: github.head_ref == 'codex/measure-wrapped-code-layout' || inputs.wrapped_code
         timeout-minutes: 6
         run: |
@@ -298,6 +299,15 @@ jobs:
           node prototype/test/wrapped-code-layout.mjs "$PWD/verified-preview/preview/span-preview.exe" \
             "$PWD/wrapped-code-baseline/span-preview.exe" "$PWD/windows-workbench-wrapped-code" \
             > windows-workbench-wrapped-code.json
+      - name: Upload Windows wrapped-code diagnostics
+        if: ${{ !cancelled() && (steps.wrapped_code.outcome == 'success' || steps.wrapped_code.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: span-web-windows-wrapped-code
+          path: |
+            windows-workbench-wrapped-code.json
+            windows-workbench-wrapped-code-*.png
+          if-no-files-found: warn
       - name: Verify native Codex on Windows
         id: native_codex
         if: ${{ !cancelled() && steps.package_preview.outcome == 'success' }}
@@ -436,7 +446,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: span-web-windows-screenshots
-          path: windows-workbench*.png
+          path: |
+            windows-workbench*.png
+            !windows-workbench-wrapped-code-*.png
           if-no-files-found: warn
       - name: Upload Windows verification reports
         if: always()
@@ -453,5 +465,4 @@ jobs:
             windows-workbench-following-reply.json
             windows-workbench-streaming-output.json
             windows-workbench-scroll.json
-            windows-workbench-wrapped-code.json
           if-no-files-found: warn
