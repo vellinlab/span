@@ -46,6 +46,8 @@ widget_socket="$fixture/widgets.sock"
 for _ in {1..50}; do [[ -S "$widget_socket" ]] && break; sleep 0.1; done
 benchmark_result=0
 python3.9 prototype/test/benchmark.py "$widget_socket" /artifacts/benchmark.json || benchmark_result=$?
+SPAN_TEST_DISPLAY_PID="$display_pid" python3.9 prototype/test/benchmark.py \
+    --workbench-shell /artifacts/workbench-shell-resize.json || benchmark_result=$?
 
 chmod 0711 "$fixture"
 ssh-keygen -q -t ed25519 -N '' -f "$fixture/host-key"
