@@ -21,7 +21,8 @@ const source = Array.from({ length: rowCount }, (_, index) => {
   return `${indent}const record${index + 1} = checkWorkspaceResult(workspace, ${index + 1}, true); // 核对`;
 }).join('\r\n');
 const widths = [280, 480];
-const intervalMs = 260;
+// The byte-identical control routinely took more than 260 ms per drag on Windows.
+const intervalMs = process.platform === 'win32' ? 650 : 380;
 const settle = page => page.evaluate(() => new Promise(resolve =>
   requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
@@ -119,17 +120,21 @@ async function verifyPreview(app, page, variant, trialNumber) {
     await settle(page);
     const beforeResize = await resources.snapshot();
     const resizeTimes = [];
+    const startLateness = [];
     const readingLines = [await firstVisibleLine()];
     const start = await performanceSnapshot();
     await resources.start();
     const epoch = performance.now();
     for (let index = 0; index < 24; index++) {
+      const scheduled = epoch + index * intervalMs;
+      if (index) await delay(Math.max(0, scheduled - performance.now()));
       const at = performance.now();
+      startLateness.push(Math.max(0, at - scheduled));
       await moveDivider(widths[(index + 1) % widths.length]);
       resizeTimes.push(performance.now() - at);
       readingLines.push(await firstVisibleLine());
-      await delay(Math.max(0, epoch + (index + 1) * intervalMs - performance.now()));
     }
+    await delay(Math.max(0, epoch + resizeTimes.length * intervalMs - performance.now()));
     const tree = await resources.stop();
     const end = await performanceSnapshot();
     const afterResize = await resources.snapshot();
@@ -171,6 +176,7 @@ async function verifyPreview(app, page, variant, trialNumber) {
     return {
       variant, rowStyle, lines: rowCount, textBytes: Buffer.byteLength(source), intervalMs, sourceRowsReadyMs, beforeOpen, afterOpen,
       beforeResize, afterResize, beforeCopy, afterCopy, clipboardMatches, renderer, tree, frames, readingLines, resizeTimes,
+      startLateness,
       resizeToSettledFramesP95Ms: sorted[Math.ceil(.95 * sorted.length) - 1],
     };
   } finally {
@@ -206,7 +212,8 @@ async function run(binary, variant, index) {
 }
 
 const trials = [];
-for (const variant of ['baseline', 'candidate', 'candidate', 'baseline']) {
+const order = ['baseline', 'candidate', 'candidate', 'baseline', 'candidate', 'baseline', 'baseline', 'candidate'];
+for (const variant of order) {
   trials.push(await run(variant === 'baseline' ? baseline : candidate, variant, trials.length));
 }
 const report = JSON.stringify({ platform: process.platform, baselineCommit, candidateCommit, trials }, null, 2);
