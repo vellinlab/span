@@ -43,7 +43,7 @@ function fittedPdfHeight(reader) {
     ? reader.querySelector('.pdf-paper > canvas')?.getBoundingClientRect().height : undefined;
 }
 
-export function previewPosition(reader, previousIndex) {
+export function previewPosition(reader) {
   const { scrollTop: top, scrollLeft: left } = reader;
   const position = { top, left };
   if (!top) return position;
@@ -68,14 +68,6 @@ export function previewPosition(reader, previousIndex) {
   }
   const blocks = (code ?? reader.querySelector(':scope > .prose'))?.children;
   if (!blocks?.length) return position;
-  const previous = wrap ? blocks[previousIndex] : undefined;
-  if (previous && (previousIndex === 0 || blocks[previousIndex - 1].getBoundingClientRect().bottom <= viewportTop)) {
-    const bounds = previous.getBoundingClientRect();
-    if (bounds.bottom > viewportTop) {
-      position.anchor = { index: previousIndex, offset: bounds.top - viewportTop, width, wrap };
-      return position;
-    }
-  }
   let start = 0;
   let end = blocks.length;
   while (start < end) {

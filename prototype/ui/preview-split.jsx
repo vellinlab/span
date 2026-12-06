@@ -71,8 +71,7 @@ export function PreviewGrip({ hidden }) {
         readingPositions.delete(content);
         return;
       }
-      const previousIndex = readingPositions.get(content)?.anchor?.index;
-      const position = canvasScroll ? previewScrollPosition(canvasScroll) : previewPosition(reader, previousIndex);
+      const position = canvasScroll ? previewScrollPosition(canvasScroll) : previewPosition(reader);
       readingPositions.set(content, position);
     }
     function onScroll(event) {

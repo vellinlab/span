@@ -42,12 +42,14 @@ async function verifyPreview(app, page, variant, trialNumber) {
     await page.locator('.sidebar').getByRole('button', { name: sourceName, exact: true }).press('Enter');
     const preview = page.getByRole('complementary', { name: '文件预览' });
     const reader = preview.locator('.preview-content');
+    const wrapStarted = performance.now();
     await preview.getByRole('button', { name: '自动换行', exact: true }).press('Enter');
     const code = reader.locator('.code-file[data-wrap] > code');
     const rows = code.locator(':scope > .code-line');
     const referenceLine = rows.locator('.hljs-keyword').nth(239);
     await referenceLine.waitFor();
     assert.equal(await rows.count(), rowCount);
+    const sourceRowsReadyMs = performance.now() - wrapStarted;
     const rowStyle = await rows.first().evaluate(line => {
       const style = getComputedStyle(line);
       const text = line.firstElementChild;
@@ -170,7 +172,7 @@ async function verifyPreview(app, page, variant, trialNumber) {
 
     const sorted = [...resizeTimes].sort((a, b) => a - b);
     return {
-      variant, rowStyle, lines: rowCount, textBytes: Buffer.byteLength(source), intervalMs, beforeOpen, afterOpen,
+      variant, rowStyle, lines: rowCount, textBytes: Buffer.byteLength(source), intervalMs, sourceRowsReadyMs, beforeOpen, afterOpen,
       beforeResize, afterResize, beforeCopy, afterCopy, clipboardMatches, renderer, tree, frames, readingLines, resizeTimes,
       resizeToSettledFramesP95Ms: sorted[Math.ceil(.95 * sorted.length) - 1],
     };
