@@ -40,6 +40,22 @@ else
     printf 'EL8 installed smoke test exited with %s. Continuing desktop measurements.\n' "$installed_result" >&2
 fi
 
+wrapped_result=0
+if [[ -x /artifacts/wrapped-code-baseline/span-preview ]]; then
+    wrapped_cpu=$(python3.9 -c 'import os; print(min(os.sched_getaffinity(0)))')
+    SPAN_RESOURCE_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
+        taskset -c "$wrapped_cpu" /artifacts/node prototype/test/wrapped-code-layout.mjs \
+        /artifacts/linux/span-preview /artifacts/wrapped-code-baseline/span-preview /artifacts/el8-workbench-wrapped-code \
+        > /artifacts/wrapped-code-layout.json || wrapped_result=$?
+elif [[ ${SPAN_WRAPPED_CODE_ONLY:-false} == true ]]; then
+    printf 'The wrapped-code baseline executable is missing.\n' >&2
+    exit 1
+fi
+if [[ ${SPAN_WRAPPED_CODE_ONLY:-false} == true ]]; then
+    if ((installed_result != 0)); then exit "$installed_result"; fi
+    exit "$wrapped_result"
+fi
+
 # Collect the packaged desktop comparison before the external Agent acceptance checks.
 widget_socket="$fixture/widgets.sock"
 /usr/libexec/platform-python packaging/test-widget.py --serve "$widget_socket" &
@@ -186,6 +202,7 @@ if ((installed_result == 0 && result == 0 && acp_result == 0)); then
 fi
 if ((result == 0)); then result=$resource_result; fi
 if ((benchmark_result != 0)); then result=$benchmark_result; fi
+if ((wrapped_result != 0)); then result=$wrapped_result; fi
 SPAN_TEST_DISPLAY_PID="$display_pid" python3.9 prototype/test/benchmark.py --scroll-trace /artifacts/scroll-trace.json || result=$?
 python3.9 prototype/test/benchmark.py --terminal-renderers /artifacts/terminal-renderers.json || result=$?
 SPAN_TEST_DISPLAY_PID="$display_pid" python3.9 prototype/test/benchmark.py --sidebar /artifacts/sidebar-drag.json || result=$?
