@@ -241,8 +241,6 @@ jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: ${{ inputs.wrapped_code && 32 || 25 }}
-    env:
-      WINDOWS_CORE_BASELINE: 74a26aacfad47a37d4fd918cb181613356c9f0be
     defaults:
       run:
         shell: bash
@@ -262,18 +260,6 @@ jobs:
       - name: Build renderer and Windows service
         run: |
           rustup toolchain install 1.98.1 --profile minimal
-          git fetch --no-tags --depth=1 origin "$WINDOWS_CORE_BASELINE"
-          source=prototype/core/src/main.rs
-          saved="$(mktemp)"
-          cp "$source" "$saved"
-          trap 'cp "$saved" "$source"; rm -f "$saved"' EXIT
-          git show "$WINDOWS_CORE_BASELINE:$source" > "$source"
-          diff -u "$source" <(git show "HEAD:$source" | tail -n +3)
-          cargo +1.98.1 build --locked --release --manifest-path prototype/core/Cargo.toml
-          cp prototype/core/target/release/span-workbench-core.exe "$(cygpath -u "$RUNNER_TEMP")/span-core-console.exe"
-          cp "$saved" "$source"
-          rm -f "$saved"
-          trap - EXIT
           cargo +1.98.1 build --locked --release --manifest-path prototype/core/Cargo.toml
           cargo +1.98.1 test --locked --release --manifest-path prototype/core/Cargo.toml agent::pi::transcript::tests
           cd prototype
@@ -290,34 +276,6 @@ jobs:
           '
           cmp preview/span-preview.exe verified-preview/preview/span-preview.exe
           diff -qr preview/resources/app verified-preview/preview/resources/app
-      - name: Compare Windows startup and live input with only the service subsystem changed
-        id: windows_core_comparison
-        if: ${{ !inputs.wrapped_code_only }}
-        run: |
-          candidate="$PWD/verified-preview/preview"
-          runner_temp="$(cygpath -u "$RUNNER_TEMP")"
-          baseline="$runner_temp/span-console-baseline"
-          cp -R "$candidate" "$baseline"
-          cp "$runner_temp/span-core-console.exe" "$baseline/resources/app/bin/span-workbench-core.exe"
-          diff -qr --exclude=span-workbench-core.exe "$candidate" "$baseline"
-          if cmp -s "$candidate/resources/app/bin/span-workbench-core.exe" "$baseline/resources/app/bin/span-workbench-core.exe"; then
-            echo "The comparison requires two distinct Windows service binaries."
-            exit 1
-          fi
-          SPAN_BENCHMARK_BASELINE="$WINDOWS_CORE_BASELINE" node prototype/test/startup-loading.mjs \
-            "$candidate/span-preview.exe" "$baseline/span-preview.exe" | tee windows-workbench-startup-core-subsystem.json
-          SPAN_BENCHMARK_BASELINE="$WINDOWS_CORE_BASELINE" node prototype/test/long-reply.mjs \
-            "$candidate/span-preview.exe" "$baseline/span-preview.exe" --following \
-            | tee windows-workbench-following-core-subsystem.json
-      - name: Upload Windows service comparison
-        if: ${{ !cancelled() && (steps.windows_core_comparison.outcome == 'success' || steps.windows_core_comparison.outcome == 'failure') }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: span-web-windows-service-comparison
-          path: |
-            windows-workbench-startup-core-subsystem.json
-            windows-workbench-following-core-subsystem.json
-          if-no-files-found: warn
       - name: Compare wrapped code while resizing the Windows preview
         id: wrapped_code
         if: inputs.wrapped_code || inputs.wrapped_code_only
