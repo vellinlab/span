@@ -1,4 +1,4 @@
-param([long]$Handle, [int]$X, [int]$Y, [int]$Width, [int]$Height, [switch]$VerifyResourceLineage)
+param([long]$Handle, [int]$X, [int]$Y, [int]$Width, [int]$Height, [switch]$VerifyResourceLineage, [switch]$ResourcesOnly)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -32,6 +32,8 @@ public sealed class SpanResources : IDisposable {
         public long Created;
         public long WorkingSet;
         public double CpuMs;
+        public string Name;
+        public long PrivateBytes;
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -135,6 +137,77 @@ public sealed class SpanResources : IDisposable {
             throw new InvalidOperationException("An unavailable parent must not be counted as a recycled PID.");
     }
 
+    private static object ReadSample(int root, int renderer, double elapsedMs,
+            Dictionary<Tuple<int, long>, double> observedCpu, bool includeDetails) {
+        long sampleStartedAtMs = includeDetails ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : 0;
+        var tree = Descendants(root);
+        var readings = new Dictionary<int, ProcessReading>();
+        var details = includeDetails ? new List<object>() : null;
+        long workingSet = 0;
+        long mainWorkingSet = 0, rendererWorkingSet = 0;
+        int processes = 0;
+        int rejectedStaleLineage = 0;
+        double? mainCpuMs = null;
+        double? rendererCpuMs = null;
+        foreach (Process process in Process.GetProcesses()) {
+            using (process) {
+                if (!tree.ContainsKey(process.Id)) continue;
+                try {
+                    readings.Add(process.Id, new ProcessReading {
+                        Created = process.StartTime.ToUniversalTime().Ticks,
+                        CpuMs = process.TotalProcessorTime.TotalMilliseconds,
+                        WorkingSet = process.WorkingSet64,
+                        Name = includeDetails ? process.ProcessName : null,
+                        PrivateBytes = includeDetails ? process.PrivateMemorySize64 : 0
+                    });
+                } catch (InvalidOperationException) {
+                    if (process.Id == root) throw;
+                } catch (Win32Exception) {
+                    if (process.Id == root) throw;
+                }
+            }
+        }
+        foreach (var entry in readings) {
+            bool staleParent;
+            if (!ReachesRoot(entry.Key, root, tree, readings, out staleParent)) {
+                if (staleParent) rejectedStaleLineage++;
+                continue;
+            }
+            var reading = entry.Value;
+            workingSet += reading.WorkingSet;
+            observedCpu[Tuple.Create(entry.Key, reading.Created)] = reading.CpuMs;
+            if (entry.Key == root) {
+                mainCpuMs = reading.CpuMs;
+                mainWorkingSet = reading.WorkingSet;
+            }
+            if (entry.Key == renderer) {
+                rendererCpuMs = reading.CpuMs;
+                rendererWorkingSet = reading.WorkingSet;
+            }
+            if (details != null) details.Add(new {
+                pid = entry.Key, parentPid = tree[entry.Key], name = reading.Name,
+                workingSetKiB = reading.WorkingSet / 1024, privateKiB = reading.PrivateBytes / 1024,
+                cpuMs = reading.CpuMs
+            });
+            processes++;
+        }
+        if (!mainCpuMs.HasValue) throw new InvalidOperationException("Span exited during process-tree sampling.");
+        if (!rendererCpuMs.HasValue)
+            throw new InvalidOperationException("The active renderer is missing from the process-tree sample.");
+        double cpuMs = 0;
+        foreach (double value in observedCpu.Values) cpuMs += value;
+        var totals = new { elapsedMs, workingSetKiB = workingSet / 1024,
+            mainWorkingSetKiB = mainWorkingSet / 1024, rendererWorkingSetKiB = rendererWorkingSet / 1024,
+            cpuMs, mainCpuMs, rendererCpuMs, processes, rejectedStaleLineage,
+            unavailable = tree.Count - processes - rejectedStaleLineage };
+        return details == null ? (object)totals : new { totals, processDetails = details,
+            sampleStartedAtMs, sampleFinishedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
+    }
+
+    public static object Snapshot(int root, int renderer) {
+        return ReadSample(root, renderer, 0, new Dictionary<Tuple<int, long>, double>(), true);
+    }
+
     private void Collect() {
         const int intervalMs = 100;
         var clock = Stopwatch.StartNew();
@@ -143,58 +216,7 @@ public sealed class SpanResources : IDisposable {
             while (true) {
                 bool stop = stopping.WaitOne(0);
                 double elapsedMs = clock.Elapsed.TotalMilliseconds;
-                var tree = Descendants(root);
-                var readings = new Dictionary<int, ProcessReading>();
-                long workingSet = 0;
-                long mainWorkingSet = 0, rendererWorkingSet = 0;
-                int processes = 0;
-                int rejectedStaleLineage = 0;
-                double? mainCpuMs = null;
-                double? rendererCpuMs = null;
-                foreach (Process process in Process.GetProcesses()) {
-                    using (process) {
-                        if (!tree.ContainsKey(process.Id)) continue;
-                        try {
-                            readings.Add(process.Id, new ProcessReading {
-                                Created = process.StartTime.ToUniversalTime().Ticks,
-                                CpuMs = process.TotalProcessorTime.TotalMilliseconds,
-                                WorkingSet = process.WorkingSet64
-                            });
-                        } catch (InvalidOperationException) {
-                            if (process.Id == root) throw;
-                        } catch (Win32Exception) {
-                            if (process.Id == root) throw;
-                        }
-                    }
-                }
-                foreach (var entry in readings) {
-                    bool staleParent;
-                    if (!ReachesRoot(entry.Key, root, tree, readings, out staleParent)) {
-                        if (staleParent) rejectedStaleLineage++;
-                        continue;
-                    }
-                    var reading = entry.Value;
-                    workingSet += reading.WorkingSet;
-                    observedCpu[Tuple.Create(entry.Key, reading.Created)] = reading.CpuMs;
-                    if (entry.Key == root) {
-                        mainCpuMs = reading.CpuMs;
-                        mainWorkingSet = reading.WorkingSet;
-                    }
-                    if (entry.Key == renderer) {
-                        rendererCpuMs = reading.CpuMs;
-                        rendererWorkingSet = reading.WorkingSet;
-                    }
-                    processes++;
-                }
-                if (!mainCpuMs.HasValue) throw new InvalidOperationException("Span exited during process-tree sampling.");
-                if (!rendererCpuMs.HasValue)
-                    throw new InvalidOperationException("The active renderer is missing from the process-tree sample.");
-                double cpuMs = 0;
-                foreach (double value in observedCpu.Values) cpuMs += value;
-                samples.Add(new { elapsedMs, workingSetKiB = workingSet / 1024,
-                    mainWorkingSetKiB = mainWorkingSet / 1024, rendererWorkingSetKiB = rendererWorkingSet / 1024,
-                    cpuMs, mainCpuMs, rendererCpuMs, processes, rejectedStaleLineage,
-                    unavailable = tree.Count - processes - rejectedStaleLineage });
+                samples.Add(ReadSample(root, renderer, elapsedMs, observedCpu, false));
                 ready.Set();
                 if (stop) return;
                 due = Math.Max(due + intervalMs, elapsedMs);
@@ -417,8 +439,13 @@ if ($VerifyResourceLineage) {
     return
 }
 
-$driver = [SpanScroll]::new($Handle, $X, $Y, $Width, $Height)
+$driver = if (!$ResourcesOnly) { [SpanScroll]::new($Handle, $X, $Y, $Width, $Height) }
 try {
+    if ($ResourcesOnly) {
+        # Warm the native sampler and the full JSON response before the app launches.
+        $sample = [SpanResources]::Snapshot($PID, $PID)
+        $null = ConvertTo-Json -InputObject $sample -Compress -Depth 4
+    }
     [Console]::WriteLine('"ready"')
     while ($null -ne ($line = [Console]::ReadLine())) {
         $command, $target, $direction, $count, $interval = $line.Split(' ')
@@ -434,6 +461,7 @@ try {
                 $driver.WaitForFrame($target, $initial, $timeoutMs, $targetWidth)
             }
             'cpu' { [SpanScroll]::Cpu() }
+            'resources-snapshot' { [SpanResources]::Snapshot([int]$target, [int]$direction) }
             'resources-start' { $driver.StartResources([int]$target); 'sampling' }
             'resources-stop' { [pscustomobject]@{ samples = $driver.StopResources() } }
             'wheel' { $driver.Wheel([int]$target); 'sent' }
@@ -443,5 +471,5 @@ try {
         [Console]::WriteLine((ConvertTo-Json -InputObject $result -Compress -Depth 4))
     }
 } finally {
-    $driver.Dispose()
+    if ($null -ne $driver) { $driver.Dispose() }
 }
