@@ -9,7 +9,7 @@ import { agentBackends, sessionKey, sessionTitle } from './agent.js';
 import { agentCommands, commandSuggestions, commonAgentCommands, AgentMenu, AgentPanel, ComposerContext, ComposerPermission,
   ComposerRuntime, GoalStrip, nextSpeedTier, SidebarQuota } from './agent-controls.jsx';
 import { contextWindow } from './usage.js';
-import { canvasDirty, CanvasTabs, useCanvas } from './canvas.jsx';
+import { canvasDirty, CanvasEditor, CanvasTabs, useCanvas } from './canvas.jsx';
 import { memberName } from './agent-members.jsx';
 import { AttachmentReference, FileReferenceName, WorkspaceFileIcon } from './file-reference-name.jsx';
 import { imageFileName, maxFileReferences } from './file-references.js';
@@ -35,7 +35,6 @@ const TerminalPanel = lazy(() => import('./terminal.jsx').then(module => ({ defa
 const PdfPreview = lazy(() => import('./pdf-preview.jsx'));
 const WordPreview = lazy(() => import('./word-preview.jsx'));
 const ExcelPreview = lazy(() => import('./excel-preview.jsx'));
-const CanvasEditor = lazy(() => import('./canvas-editor.jsx'));
 const filePreviewFeedbackDelay = 180;
 const recentWrappedPreviewLimit = 24;
 const documentKinds = new Set(['pdf', 'docx', 'xlsx']);
@@ -1636,12 +1635,10 @@ function App() {
             data-kind={preview.kind} data-pinned-reading-tab={pinnedTextTab} tabIndex={documentScroll ? -1 : 0}
             data-image-scale={imageScale} data-wrap={wrapCode || undefined}
             onScroll={documentScroll ? undefined : rememberPreviewScroll} onCopy={wrapCode ? copyWrappedCode : undefined}>
-            {activeCanvas ? <Suspense fallback={<p className="preview-resuming" role="status">正在打开画布…</p>}>
-              <CanvasEditor tab={activeCanvas} position={canvas.position(activeCanvas.id)}
-                update={canvas.update} save={canvas.save} parked={Boolean(preview.parked)}
-                cancelClose={closingCanvas ? () => canvas.setClosePrompt(null) : undefined}
-                discard={closingCanvas ? () => closePreview(true) : undefined} />
-            </Suspense>
+            {activeCanvas ? <CanvasEditor tab={activeCanvas} position={canvas.position(activeCanvas.id)}
+              update={canvas.update} save={canvas.save} parked={Boolean(preview.parked)}
+              cancelClose={closingCanvas ? () => canvas.setClosePrompt(null) : undefined}
+              discard={closingCanvas ? () => closePreview(true) : undefined} />
               : preview.kind === 'loading' ? <p className="preview-resuming" role="status">正在打开文件…</p>
               : preview.kind === 'image' ? preview.imageError ? <p role="status">无法显示这张图片。</p>
               : !preview.parked && <PreviewImage name={preview.path} blob={preview.blob} scale={imageScale}

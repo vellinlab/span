@@ -6,6 +6,27 @@ import { windowsPath } from './workspace-path.js';
 const tabLimit = 8;
 const normalizeLines = text => text.replace(/\r\n?/g, '\n');
 const binaryPath = /\.(?:pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|webp|svg|zip|gz|exe)$/i;
+let editorView;
+let editorRequest;
+
+function CanvasLoadError() {
+  return <p className="preview-resuming" role="alert">无法加载画布。请重新打开 Span。</p>;
+}
+
+export function CanvasEditor(props) {
+  const [View, setView] = useState(() => editorView);
+  useEffect(() => {
+    if (View) return;
+    let open = true;
+    editorRequest ??= import('./canvas-editor.jsx').then(module => module.default, () => CanvasLoadError);
+    editorRequest.then(component => {
+      editorView = component;
+      if (open) setView(() => component);
+    });
+    return () => { open = false; };
+  }, [View]);
+  return View ? <View {...props} /> : <p className="preview-resuming" role="status">正在打开画布…</p>;
+}
 
 export function canvasDirty(tab) {
   return !tab.readOnly && tab.dirty;

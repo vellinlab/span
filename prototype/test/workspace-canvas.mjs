@@ -189,20 +189,22 @@ async function verifyComposerIsolation(page, currentFile, otherFile, editor, mod
     await mode.getByRole('button', { name: '预览', exact: true }).click();
     await mode.getByRole('button', { name: '编辑', exact: true }).click();
     const canvasDraft = await editor.inputValue();
-    const bundle = (await collect()).find(script => /\/assets\/index-[^/]+\.js$/.test(script.url));
-    assert.ok(bundle, 'Moving file focus and changing Canvas mode execute the packaged workbench.');
-    const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: bundle.scriptId });
-    const renderOffset = (marker, name) => {
+    const opened = await collect();
+    const renderLocation = async (asset, marker, name) => {
+      const bundle = opened.find(script => asset.test(script.url));
+      assert.ok(bundle, `Opening the Canvas executes the bundle for ${name}.`);
+      const { scriptId } = bundle;
+      const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId });
       const match = marker.exec(scriptSource);
       assert.ok(match, `Locate ${name} in the packaged workbench.`);
       const [render] = bundle.functions.map(fn => fn.ranges[0])
         .filter(range => range.count > 0 && range.startOffset <= match.index && range.endOffset > match.index)
         .sort((a, b) => a.endOffset - a.startOffset - (b.endOffset - b.startOffset));
       assert.ok(render, `The setup renders ${name}.`);
-      return render.startOffset;
+      return { scriptId, offset: render.startOffset };
     };
-    const fileList = renderOffset(/className:\s*["']side-list file-list["']/, 'the file list');
-    const canvas = renderOffset(/className:\s*["']canvas-editor["']/, 'the Canvas editor');
+    const fileList = await renderLocation(/\/assets\/index-[^/]+\.js$/, /className:\s*["']side-list file-list["']/, 'the file list');
+    const canvas = await renderLocation(/\/assets\/canvas-editor-[^/]+\.js$/, /className:\s*["']canvas-editor["']/, 'the Canvas editor');
 
     const composer = page.getByRole('textbox', { name: '消息', exact: true });
     const draft = await composer.inputValue();
@@ -214,9 +216,10 @@ async function verifyComposerIsolation(page, currentFile, otherFile, editor, mod
     assert.equal(await composer.inputValue(), draft + suffix);
     assert.equal(await editor.inputValue(), canvasDraft);
     assert.equal(await currentFile.getAttribute('aria-current'), 'true');
-    const edits = (await collect()).find(script => script.scriptId === bundle.scriptId);
-    assert.ok(edits, 'Record packaged workbench calls from the composer input.');
-    const count = offset => edits.functions.find(fn => fn.ranges[0].startOffset === offset)?.ranges[0].count ?? 0;
+    const edits = await collect();
+    assert.ok(edits.some(script => script.scriptId === fileList.scriptId), 'Record packaged workbench calls from the composer input.');
+    const count = ({ scriptId, offset }) => edits.find(script => script.scriptId === scriptId)
+      ?.functions.find(fn => fn.ranges[0].startOffset === offset)?.ranges[0].count ?? 0;
     assert.equal(count(fileList), 0, 'Typing beside an open Canvas keeps the file list unchanged.');
     assert.equal(count(canvas), 0, 'Typing beside an open Canvas keeps the editor unchanged.');
     await composer.fill(draft);
