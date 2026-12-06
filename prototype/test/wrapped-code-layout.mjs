@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { _electron as electron } from 'playwright';
 import { monitor } from './desktop-resources.mjs';
@@ -213,10 +213,29 @@ async function run(binary, variant, index) {
 
 const trials = [];
 const order = ['baseline', 'candidate', 'candidate', 'baseline', 'candidate', 'baseline', 'baseline', 'candidate'];
-for (const variant of order) {
-  trials.push(await run(variant === 'baseline' ? baseline : candidate, variant, trials.length));
+const runtime = await realpath(baseline);
+const packaged = await realpath(candidate);
+assert.notEqual(dirname(runtime), dirname(packaged), 'The comparison needs a disposable runtime copy.');
+const appDirectory = join(dirname(runtime), 'resources', 'app');
+const rendererDirectory = join(appDirectory, 'dist');
+const candidateRenderer = join(dirname(packaged), 'resources', 'app', 'dist');
+const savedDirectory = await mkdtemp(join(appDirectory, '.wrapped-code-'));
+const baselineRenderer = join(savedDirectory, 'dist');
+await rename(rendererDirectory, baselineRenderer);
+try {
+  for (const variant of order) {
+    // Use the same executable and absolute asset paths even for a byte-identical control.
+    // Copy before both kinds of trial so a fresh renderer directory is prepared on each launch.
+    await rm(rendererDirectory, { recursive: true, force: true });
+    await cp(variant === 'baseline' ? baselineRenderer : candidateRenderer, rendererDirectory, { recursive: true });
+    trials.push(await run(runtime, variant, trials.length));
+  }
+} finally {
+  await rm(rendererDirectory, { recursive: true, force: true });
+  await rename(baselineRenderer, rendererDirectory);
+  await rmdir(savedDirectory);
 }
-const report = JSON.stringify({ platform: process.platform, baselineCommit, candidateCommit, trials }, null, 2);
+const report = JSON.stringify({ platform: process.platform, baselineCommit, candidateCommit, sharedRuntime: true, trials }, null, 2);
 await new Promise(resolve => process.stdout.write(report + '\n', resolve));
 for (const [index, trial] of trials.entries()) {
   const label = `${trial.variant} trial ${index + 1}`;
