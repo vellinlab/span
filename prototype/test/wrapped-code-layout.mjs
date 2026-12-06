@@ -47,12 +47,25 @@ async function verifyPreview(app, page, variant, trialNumber) {
     const referenceLine = rows.locator('.hljs-keyword').nth(239);
     await referenceLine.waitFor();
     assert.equal(await rows.count(), rowCount);
-    const layout = await rows.first().evaluate(line => {
+    const indentStyle = await rows.first().evaluate(line => {
       const style = getComputedStyle(line);
       if (style.display !== 'grid') throw new Error(`Expected a grid, got ${style.display}.`);
-      return style.gridTemplateColumns.startsWith('subgrid') ? 'subgrid' : 'grid';
+      if (style.gridTemplateColumns.startsWith('subgrid')) throw new Error('Both builds must use the same independent grid rows.');
+      const text = line.firstElementChild;
+      return {
+        lineVariable: line.style.getPropertyValue('--continuation-indent'),
+        directIndent: text.style.textIndent,
+        computedIndent: getComputedStyle(text).textIndent,
+      };
     });
-    assert.equal(layout, variant === 'baseline' ? 'grid' : 'subgrid');
+    assert.match(indentStyle.computedIndent, /\bhanging\b/);
+    if (variant === 'baseline') {
+      assert.equal(indentStyle.lineVariable, '6ch');
+      assert.equal(indentStyle.directIndent, '');
+    } else {
+      assert.equal(indentStyle.lineVariable, '');
+      assert.match(indentStyle.directIndent, /\b6ch\b/);
+    }
 
     // Verify the copy event across multiple source lines, including CRLF, CJK, and tab indentation.
     await code.evaluate(element => {
@@ -154,7 +167,7 @@ async function verifyPreview(app, page, variant, trialNumber) {
     assert.notEqual(frames[0].pixels, frames[1].pixels);
     const sorted = [...resizeTimes].sort((a, b) => a - b);
     return {
-      variant, layout, lines: rowCount, textBytes: Buffer.byteLength(source), intervalMs, beforeOpen, beforeResize,
+      variant, indentStyle, lines: rowCount, textBytes: Buffer.byteLength(source), intervalMs, beforeOpen, beforeResize,
       afterResize, renderer, tree, frames, readingLines, resizeTimes,
       resizeToSettledFramesP95Ms: sorted[Math.ceil(.95 * sorted.length) - 1],
     };
@@ -200,5 +213,6 @@ for (const trial of trials) {
   assert.ok(trial.readingLines.every(line => line === 240), `The reading line moved on ${trial.variant}: ${trial.readingLines}.`);
 }
 for (const trial of trials.slice(1)) {
+  assert.equal(trial.indentStyle.computedIndent, trials[0].indentStyle.computedIndent);
   assert.deepEqual(trial.frames, trials[0].frames, `The wrapped source geometry and visible pixels changed on ${trial.variant}.`);
 }

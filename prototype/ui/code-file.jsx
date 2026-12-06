@@ -109,9 +109,10 @@ function layoutCode(tree, text, wrap) {
     return {
       style: { tabSize, '--line-number-width': `${String(rows.length).length}ch` },
       content: <code>{rows.map(({ children, ending }, index) => <Fragment key={index}>
-        <span className="code-line" data-line={index + 1}
-          style={{ '--continuation-indent': `${indentationColumns(sourceLines[index] ?? '')}ch` }}>
-          <span>{renderTokens({ type: 'root', children })}</span>
+        <span className="code-line" data-line={index + 1}>
+          <span style={{ textIndent: `min(${indentationColumns(sourceLines[index] ?? '')}ch, 20%) hanging` }}>
+            {renderTokens({ type: 'root', children })}
+          </span>
         </span>{ending}
       </Fragment>)}</code>,
     };

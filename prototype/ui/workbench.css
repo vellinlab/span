@@ -2948,19 +2948,16 @@ summary.extension-heading { cursor: pointer; }
 .code-file > code { padding-inline-start: var(--code-text-inset); }
 :is(.preview-content, .canvas-rendered)[data-wrap] > pre:not(.code-file) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .code-file[data-wrap] { display: block; inline-size: auto; }
-.code-file[data-wrap] > code {
+.code-file[data-wrap] > code { display: block; padding-inline-start: 0; white-space: normal; }
+.code-line {
   display: grid;
   grid-template-columns: max(var(--code-gutter-min), calc(var(--line-number-width) + 2 * var(--code-number-padding) + 1px)) minmax(0, 1fr);
-  padding-inline-start: 0;
-  white-space: normal;
 }
-.code-line { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
 .code-line::before { content: attr(data-line) / ""; padding-inline: var(--code-number-padding); }
 .code-line > span {
   padding-inline-start: var(--code-text-inset);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  text-indent: min(var(--continuation-indent), 20%) hanging;
 }
 .code-file :is(.hljs-comment, .hljs-quote) { color: #98a498; }
 .code-file :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal) { color: #d9b5ef; }

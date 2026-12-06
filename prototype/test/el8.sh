@@ -46,7 +46,7 @@ if [[ -x /artifacts/wrapped-code-baseline/span-preview ]]; then
     SPAN_RESOURCE_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
         taskset -c "$wrapped_cpu" /artifacts/node prototype/test/wrapped-code-layout.mjs \
         /artifacts/linux/span-preview /artifacts/wrapped-code-baseline/span-preview /artifacts/el8-workbench-wrapped-code \
-        | tee /artifacts/wrapped-code-layout.json || wrapped_result=$?
+        > /artifacts/wrapped-code-layout.json || wrapped_result=$?
 fi
 
 # Collect the packaged desktop comparison before the external Agent acceptance checks.

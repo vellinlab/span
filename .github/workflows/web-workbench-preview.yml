@@ -30,7 +30,7 @@ env:
   TERMINAL_COVER_BASELINE: 6d3fe55dd6c192b162eec43c4f7bdb62c3db9b20
   TERMINAL_WINDOW_BASELINE: 127feffb69fbd7a752c49b7666f3198a3c0e8cb6
   TERMINAL_COLLAPSE_BASELINE: 074cc7a5a1324fbf3840cddfd05c3d4fff1bff46
-  SPAN_WRAPPED_CODE_BASELINE: bf53b6a9a5e27f29b18777d95d3a7fc28ba5fa80
+  SPAN_WRAPPED_CODE_BASELINE: e849c3bcbab0da1b5d38bff264bd9d117cf2a79f
 
 concurrency:
   group: span-web-workbench-${{ github.ref }}
@@ -282,7 +282,7 @@ jobs:
           bash prototype/test/build-wrapped-code-baseline.sh "$PWD/verified-preview/preview" "$PWD/wrapped-code-baseline"
           node prototype/test/wrapped-code-layout.mjs "$PWD/verified-preview/preview/span-preview.exe" \
             "$PWD/wrapped-code-baseline/span-preview.exe" "$PWD/windows-workbench-wrapped-code" \
-            | tee windows-workbench-wrapped-code.json
+            > windows-workbench-wrapped-code.json
       - name: Verify native Codex on Windows
         id: native_codex
         if: ${{ !cancelled() && steps.package_preview.outcome == 'success' }}
