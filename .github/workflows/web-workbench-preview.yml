@@ -182,6 +182,7 @@ jobs:
               node prototype/test/resource-summary.mjs "$format" "$file" >> "$GITHUB_STEP_SUMMARY" || summary_result=$?
             fi
           }
+          summarize_report startup startup-loading.json
           summarize_report el8 benchmark.json
           summarize_report el8-scroll scroll-trace.json
           summarize_report el8-sidebar-drag sidebar-drag.json
@@ -363,6 +364,7 @@ jobs:
         run: |
           node prototype/test/terminal-pressure.mjs prototype/core/target/release/span-workbench-core.exe
           binary="$PWD/verified-preview/preview/span-preview.exe"
+          SPAN_BENCHMARK_BASELINE="$(cat windows-workbench-startup-baseline-commit.txt)" \
           node prototype/test/startup-loading.mjs "$binary" "$PWD/startup-loading-baseline/span-preview.exe" \
             "$PWD/windows-workbench-startup.png" | tee windows-workbench-startup.json
           transcript_result=0
@@ -414,6 +416,7 @@ jobs:
         if: ${{ !cancelled() && steps.desktop_checks.outcome == 'success' }}
         continue-on-error: true
         run: |
+          node prototype/test/resource-summary.mjs startup "$PWD/windows-workbench-startup.json" >> "$GITHUB_STEP_SUMMARY"
           node prototype/test/resource-summary.mjs windows-resize "$PWD/windows-workbench-long-reply.json" >> "$GITHUB_STEP_SUMMARY"
           node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-process-history.json" >> "$GITHUB_STEP_SUMMARY"
           node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-following-reply.json" >> "$GITHUB_STEP_SUMMARY"
