@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { AnnotationMode, getDocument, PDFWorker } from 'pdfjs-dist';
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline';
@@ -10,7 +10,7 @@ class PdfResources {
   }
 }
 
-export default function PdfPreview({ data, view, update, scroll, pinnedTab, onReady }) {
+export default memo(function PdfPreview({ data, view, update, scroll, pinnedTab, onReady }) {
   const pageNumber = view.page ?? 1;
   const fitPage = view.pdfFit === 'page';
   const [pdf, setPdf] = useState(null);
@@ -227,4 +227,4 @@ export default function PdfPreview({ data, view, update, scroll, pinnedTab, onRe
       <div className="pdf-paper" ref={paper} hidden={!paintedPage || Boolean(error)} aria-hidden={!rendered || undefined} />
     </div>
   </div>;
-}
+});

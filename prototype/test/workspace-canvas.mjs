@@ -176,6 +176,49 @@ async function verifyCanvasDraftIsolation(page, editor, rename) {
   }
 }
 
+async function verifyPdfComposerIsolation(page, open, firstPage) {
+  const session = await page.context().newCDPSession(page);
+  const collect = async () => (await session.send('Profiler.takePreciseCoverage')).result;
+  await session.send('Debugger.enable');
+  await session.send('Profiler.enable');
+  await session.send('Profiler.startPreciseCoverage', { callCount: true });
+  try {
+    await open();
+    await firstPage.waitFor();
+    const pdf = (await collect()).find(script => /\/assets\/pdf-preview-[^/]+\.js$/.test(script.url));
+    assert.ok(pdf, 'Opening the PDF executes the packaged preview.');
+    const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: pdf.scriptId });
+    const marker = /className:\s*["']pdf-preview["']/.exec(scriptSource);
+    assert.ok(marker, 'Locate the PDF component in the packaged preview.');
+    const [render] = pdf.functions.map(fn => fn.ranges[0])
+      .filter(range => range.count > 0 && range.startOffset <= marker.index && range.endOffset > marker.index)
+      .sort((a, b) => a.endOffset - a.startOffset - (b.endOffset - b.startOffset));
+    assert.ok(render, 'The initial PDF page renders the component.');
+
+    const composer = page.getByRole('textbox', { name: '消息', exact: true });
+    const draft = await composer.inputValue();
+    await composer.press('Control+End');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const raster = () => firstPage.evaluate(canvas => [canvas.width, canvas.height, canvas.closest('.pdf-page').scrollTop]);
+    const displayed = await raster();
+    await collect();
+    const suffix = ' review document';
+    await composer.pressSequentially(suffix);
+    assert.equal(await composer.inputValue(), draft + suffix);
+    assert.deepEqual(await raster(), displayed, 'The same PDF page and scroll position remain visible.');
+    const edits = await collect();
+    assert.ok(edits.some(script => /\/assets\/index-[^/]+\.js$/.test(script.url)), 'Record the composer input calls.');
+    const calls = edits.find(script => script.scriptId === pdf.scriptId)?.functions
+      .find(fn => fn.ranges[0].startOffset === render.startOffset)?.ranges[0].count ?? 0;
+    assert.equal(calls, 0, 'Conversation edits leave the PDF component idle.');
+    await composer.fill(draft);
+    console.log(`Verified ${suffix.length} composer input events with ${calls} PDF preview renders.`);
+  } finally {
+    await session.send('Profiler.stopPreciseCoverage');
+    await session.detach();
+  }
+}
+
 async function verifyWrappedCodeReuse(page, show, resume) {
   const session = await page.context().newCDPSession(page);
   const collect = async () => (await session.send('Profiler.takePreciseCoverage')).result;
@@ -363,11 +406,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     ]);
     return cmap.byteLength > 1024 && font.byteLength > 1024;
   }));
-  await open('报告.pdf');
+  const firstPage = preview.locator('canvas[aria-label="PDF 第 1 页"]');
+  await verifyPdfComposerIsolation(page, () => open('报告.pdf'), firstPage);
   const windowWidth = await page.evaluate(() => innerWidth);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
-  const firstPage = preview.locator('canvas[aria-label="PDF 第 1 页"]');
   await firstPage.waitFor();
   const iconShapes = new Set();
   for (const [filename, type] of Object.entries({
