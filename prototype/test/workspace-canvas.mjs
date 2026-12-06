@@ -1436,6 +1436,26 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(await tabRowAligned(), 'The overflow tab row stays aligned at 125% zoom.');
   assert.ok(await narrowNamingToolbar(132), 'A new Canvas keeps its name, view controls, and save action on one row at 125%.');
   await captureZoomed('-workspace-canvas-long-tab-125');
+  const runnerTab = canvasTabs.getByRole('button', { name: 'runner.js', exact: true });
+  const focused = locator => locator.evaluate(element => element === document.activeElement);
+  const draftBeforeTabNavigation = await editor.inputValue();
+  await activeTab.focus();
+  await page.keyboard.press('ArrowLeft');
+  assert.ok(await focused(runnerTab), 'Left reveals the preceding tab at 125% zoom.');
+  assert.ok(await runnerTab.evaluate(tab => {
+    const { x, y, width, height } = tab.getBoundingClientRect();
+    return tab.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  }), 'The focused tab is visible inside the scrolling strip.');
+  assert.equal(await activeTab.getAttribute('title'), longDraftName);
+  assert.equal(await editor.inputValue(), draftBeforeTabNavigation);
+  await captureZoomed('-workspace-canvas-keyboard-125');
+  await page.keyboard.press('ArrowRight');
+  assert.ok(await focused(activeTab));
+  await page.keyboard.press('Home');
+  assert.ok(await focused(runnerTab));
+  await page.keyboard.press('End');
+  assert.ok(await focused(activeTab));
+  await waitForVisibleDraftTab();
   await editor.press('Control+Home');
   assert.ok((await editorType()).widthRatio > 1.5, 'Markdown editing uses proportional glyphs at 125% zoom.');
   await captureZoomed('-workspace-canvas-editor-125');
@@ -1482,9 +1502,18 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await canvasFilename.inputValue(), longDraftName);
   await tabSwitch.press('Enter');
   await page.waitForFunction(() => document.activeElement.matches('.canvas-tab-picker [aria-pressed="true"]'));
+  const pickerRunner = tabPicker.getByRole('button', { name: 'runner.js', exact: true });
+  await page.keyboard.press('ArrowUp');
+  assert.ok(await focused(pickerRunner));
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await focused(selectedDraft));
+  await page.keyboard.press('Home');
+  assert.ok(await focused(pickerRunner));
+  await page.keyboard.press('End');
+  assert.ok(await focused(selectedDraft));
+  assert.equal(await editor.inputValue(), draftBeforeTabNavigation);
   await page.keyboard.press('Shift+Tab');
-  assert.ok(await tabPicker.getByRole('button', { name: 'runner.js', exact: true })
-    .evaluate(element => element === document.activeElement));
+  assert.ok(await focused(pickerRunner));
   await page.keyboard.press('Enter');
   await tabPicker.waitFor({ state: 'hidden' });
   assert.equal(await editor.inputValue(), edited);
