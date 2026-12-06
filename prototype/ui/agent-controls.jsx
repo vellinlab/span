@@ -378,7 +378,7 @@ export const ComposerRuntime = memo(function ComposerRuntime({ models, options, 
     <SlidersHorizontal className="composer-runtime-icon" size={15} aria-hidden="true" />
     <span className="composer-runtime-labels">
       <span className="composer-model-name">{label}</span>
-      {effort && <span className="composer-effort"><span className="composer-effort-prefix">推理 </span>{effort}</span>}
+      {effort && <span className="composer-effort">{effort}</span>}
     </span>
     {tier && <Zap className="composer-fast" size={13} aria-hidden="true" />}
     <ChevronDown className="composer-runtime-chevron" size={12} aria-hidden="true" />
