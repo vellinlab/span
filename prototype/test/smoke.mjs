@@ -3744,7 +3744,22 @@ try {
       return { left: reader.scrollLeft, top: reader.scrollTop };
     });
     assert.ok(imagePosition.left > 0 && imagePosition.top > 0);
-    if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-image-preview-detail.png') });
+    assert.deepEqual(await imageViewport.evaluate(reader => ({
+      width: getComputedStyle(reader, '::-webkit-scrollbar').width,
+      height: getComputedStyle(reader, '::-webkit-scrollbar').height,
+      buttons: getComputedStyle(reader, '::-webkit-scrollbar-button').display,
+    })), { width: '8px', height: '8px', buttons: 'none' }, 'A zoomed image uses the workbench scrollbar on both axes.');
+    if (screenshot) {
+      await page.screenshot({ path: screenshot.replace(/\.png$/, '-image-preview-detail.png') });
+      const nativeImageScrollbars = await page.addStyleTag({ content: '.preview-content[data-kind="image"] { scrollbar-width: thin; }' });
+      try {
+        await imageViewport.evaluate(reader => reader.scrollTo(reader.scrollWidth, reader.scrollHeight));
+        await page.screenshot({ path: screenshot.replace(/\.png$/, '-image-preview-detail-before.png') });
+      } finally {
+        await nativeImageScrollbars.evaluate(element => element.remove());
+        await imageViewport.evaluate((reader, position) => reader.scrollTo(position.left, position.top), imagePosition);
+      }
+    }
     await page.getByRole('button', { name: '返回会话', exact: true }).click();
     await image.waitFor({ state: 'detached' });
     assert.deepEqual(await imageReleases.evaluate(state => state.released), [originalUrl]);
