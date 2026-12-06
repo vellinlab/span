@@ -1259,6 +1259,8 @@ function App() {
     : `${cwd.replace(/\/$/, '')}/${directory}` : cwd;
   const parentDirectory = directory.slice(0, Math.max(0, directorySeparator));
   const parentDirectoryTitle = parentDirectory ? parentDirectory.slice(parentDirectory.lastIndexOf('/') + 1) : directoryName(cwd);
+  const visibleFile = preview?.parked ? null : activeCanvas ?? preview;
+  const currentWorkspaceFile = visibleFile?.root === cwd ? visibleFile?.path : undefined;
   const previewPath = activeCanvas?.name || preview?.path;
   const previewSeparator = previewPath?.lastIndexOf('/') ?? -1;
   const previewName = previewPath?.slice(previewSeparator + 1);
@@ -1408,7 +1410,7 @@ function App() {
           : <WorkspaceFiles key={directoryPath} entries={entries} cwd={cwd} directory={directory} parent={parentDirectory}
             directoryTitle={directoryTitle} directoryPath={directoryPath} parentTitle={parentDirectoryTitle} labelRef={directoryLabel}
             returnFolder={returnFolder}
-            preview={activeCanvas ? { ...preview, root: activeCanvas.root, path: activeCanvas.path } : preview}
+            currentPath={currentWorkspaceFile}
             chooseWorkspace={running || !config ? undefined : openWorkspacePicker}
             openingFile={openingFile}
             openDirectory={openDirectory} openFile={readPreview} />)}

@@ -9,7 +9,7 @@ function currentFileIndex(list) {
 }
 
 export const WorkspaceFiles = memo(function WorkspaceFiles({
-  entries, cwd, directory, directoryTitle, directoryPath, parent, parentTitle, labelRef, preview, openingFile,
+  entries, cwd, directory, directoryTitle, directoryPath, parent, parentTitle, labelRef, currentPath, openingFile,
   chooseWorkspace, openDirectory, openFile, returnFolder,
 }) {
   const rows = useMemo(() => entries.map(({ name, directory: folder }) => ({
@@ -99,7 +99,7 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
       <div className="file-list-rows" style={{ height: offsets.at(-1), '--file-row-height': `${catalogRowHeight}px` }}>
         {visible.map(index => {
           const { key, name, path, folder } = rows[index];
-          const current = !folder && !preview?.parked && preview?.root === cwd && preview?.path === path;
+          const current = !folder && currentPath === path;
           const opening = !folder && openingFile?.root === cwd && openingFile?.path === path;
           return <button type="button" key={key} data-file-index={index}
             aria-label={name} aria-current={current || undefined} aria-busy={opening || undefined}
