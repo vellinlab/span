@@ -31,9 +31,14 @@ async function windowsMonitor(app) {
   };
 }
 
-function linuxMonitor(app) {
+async function linuxMonitor(app) {
+  const { pid, rendererPid } = await app.evaluate(({ BrowserWindow }) => ({
+    pid: process.pid,
+    rendererPid: BrowserWindow.getAllWindows()[0].webContents.getOSProcessId(),
+  }));
+  assert.ok(rendererPid > 0);
   const script = fileURLToPath(new URL('./process_tree.py', import.meta.url));
-  const child = spawn('python3.9', [script, String(app.process().pid)], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn('python3.9', [script, pid, rendererPid], { stdio: ['pipe', 'pipe', 'inherit'] });
   let fault;
   for (const emitter of [child, child.stdin]) emitter.on('error', error => { fault = error; });
   const closed = new Promise(resolve => child.once('close', resolve));
@@ -47,7 +52,7 @@ function linuxMonitor(app) {
   return {
     async snapshot() {
       const resources = await request('snapshot');
-      assert.ok(resources.Pss > 0 && resources.processes > 1);
+      assert.ok(resources.Pss > 0 && resources.by_role.renderer?.Pss > 0);
       return resources;
     },
     async start() { assert.deepEqual(await request('start'), { started: true }); },
@@ -61,7 +66,7 @@ function linuxMonitor(app) {
 
 export async function monitor(app, page) {
   const cdp = await page.context().newCDPSession(page);
-  const resources = process.platform === 'win32' ? await windowsMonitor(app) : linuxMonitor(app);
+  const resources = await (process.platform === 'win32' ? windowsMonitor(app) : linuxMonitor(app));
   return {
     async snapshot() {
       const heap = await cdp.send('Runtime.getHeapUsage');

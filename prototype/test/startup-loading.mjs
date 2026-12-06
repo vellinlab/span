@@ -71,6 +71,19 @@ async function chromiumFileMappings(processes) {
   }));
 }
 
+async function linuxStartupTree(app, rendererPid, readyObservedAt) {
+  const pid = await app.evaluate(() => process.pid);
+  const script = fileURLToPath(new URL('./el8_resources.py', import.meta.url));
+  const captureStartedAfterReadyMs = performance.now() - readyObservedAt;
+  const tree = JSON.parse(execFileSync('python3.9', [script, '--snapshot', pid, rendererPid], { encoding: 'utf8' }));
+  const captureFinishedAfterReadyMs = performance.now() - readyObservedAt;
+  for (const process of [pid, rendererPid]) {
+    assert.ok(tree.process_details.some(({ pid, memory_kib }) => pid === process && memory_kib.Pss > 0),
+      `The process-tree snapshot must include PID ${process}`);
+  }
+  return { ...tree, captureStartedAfterReadyMs, captureFinishedAfterReadyMs };
+}
+
 async function openUsagePanel(page, composer) {
   await composer.fill('/usage');
   const frame = await composer.evaluateHandle(element => {
@@ -149,6 +162,7 @@ async function check(binary, label, display, firstOnDisplay, exercise, captureBa
       readyObservedMs: performance.now(),
       viewport: [innerWidth, innerHeight],
     }));
+    const readyObservedAt = performance.now();
     const rendererPid = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getOSProcessId());
     const chromiumProcesses = await chromiumStartupStats(app, rendererPid);
     const renderer = chromiumProcesses.find(({ pid }) => pid === rendererPid);
@@ -161,6 +175,7 @@ async function check(binary, label, display, firstOnDisplay, exercise, captureBa
     const rendererReady = { usedHeapBytes: readyMetrics.JSHeapUsedSize, totalHeapBytes: readyMetrics.JSHeapTotalSize,
       cpuMs: readyMetrics.ProcessTime * 1000 };
     assert.ok(rendererReady.usedHeapBytes > 0);
+    const startupTree = linux ? await linuxStartupTree(app, rendererPid, readyObservedAt) : undefined;
     const fileMappings = await chromiumFileMappings(chromiumProcesses);
     const modules = new Set();
     cdp.on('Debugger.scriptParsed', ({ url }) => {
@@ -216,7 +231,7 @@ async function check(binary, label, display, firstOnDisplay, exercise, captureBa
       assert.ok([...modules].some(url => /\/pi-/.test(url)));
     }
     assert.deepEqual(errors, []);
-    return { label, firstOnDisplay, ...paint, renderer, rendererReady, chromiumProcesses, fileMappings, scripts, fonts,
+    return { label, firstOnDisplay, ...paint, renderer, rendererReady, chromiumProcesses, startupTree, fileMappings, scripts, fonts,
       firstPanelMs, reopenPanelMs, firstMessageFrameMs, inspectorLoaded,
       scriptBytes: scripts.reduce((sum, script) => sum + script.bytes, 0) };
   } finally {

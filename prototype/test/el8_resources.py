@@ -71,7 +71,7 @@ def process_tree(pid):
     return {process: processes[process] for process in app if process in processes}
 
 
-def _describe_process(process, parent, role, cdp_role, memory):
+def describe_process(process, parent, role, cdp_role, memory):
     directory = Path(f"/proc/{process}")
     try:
         executable = os.path.basename((directory / "exe").readlink())
@@ -91,10 +91,11 @@ def _describe_process(process, parent, role, cdp_role, memory):
             "type_switches": chromium_type_switches(command), "memory_kib": memory}
 
 
-def memory_snapshot(pid, chromium_roles=None, *, include_process_details=False):
+def snapshot_process_tree(pid, chromium_roles=None, *, include_process_details=False):
     app = process_tree(pid)
     ticks = {process: int(fields[11]) + int(fields[12]) for process, fields in app.items()}
     memory = dict.fromkeys(("Pss", "Rss", "Private_Dirty"), 0)
+    pss_classes = {"Pss_Anon", "Pss_File", "Pss_Shmem"}
     roles = {}
     details = []
     chromium_roles = chromium_roles or {}
@@ -114,10 +115,10 @@ def memory_snapshot(pid, chromium_roles=None, *, include_process_details=False):
                 kib = int(value.split()[0])
                 memory[key] += kib
                 group[key] += kib
-                if include_process_details:
-                    resident[key] = kib
+            if include_process_details and (key in memory or key in pss_classes):
+                resident[key] = int(value.split()[0])
         if include_process_details:
-            details.append(_describe_process(process, int(app[process][1]), role, chromium_roles.get(process), resident))
+            details.append(describe_process(process, int(app[process][1]), role, chromium_roles.get(process), resident))
     app_ticks = sum(ticks.get(process, 0) for process in app)
     memory.update(tree_cpu_ms=1000 * app_ticks / CLOCK_TICKS,
                   main_cpu_ms=1000 * ticks.get(pid, 0) / CLOCK_TICKS,
@@ -239,6 +240,10 @@ def main():
     observer_cpu = os.environ.get("SPAN_INPUT_OBSERVER_CPU")
     if observer_cpu is not None:
         os.sched_setaffinity(0, {int(observer_cpu)})
+    if sys.argv[1:2] == ["--snapshot"]:
+        pid, renderer = map(int, sys.argv[2:])
+        print(json.dumps(snapshot_process_tree(pid, {renderer: "renderer"}, include_process_details=True)))
+        return
     pid, renderer = map(int, sys.argv[1:])
     with ResourceSampler(pid, {renderer: "renderer"}) as sampler:
         if sampler.error is not None:
