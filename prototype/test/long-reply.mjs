@@ -14,6 +14,8 @@ import { captureWindowDesktop, dragWindowEdge, windowsFullWindowDrag } from './w
 import { summarizeWindowsResources, windowsDesktopDriver } from './windows-desktop.mjs';
 
 const following = process.argv.includes('--following');
+const compareV8Size = process.argv.includes('--compare-v8-size');
+const v8SizeFlag = '--optimize-for-size';
 const processHistory = process.argv.includes('--process-history');
 const sameProcessHistoryLayout = processHistory && process.argv.includes('--same-process-history-layout');
 const compareHistoryObservers = processHistory && process.argv.includes('--compare-history-observers');
@@ -1096,6 +1098,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
 
 async function check(binary, label, trial) {
   const currentProcessLayout = label === 'candidate' || sameProcessHistoryLayout || compareHistoryObservers;
+  const v8Size = compareV8Size && label === 'candidate';
   const profile = await mkdtemp(join(tmpdir(), 'span-long-reply-'));
   let app;
   let desktop;
@@ -1109,6 +1112,7 @@ async function check(binary, label, trial) {
     app = await electron.launch({
       executablePath: binary,
       args: ['--demo', `--force-device-scale-factor=${deviceScaleFactor}`,
+        ...(v8Size ? [`--js-flags=${v8SizeFlag}`] : []),
         ...(linux ? ['--no-sandbox', '--disable-gpu', '--disable-webgl'] : [])],
       env: { ...process.env, SPAN_PREVIEW_PROFILE: profile, SPAN_PREVIEW_STREAM_GATE: profile },
     });
@@ -1122,6 +1126,17 @@ async function check(binary, label, trial) {
       window.setContentSize(...size);
       return window.webContents.getOSProcessId();
     }, size);
+    let runtime;
+    if (compareV8Size) {
+      runtime = await app.evaluate(({ app }) => ({ electron: process.versions.electron, chrome: process.versions.chrome,
+        v8: process.versions.v8, jsFlags: app.commandLine.getSwitchValue('js-flags') }));
+      assert.equal(runtime.jsFlags, v8Size ? v8SizeFlag : '');
+      if (linux) {
+        const argv = await readFile(`/proc/${rendererPid}/cmdline`, 'utf8');
+        assert.equal(argv.split(/[\0 ]/u).includes(`--js-flags=${v8SizeFlag}`), v8Size,
+          'The measured renderer received the requested V8 configuration.');
+      }
+    }
     // At Windows 125%, resizing to the native minimum can yield a 742 × 522 CSS viewport.
     const tolerance = deviceScaleFactor === 1 ? 0 : 2;
     try {
@@ -1251,7 +1266,7 @@ async function check(binary, label, trial) {
     await initialTail.waitFor();
     await tailInView();
     let sampleInput;
-    if ((baseline || compareHistoryObservers) && (linux || (windows && following) || processHistory)) {
+    if ((baseline || compareHistoryObservers || compareV8Size) && (linux || (windows && following) || processHistory)) {
       const box = await composer.boundingBox();
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
       if (linux && (following || grouped)) desktop = await observeDesktopDraft(app, area);
@@ -1407,7 +1422,7 @@ async function check(binary, label, trial) {
       await settleFrame(page);
       afterGcMemory = { ...await rendererMemory(app, rendererPid), usedHeapBytes: (await metrics()).JSHeapUsedSize };
     }
-    return { label, following, grouped, mutationBatches, maxBatchGapMs, typing, windowResize, processTree,
+    return { label, runtime, following, grouped, mutationBatches, maxBatchGapMs, typing, windowResize, processTree,
       startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
       startMemory: { ...startMemory, usedHeapBytes: start.JSHeapUsedSize },
       endMemory: { ...endMemory, usedHeapBytes: end.JSHeapUsedSize },
@@ -1427,23 +1442,32 @@ const trials = [];
 const alternate = following || grouped || toolOutput || streamedReasoning;
 async function checkBaseline(trial) {
   // The refresh comparison uses two builds with the same UI, including its accessibility names.
-  const report = await check(compareHistoryObservers ? candidate : baseline,
+  const report = await check(compareHistoryObservers || compareV8Size ? candidate : baseline,
     compareReasoningRefresh ? 'candidate' : 'baseline', trial);
   return { ...report, label: 'baseline' };
 }
 if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
-const compare = Boolean(baseline || compareHistoryObservers);
+if (compareV8Size) assert.ok(following && !baseline && (linux || windows),
+  'The V8 comparison uses one packaged executable and the native streamed-reply test.');
+const compare = Boolean(baseline || compareHistoryObservers || compareV8Size);
 for (let trial = 0; trial < (compare ? 2 : 1); trial++) {
   if (compare && (!alternate || trial === 0)) trials.push(await checkBaseline(trial));
   trials.push(await check(candidate, 'candidate', trial));
   if (compare && alternate && trial === 1) trials.push(await checkBaseline(trial));
 }
-const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
+const scenario = compareV8Size ? 'following-reply-v8-size' : toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
   reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
   compareHistoryObservers ? 'process-history-observers' : processHistory ? 'process-history' :
   following ? 'following-reply' : undefined;
 console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, trials }, null, 2));
+if (compareV8Size) {
+  for (const { typing, processTree } of trials) {
+    assert.equal(typing?.stages.length, 14);
+    assert.ok(typing.stages.every(stage => Number.isFinite(stage.desktopMs)) && typing.desktopCaptures >= 14);
+    assert.ok(processTree?.sample_count >= 20 || processTree?.sampleCount >= 20);
+  }
+}
 if (compareReasoningRefresh) {
   const original = trials.filter(trial => trial.label === 'baseline');
   const batched = trials.filter(trial => trial.label === 'candidate');

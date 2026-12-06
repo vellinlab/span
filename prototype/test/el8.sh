@@ -134,6 +134,11 @@ taskset -c "$pressure_cpu" /artifacts/node prototype/test/resource-isolation.mjs
     /artifacts/markdown-scroll-baseline/span-preview "$(cat /artifacts/markdown-scroll-baseline-commit.txt)" \
     /artifacts/terminal-reflow-baseline/span-preview "$(cat /artifacts/terminal-reflow-baseline-commit.txt)" || resource_result=$?
 result=0
+if [[ ${SPAN_COMPARE_V8_SIZE:-0} == 1 ]]; then
+    SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
+    taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
+        /artifacts/linux/span-preview --following --compare-v8-size > /artifacts/v8-size-comparison.json || result=$?
+fi
 /artifacts/node prototype/test/smoke.mjs /artifacts/linux/span-preview /artifacts/el8-workbench.png || result=$?
 /artifacts/node prototype/test/catalog.mjs /artifacts/linux/span-preview /artifacts/el8-catalog.png
 SPAN_TEST_SSH_ALIAS= /artifacts/node prototype/test/smoke.mjs /artifacts/linux/span-preview /artifacts/el8-workbench-local.png webgl || result=$?
