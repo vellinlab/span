@@ -431,7 +431,81 @@ def trace_scroll(app, browser, chromium_roles, area):
             "captures": sum(entry["captures"] for entry in samples), "samples": samples, "bursts": bursts}
 
 
-def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None, sidebar_drag=False):
+def measure_scroll(pixels, interaction):
+    scroll = []
+    timeouts = 0
+    scroll_start = interaction.elapsed_ms()
+    for index in range(36):
+        before = pixels()
+        start = time.monotonic()
+        button = 4 if index % 12 < 6 else 5
+        mouse(button, True)
+        mouse(button, False)
+        screen.flush()
+        changed = try_until(lambda: pixels() != before, .55)
+        if not changed:
+            timeouts += 1
+        if index >= 4 and changed:
+            scroll.append((time.monotonic() - start) * 1000)
+        time.sleep(.045)
+    scroll_end = interaction.elapsed_ms()
+    return ("scroll", scroll_start, scroll_end), {
+        "scroll": sample(scroll), "scroll_no_pixel_change": timeouts,
+    }
+
+
+def measure_resize(win, origin, pixels, interaction):
+    drag = []
+    geometry = []
+    # Request Openbox's normal interactive right-edge resize.
+    # Subsequent positions are real pointer motions, not ConfigureWindow.
+    pos = origin()
+    width = win.get_geometry().width
+    x, y = pos.x + width - 20, pos.y + 395
+    pointer(x, y)
+    root.send_event(protocol.event.ClientMessage(
+        window=win,
+        client_type=screen.intern_atom("_NET_WM_MOVERESIZE"),
+        data=(32, [x, y, 3, 1, 2]),
+    ), event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+    screen.sync()
+    time.sleep(.12)
+    resize_error = None
+    mouse(1, True)
+    try:
+        screen.sync()
+        resize_start = interaction.elapsed_ms()
+        for index in range(28):
+            old_width = win.get_geometry().width
+            before = pixels()
+            direction = -1 if index % 2 == 0 else 1
+            start = time.monotonic()
+            xtest.fake_input(screen, X.MotionNotify,
+                             x=x + (-82 if direction < 0 else 0), y=y)
+            screen.flush()
+            resized = try_until(lambda: (win.get_geometry().width - old_width) * direction > 50, 1)
+            if not resized:
+                resize_error = f"Interactive resize did not reach the target width ({old_width} → {win.get_geometry().width})."
+                break
+            now = time.monotonic()
+            painted = try_until(lambda: pixels() != before, .65)
+            if index >= 4:
+                geometry.append((now - start) * 1000)
+                if painted:
+                    drag.append((time.monotonic() - start) * 1000)
+            time.sleep(.045)
+        resize_end = interaction.elapsed_ms()
+    finally:
+        mouse(1, False)
+        screen.sync()
+    return ("resize", resize_start, resize_end), {
+        "resize_geometry": sample(geometry), "resize_visible": sample(drag),
+        "resize_error": resize_error, "resize_widths": [width, win.get_geometry().width],
+    }
+
+
+def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None,
+              sidebar_drag=False, resize_first=False):
     electron = scroll_trace or sidebar_drag or name == "prototype" or terminal_renderer is not None
     with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
         workspace = Path(tmp)
@@ -532,81 +606,27 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                     pointer(pos.x + 650, pos.y + 240)
                     return {"app": name, **trace_scroll(app, browser, chromium_roles, (pos.x + 365, pos.y + 105, 450, 220))}
                 start_stats = stats(app.pid, chromium_roles)
-                xdo("mousemove", "--window", wid, 650, 240)
+                if not resize_first:
+                    xdo("mousemove", "--window", wid, 650, 240)
                 interaction = observers.enter_context(ResourceSampler(app.pid, chromium_roles))
-                scroll = []
-                timeouts = 0
-                scroll_start = interaction.elapsed_ms()
-                for index in range(36):
-                    before = pixels()
-                    start = time.monotonic()
-                    button = 4 if index % 12 < 6 else 5
-                    mouse(button, True)
-                    mouse(button, False)
-                    screen.flush()
-                    changed = try_until(lambda: pixels() != before, .55)
-                    if not changed:
-                        timeouts += 1
-                    if index >= 4 and changed:
-                        scroll.append((time.monotonic() - start) * 1000)
-                    time.sleep(.045)
-                scroll_end = interaction.elapsed_ms()
-
-                drag = []
-                geometry = []
-                # Request Openbox's normal interactive right-edge resize.
-                # Subsequent positions are real pointer motions, not ConfigureWindow.
-                pos = origin()
-                width = win.get_geometry().width
-                x, y = pos.x + width - 20, pos.y + 395
-                pointer(x, y)
-                root.send_event(protocol.event.ClientMessage(
-                    window=win,
-                    client_type=screen.intern_atom("_NET_WM_MOVERESIZE"),
-                    data=(32, [x, y, 3, 1, 2]),
-                ), event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
-                screen.sync()
-                time.sleep(.12)
-                mouse(1, True)
-                screen.sync()
-                resize_start = interaction.elapsed_ms()
-                resize_error = None
-                try:
-                    for index in range(28):
-                        old_width = win.get_geometry().width
-                        before = pixels()
-                        direction = -1 if index % 2 == 0 else 1
-                        start = time.monotonic()
-                        xtest.fake_input(screen, X.MotionNotify,
-                                         x=x + (-82 if direction < 0 else 0), y=y)
-                        screen.flush()
-                        resized = try_until(lambda: (win.get_geometry().width - old_width) * direction > 50, 1)
-                        if not resized:
-                            resize_error = f"Interactive resize did not reach the target width ({old_width} → {win.get_geometry().width})."
-                            break
-                        now = time.monotonic()
-                        painted = try_until(lambda: pixels() != before, .65)
-                        if index >= 4:
-                            geometry.append((now - start) * 1000)
-                            if painted:
-                                drag.append((time.monotonic() - start) * 1000)
-                        time.sleep(.045)
-                finally:
-                    resize_end = interaction.elapsed_ms()
-                    mouse(1, False)
-                    screen.sync()
+                if resize_first:
+                    resize_phase, resize = measure_resize(win, origin, pixels, interaction)
+                    xdo("mousemove", "--window", wid, 650, 240)
+                    scroll_phase, scroll = measure_scroll(pixels, interaction)
+                    phases = (resize_phase, scroll_phase)
+                else:
+                    scroll_phase, scroll = measure_scroll(pixels, interaction)
+                    resize_phase, resize = measure_resize(win, origin, pixels, interaction)
+                    phases = (scroll_phase, resize_phase)
 
                 interaction.stop()
                 end = stats(app.pid, chromium_roles, include_process_details=electron)
-                phases = (("scroll", scroll_start, scroll_end), ("resize", resize_start, resize_end))
                 record = {"app": name, "memory_kib": {key: end[key] for key in
                           ("Pss", "Rss", "Private_Dirty")}, "processes": end["processes"],
                           "by_role": end["by_role"],
                           "cpu_tree_ms": end["tree_cpu_ms"] - start_stats["tree_cpu_ms"],
                           "cpu_main_ms": end["main_cpu_ms"] - start_stats["main_cpu_ms"],
-                          "scroll": sample(scroll), "scroll_no_pixel_change": timeouts,
-                          "resize_geometry": sample(geometry), "resize_visible": sample(drag),
-                          "resize_error": resize_error,
+                          "phase_order": [name for name, _, _ in phases], **scroll, **resize,
                           "resource_usage": {"idle": idle.report(), "scroll_resize_with_terminal": interaction.report(phases)}}
                 if electron:
                     record["process_details"] = end["process_details"]
@@ -755,12 +775,17 @@ elif WIDGET_SOCKET == "--catalog":
             raise SystemExit("Catalog comparison did not reach the expected endpoints or paint.")
 else:
     terminal_comparison = WIDGET_SOCKET == "--terminal-renderers"
+    compare_resize_order = not terminal_comparison and os.environ.get("SPAN_COMPARE_RESIZE_ORDER") == "1"
     if terminal_comparison:
         report["comparison"] = "Same Electron binary and SwiftShader backend, DOM or xterm WebGL"
-        targets = [(renderer, PREVIEW, renderer) for renderer in ("dom", "webgl", "webgl", "dom")]
+        targets = [(renderer, PREVIEW, renderer, False) for renderer in ("dom", "webgl", "webgl", "dom")]
     else:
         report["baseline"] = "Span 0.1.0 EL8 x86_64"
-        targets = [(name, binary, None) for name, binary in (BASE, NEXT, NEXT, BASE)]
+        pairs = [((BASE, NEXT), False), ((NEXT, BASE), False)]
+        if compare_resize_order:
+            pairs.insert(1, ((NEXT, BASE), True))
+            pairs.append(((BASE, NEXT), True))
+        targets = [(*target, None, resize_first) for pair, resize_first in pairs for target in pair]
     report["candidate_commit"] = os.environ.get("SPAN_BENCHMARK_COMMIT")
     report["process_tree_sampling"] = {
         "interval_ms": RESOURCE_INTERVAL_SECONDS * 1000,
@@ -768,8 +793,15 @@ else:
         "rss_by_role": "RSS from the same process-tree sample, grouped by process role",
         "cpu": "Process-tree CPU time including reaped children divided by wall-clock phase duration",
     }
-    for name, binary, renderer in targets:
-        report["runs"].append(benchmark(name, binary, terminal_renderer=renderer))
+    for name, binary, renderer, resize_first in targets:
+        report["runs"].append(benchmark(name, binary, terminal_renderer=renderer, resize_first=resize_first))
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
     if any(run["resize_error"] or not run["resize_visible"] or not run["scroll"] for run in report["runs"]):
         raise SystemExit("One or more interactive runs did not reach their expected resize or paint.")
+    if compare_resize_order:
+        for run in report["runs"]:
+            phases = run["resource_usage"]["scroll_resize_with_terminal"]["phases"]
+            if (run["scroll"]["samples"] != 32 or run["resize_visible"]["samples"] != 24 or
+                    run["resize_widths"][0] != run["resize_widths"][1] or
+                    any(phase["sample_count"] < 2 for phase in phases.values())):
+                raise SystemExit(f"{run['app']} {run['phase_order']} did not complete the same workload with comparable samples.")

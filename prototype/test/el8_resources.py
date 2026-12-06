@@ -155,6 +155,7 @@ class ResourceSampler:
                 phase = {"window_ms": [start, end], "sample_count": len(samples)}
                 if len(samples) >= 2:
                     phase.update(self.summarize(samples))
+                    phase["first_rss_kib"] = samples[0]["rss_kib"]
                 result["phases"][name] = phase
         return result
 

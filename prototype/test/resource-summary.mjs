@@ -33,14 +33,15 @@ if (platform === 'el8') {
     Object.entries(run.resource_usage.scroll_resize_with_terminal.phases ?? {}).map(([name, phase]) => {
       const rss = phase.rss_kib;
       const renderer = phase.rss_p95_sample?.rss_by_role_kib.renderer;
+      const growth = rss && phase.first_rss_kib !== undefined ? mib(rss.p95 - phase.first_rss_kib) : '—';
       return [index + 1, run.app, name, phase.sample_count, rss ? mib(rss.p50) : '—', rss ? mib(rss.p95) : '—',
-        renderer === undefined ? '—' : mib(renderer), phase.cpu_percent_of_one_core?.toFixed(2) ?? '—'];
+        growth, renderer === undefined ? '—' : mib(renderer), phase.cpu_percent_of_one_core?.toFixed(2) ?? '—'];
     }));
   if (phases.length) {
     console.log('\n### Resources during scrolling and resizing\n');
     printTable(['Trial', 'Build', 'Action', 'Samples', 'Tree RSS P50 (MiB)', 'Tree RSS P95 (MiB)',
-      'Renderer at tree RSS P95 (MiB)', 'Tree CPU (% of one core)'], phases);
-    console.log('Each action uses samples within its own time window. CPU covers the first to last sample in that action.');
+      'RSS P95 change from first sample (MiB)', 'Renderer at tree RSS P95 (MiB)', 'Tree CPU (% of one core)'], phases);
+    console.log('Trial rows follow the measured action order. CPU and the tree RSS change use the first sample inside each action.');
   }
   const contributions = report.runs.flatMap((run, index) => {
     const { samples, rss_p95_sample: p95 } = run.resource_usage.scroll_resize_with_terminal;
