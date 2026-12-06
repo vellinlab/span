@@ -268,7 +268,7 @@ jobs:
           cp "$source" "$saved"
           trap 'cp "$saved" "$source"; rm -f "$saved"' EXIT
           git show "$WINDOWS_CORE_BASELINE:$source" > "$source"
-          diff -u "$source" <(tail -n +3 "$saved")
+          diff -u "$source" <(git show "HEAD:$source" | tail -n +3)
           cargo +1.98.1 build --locked --release --manifest-path prototype/core/Cargo.toml
           cp prototype/core/target/release/span-workbench-core.exe "$(cygpath -u "$RUNNER_TEMP")/span-core-console.exe"
           cp "$saved" "$source"
