@@ -2876,6 +2876,7 @@ summary.extension-heading { cursor: pointer; }
 @container file-preview (max-width: 340px) {
   .canvas-tab-list { gap: 2px; }
   .canvas-tab-list button, .canvas-preview-tab { gap: 3px; padding-inline: 5px; }
+  .canvas-tab-list button[aria-pressed="false"] { min-inline-size: min(64px, 100%); }
   .canvas-toolbar[data-naming="copy"] {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
