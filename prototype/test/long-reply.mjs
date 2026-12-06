@@ -17,6 +17,8 @@ const following = process.argv.includes('--following');
 const processHistory = process.argv.includes('--process-history');
 const sameProcessHistoryLayout = processHistory && process.argv.includes('--same-process-history-layout');
 const compareHistoryObservers = processHistory && process.argv.includes('--compare-history-observers');
+const compareFollowingObservers = following && process.argv.includes('--compare-following-observers');
+const compareObservers = compareHistoryObservers || compareFollowingObservers;
 const grouped = processHistory || process.argv.includes('--grouped-history');
 const toolOutput = process.argv.includes('--tool-output');
 const reasoningFollowing = process.argv.includes('--reasoning-following');
@@ -26,7 +28,7 @@ const reasoningDetails = reasoningIndex || reasoningFollowing || process.argv.in
 const streamedReasoning = reasoningDetails || process.argv.includes('--reasoning');
 const [candidate, baseline, screenshot] = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
 const candidateCommit = process.env.SPAN_BENCHMARK_COMMIT ?? process.env.GITHUB_SHA;
-const baselineCommit = compareHistoryObservers ? candidateCommit : baseline && process.env.SPAN_BENCHMARK_BASELINE;
+const baselineCommit = compareObservers ? candidateCommit : baseline && process.env.SPAN_BENCHMARK_BASELINE;
 if (candidateCommit && baseline && !baselineCommit) {
   throw Error('A paired transcript benchmark must record the revision of its reference preview.');
 }
@@ -547,7 +549,7 @@ async function prepareInputSampling(app, page, composer, area, desktop, measureE
     for (let index = 0; index < 14; index++) {
       const interval = index % 2 ? 139 : 73;
       scheduled += interval;
-      await delay(processHistory || !measureElectronFrames ? Math.max(0, scheduled - performance.now()) : interval);
+      await delay(processHistory || following || !measureElectronFrames ? Math.max(0, scheduled - performance.now()) : interval);
       samples.push(await input(index % 2 === 0));
     }
     const frames = measureElectronFrames ? await app.evaluate(({ BrowserWindow }) => {
@@ -559,7 +561,7 @@ async function prepareInputSampling(app, page, composer, area, desktop, measureE
     assert.deepEqual(received.map(event => event.value), samples.map((_, index) => index % 2 ? 'MM' : 'MMW'));
     const desktopPaints = continuousDesktop && await desktop.request('finish');
     if (desktopPaints) assert.deepEqual(desktopPaints.edits.map(edit => edit.value), received.map(event => event.value));
-    const stages = samples.map(({ sentAt, desktopPaint }, index) => {
+    const stages = samples.map(({ sentAt, latency, desktopPaint }, index) => {
       const { receivedAt, frameRequestedAt } = received[index];
       assert.ok(Number.isFinite(frameRequestedAt), 'Each edit must reach a renderer animation frame.');
       const shownAt = desktopPaint?.shownAt ?? desktopPaints?.edits[index].shownAt;
@@ -569,6 +571,7 @@ async function prepareInputSampling(app, page, composer, area, desktop, measureE
         inputSpacingMs: index ? sentAt - samples[index - 1].sentAt : undefined,
         inputMs: receivedAt - sentAt,
         animationFrameMs: frameRequestedAt - sentAt,
+        electronMs: latency,
         desktopMs: shownAt === undefined ? undefined : shownAt - sentAt,
       };
     });
@@ -1256,12 +1259,12 @@ async function check(binary, label, trial) {
     await initialTail.waitFor();
     await tailInView();
     let sampleInput;
-    if ((baseline || compareHistoryObservers) && (linux || (windows && following) || processHistory)) {
+    if ((baseline || compareObservers) && (linux || (windows && following) || processHistory)) {
       const box = await composer.boundingBox();
       const area = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 56, height: 24 };
       if (linux && (following || grouped)) desktop = await observeDesktopDraft(app, area);
       if (windows && (following || processHistory)) desktop = await observeWindowsDraft(app, area);
-      const measureElectronFrames = !(processHistory || following) || (compareHistoryObservers && label === 'baseline');
+      const measureElectronFrames = !(processHistory || following) || (compareObservers && label === 'baseline');
       sampleInput = await prepareInputSampling(app, page, composer, area, desktop, measureElectronFrames);
     }
     await settleFrame(page);
@@ -1315,7 +1318,7 @@ async function check(binary, label, trial) {
     if (typing) assert.equal(await composer.inputValue(), 'MM');
     if (following) {
       assert.ok(mutationBatches >= 10, `Only ${mutationBatches} updates reached the viewport.`);
-      if (label === 'candidate') assert.ok(mutationBatches <= 70 && maxBatchGapMs < 350,
+      if (label === 'candidate' || compareFollowingObservers) assert.ok(mutationBatches <= 70 && maxBatchGapMs < 350,
         `Unexpected visible rendering cadence: ${mutationBatches} updates, gap ${maxBatchGapMs} ms.`);
     } else {
       const offset = await headingOffset();
@@ -1432,12 +1435,12 @@ const trials = [];
 const alternate = following || grouped || toolOutput || streamedReasoning;
 async function checkBaseline(trial) {
   // The refresh comparison uses two builds with the same UI, including its accessibility names.
-  const report = await check(compareHistoryObservers ? candidate : baseline,
+  const report = await check(compareObservers ? candidate : baseline,
     compareReasoningRefresh ? 'candidate' : 'baseline', trial);
   return { ...report, label: 'baseline' };
 }
 if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
-const compare = Boolean(baseline || compareHistoryObservers);
+const compare = Boolean(baseline || compareObservers);
 for (let trial = 0; trial < (compare ? 2 : 1); trial++) {
   if (compare && (!alternate || trial === 0)) trials.push(await checkBaseline(trial));
   trials.push(await check(candidate, 'candidate', trial));
@@ -1447,7 +1450,7 @@ const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-fo
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :
   reasoningDetails ? 'reasoning-details' : streamedReasoning ? 'reasoning' :
   compareHistoryObservers ? 'process-history-observers' : processHistory ? 'process-history' :
-  following ? 'following-reply' : undefined;
+  compareFollowingObservers ? 'following-reply-observers' : following ? 'following-reply' : undefined;
 console.log(JSON.stringify({ platform: process.platform, scenario, deviceScaleFactor, candidateCommit, baselineCommit, trials }, null, 2));
 if (compareReasoningRefresh) {
   const original = trials.filter(trial => trial.label === 'baseline');

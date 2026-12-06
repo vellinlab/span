@@ -420,6 +420,14 @@ jobs:
           node prototype/test/resource-summary.mjs windows-resize "$PWD/windows-workbench-long-reply.json" >> "$GITHUB_STEP_SUMMARY"
           node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-process-history.json" >> "$GITHUB_STEP_SUMMARY"
           node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-following-reply.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare Electron and Windows desktop paint during long replies
+        if: ${{ !cancelled() && steps.desktop_checks.outcome == 'success' }}
+        timeout-minutes: 3
+        run: |
+          node prototype/test/long-reply.mjs "$PWD/verified-preview/preview/span-preview.exe" \
+            --following --compare-following-observers > windows-workbench-following-reply-observers.json
+          node prototype/test/resource-summary.mjs windows-process-history \
+            "$PWD/windows-workbench-following-reply-observers.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the Windows portable preview
         if: >-
           ${{ !cancelled() && steps.desktop_checks.outcome == 'success' &&
@@ -453,6 +461,7 @@ jobs:
             windows-workbench-resource-isolation.json
             windows-workbench-long-reply.json
             windows-workbench-following-reply.json
+            windows-workbench-following-reply-observers.json
             windows-workbench-streaming-output.json
             windows-workbench-scroll.json
           if-no-files-found: warn
