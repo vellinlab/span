@@ -30,6 +30,7 @@ env:
   TERMINAL_COVER_BASELINE: 6d3fe55dd6c192b162eec43c4f7bdb62c3db9b20
   TERMINAL_WINDOW_BASELINE: 127feffb69fbd7a752c49b7666f3198a3c0e8cb6
   TERMINAL_COLLAPSE_BASELINE: 074cc7a5a1324fbf3840cddfd05c3d4fff1bff46
+  SPAN_WRAPPED_CODE_BASELINE: 921d69c58bac94584e858096d4316a84d1c0790e
 
 concurrency:
   group: span-web-workbench-${{ github.ref }}
@@ -120,6 +121,9 @@ jobs:
           rm -r "$artifacts/output-baseline/resources/app/dist"
           cp -a "$source_dir/prototype/dist" "$artifacts/output-baseline/resources/app/"
           printf '%s\n' "$baseline" > "$artifacts/output-baseline-commit.txt"
+      - name: Prepare the baseline for wrapped code resizing
+        if: github.head_ref == 'codex/measure-wrapped-code-layout'
+        run: bash prototype/test/build-wrapped-code-baseline.sh /tmp/span-workbench-artifacts/linux /tmp/span-workbench-artifacts/wrapped-code-baseline
       - name: Prepare the baseline renderers for streaming, startup and terminal output
         run: |
           artifacts=/tmp/span-workbench-artifacts
@@ -175,6 +179,7 @@ jobs:
           docker run --rm --shm-size=1g --cap-add SYS_ADMIN \
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             -e SPAN_BENCHMARK_COMMIT="$(git rev-parse HEAD)" \
+            -e SPAN_WRAPPED_CODE_BASELINE \
             -v "$PWD:/work:ro" -v /tmp/span-workbench-artifacts:/artifacts -w /work \
             -v "$RUNNER_TEMP/span-workbench-dnf:/var/cache/dnf" \
             almalinux:8 bash prototype/test/el8.sh
@@ -244,7 +249,7 @@ jobs:
 
   windows:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: ${{ github.head_ref == 'codex/measure-wrapped-code-layout' && 32 || 25 }}
     defaults:
       run:
         shell: bash
@@ -280,6 +285,14 @@ jobs:
           '
           cmp preview/span-preview.exe verified-preview/preview/span-preview.exe
           diff -qr preview/resources/app verified-preview/preview/resources/app
+      - name: Compare wrapped code while resizing the Windows preview
+        if: github.head_ref == 'codex/measure-wrapped-code-layout'
+        timeout-minutes: 6
+        run: |
+          bash prototype/test/build-wrapped-code-baseline.sh "$PWD/verified-preview/preview" "$PWD/wrapped-code-baseline"
+          node prototype/test/wrapped-code-layout.mjs "$PWD/verified-preview/preview/span-preview.exe" \
+            "$PWD/wrapped-code-baseline/span-preview.exe" "$PWD/windows-workbench-wrapped-code" \
+            > windows-workbench-wrapped-code.json
       - name: Verify native Codex on Windows
         id: native_codex
         if: ${{ !cancelled() && steps.package_preview.outcome == 'success' }}
@@ -435,4 +448,5 @@ jobs:
             windows-workbench-following-reply.json
             windows-workbench-streaming-output.json
             windows-workbench-scroll.json
+            windows-workbench-wrapped-code.json
           if-no-files-found: warn
