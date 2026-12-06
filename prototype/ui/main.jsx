@@ -411,11 +411,11 @@ function App() {
       ? { ...current, view: { ...current.view, ...patch }, position: documentScroll ? undefined : current.position }
       : current);
   }, [documentScope, documentTab, documentScroll, previewKind, tabPosition]);
-  const rememberPreviewScroll = useMemo(() => documentTab && !pinnedTextTab ? event => {
+  const rememberPreviewScroll = useMemo(() => documentTab && !pinnedTextTab && previewKind !== 'loading' ? event => {
     const saved = tabPosition(documentTab);
     const reader = event.currentTarget;
     if (saved) saved.reading = { top: reader.scrollTop, left: reader.scrollLeft };
-  } : undefined, [documentTab, pinnedTextTab, tabPosition]);
+  } : undefined, [documentTab, pinnedTextTab, previewKind, tabPosition]);
   function toggleCodeWrap() {
     const reader = previewReader.current;
     if (!reader) return;
@@ -446,9 +446,10 @@ function App() {
   }, [documentScope, imageScale]);
 
   useLayoutEffect(() => {
+    if (preview?.kind === 'loading') return;
     const saved = tabPosition(preview?.pinnedId);
     if (saved) saved.view = preview.view;
-  }, [preview?.pinnedId, preview?.view, tabPosition]);
+  }, [preview?.kind, preview?.pinnedId, preview?.view, tabPosition]);
 
   useLayoutEffect(() => {
     const focus = previewFocus.current;
