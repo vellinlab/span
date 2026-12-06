@@ -7,11 +7,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
+import { monitor } from './desktop-resources.mjs';
 
 const [binary, reportPath, baselineBinary, baselineCommit, coveredBaseline, coveredBaselineCommit,
   minimizedBaseline, minimizedBaselineCommit, collapsedBaseline, collapsedBaselineCommit,
   markdownBaseline, markdownBaselineCommit, reflowBaseline, reflowBaselineCommit] = process.argv.slice(2);
 const linux = process.platform === 'linux';
+const pairedReflowBinary = process.env.SPAN_TERMINAL_REFLOW_COMPARISON;
 const initialSize = [880, 640];
 const coveredSize = [800, initialSize[1]];
 const activeWindowMs = 7500;
@@ -557,7 +559,7 @@ async function watchTerminalFit(page) {
   });
 }
 
-async function reflow(page, app, screenshot, capture, terminalFit) {
+async function reflow(page, app, screenshot, capture, terminalFit, resources) {
   const column = page.locator('.timeline .reading-column');
   const screen = page.locator('.terminal-canvas .xterm-screen');
   const observation = await screen.evaluateHandle((element, staticGrid) => {
@@ -600,8 +602,12 @@ async function reflow(page, app, screenshot, capture, terminalFit) {
       const initialGrid = await screen.evaluate(element => element.offsetWidth);
       let precedingGrid = initialGrid;
       await observation.evaluate(probe => { probe.samples.length = 0; });
+      const widthChanges = resources ? 40 : 16;
+      const intervalMs = 125;
+      await resources?.start();
       const startedAt = performance.now();
-      for (let index = 0; index < 16; index++) {
+      for (let index = 0; index < widthChanges; index++) {
+        if (resources) await delay(Math.max(0, startedAt + index * intervalMs - performance.now()));
         await resize(app, page, index % 2 === 0 ? small : large);
         const grid = await page.waitForFunction(({ before, fits }) => {
           const width = document.querySelector('.terminal-canvas .xterm-screen').offsetWidth;
@@ -619,15 +625,19 @@ async function reflow(page, app, screenshot, capture, terminalFit) {
           }
         }
       }
+      if (resources) await delay(Math.max(0, startedAt + widthChanges * intervalMs - performance.now()));
       const activeMs = Math.round(performance.now() - startedAt);
+      const processTree = await resources?.stop();
+      if (processTree) assert.ok((processTree.sampleCount ?? processTree.sample_count) >= 25);
       assert.equal(precedingGrid, initialGrid);
       assert.ok(Math.abs(start.width - (await column.boundingBox()).width) <= 2);
       const samples = await observation.evaluate(probe => probe.samples);
       const lastByResize = new Map(samples.map(sample => [sample.sequence, sample]));
       if (terminalFit) assert.equal(samples.length, 0, 'The control dock must keep the initial terminal grid.');
-      else assert.ok(lastByResize.size >= 14, 'Observe both the window size and the terminal grid at most target widths.');
+      else assert.ok(lastByResize.size >= widthChanges - 2, 'Observe both the window size and the terminal grid at most target widths.');
       const ordered = [...lastByResize.values()].map(sample => sample.viewportToGridMs).sort((a, b) => a - b);
-      scenes[name] = { large, small, widthChanges: 16, activeMs, initialGrid, extraGridUpdates: samples.length - lastByResize.size,
+      scenes[name] = { large, small, widthChanges, activeMs, initialGrid, processTree,
+        extraGridUpdates: samples.length - lastByResize.size,
         samples, viewportToGridP95Ms: terminalFit ? null : ordered[Math.ceil(ordered.length * 0.95) - 1],
         before, after: await capture(`${name}-after`) };
       await terminalFit?.evaluate(fit => fit.resume());
@@ -1008,7 +1018,14 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     const startedAt = performance.now();
     const screenshot = workload === 'reflow' && saveImage
       ? reportPath.replace(/\.json$/, `-${variant}-terminal-reflow.png`) : undefined;
-    const events = await exercise[workload]?.(page, app, screenshot, capture, terminalFit) ?? {};
+    const monitorReflow = workload === 'reflow' && pairedReflowBinary;
+    const resources = monitorReflow ? await monitor(app, page) : undefined;
+    let events;
+    try {
+      events = await exercise[workload]?.(page, app, screenshot, capture, terminalFit, resources) ?? {};
+    } finally {
+      await resources?.close();
+    }
     await terminalFit?.dispose();
     await delay(Math.max(0, activeWindowMs - (performance.now() - startedAt)));
     await settle(page);
@@ -1039,7 +1056,10 @@ const report = {
   platform: process.platform, osRelease: release(), availableCpus: availableParallelism(), terminalRenderer: 'dom',
   window: initialSize, coveredWindow: coveredSize, activeWindowMs,
   baselineCommit, coveredBaselineCommit, minimizedBaselineCommit, collapsedBaselineCommit,
-  markdownBaselineCommit, reflowBaselineCommit, fileListBaselineCommit: reflowBaselineCommit,
+  markdownBaselineCommit,
+  reflowBaselineCommit: process.env.SPAN_TERMINAL_REFLOW_COMMIT || reflowBaselineCommit,
+  candidateCommit: process.env.SPAN_BENCHMARK_COMMIT ?? process.env.GITHUB_SHA,
+  fileListBaselineCommit: reflowBaselineCommit,
   trials: [], interaction: [], palettes: [], covered: [], minimized: [], collapsed: [],
 };
 const publish = () => writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
@@ -1054,7 +1074,8 @@ for (const [workload, hiddenBaseline] of [['covered', coveredBaseline], ['minimi
   }
 }
 const pairedBaselines = {
-  output: baselineBinary, scroll: markdownBaseline, revisit: markdownBaseline, reflow: reflowBaseline, files: reflowBaseline,
+  output: baselineBinary, scroll: markdownBaseline, revisit: markdownBaseline,
+  reflow: pairedReflowBinary || reflowBaseline, files: reflowBaseline,
 };
 const previousPairs = new Set();
 for (const workload of ['idle', 'output', 'scroll', 'revisit', 'files', 'reflow-static-grid', 'reflow', 'reflow',
