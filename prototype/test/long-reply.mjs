@@ -27,6 +27,9 @@ const streamedReasoning = reasoningDetails || process.argv.includes('--reasoning
 const [candidate, baseline, screenshot] = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
 const candidateCommit = process.env.SPAN_BENCHMARK_COMMIT ?? process.env.GITHUB_SHA;
 const baselineCommit = compareHistoryObservers ? candidateCommit : baseline && process.env.SPAN_BENCHMARK_BASELINE;
+if (candidateCommit && baseline && !baselineCommit) {
+  throw Error('A paired transcript benchmark must record the revision of its reference preview.');
+}
 const linux = process.platform === 'linux';
 const windows = process.platform === 'win32';
 const compareFullWindowDrag = process.argv.includes('--compare-full-window-drag');

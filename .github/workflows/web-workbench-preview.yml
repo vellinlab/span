@@ -381,8 +381,9 @@ jobs:
           SPAN_BENCHMARK_BASELINE="$FOLLOWING_REPLY_BASELINE" node prototype/test/long-reply.mjs \
             "$binary" "$PWD/following-reply-baseline/span-preview.exe" --following | tee windows-workbench-following-reply.json
           node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-grouped-history" --grouped-history
-          node prototype/test/long-reply.mjs "$binary" "$PWD/streaming-output-baseline/span-preview.exe" --tool-output | tee windows-workbench-streaming-output.json
-          SPAN_TEST_DEVICE_SCALE=1.25 node prototype/test/long-reply.mjs \
+          SPAN_BENCHMARK_BASELINE="$STREAMING_OUTPUT_BASELINE" node prototype/test/long-reply.mjs \
+            "$binary" "$PWD/streaming-output-baseline/span-preview.exe" --tool-output | tee windows-workbench-streaming-output.json
+          SPAN_TEST_DEVICE_SCALE=1.25 SPAN_BENCHMARK_BASELINE="$REASONING_BASELINE" node prototype/test/long-reply.mjs \
             "$binary" "$PWD/reasoning-baseline/span-preview.exe" "$PWD/windows-workbench-reasoning-stream-125" --reasoning \
             | tee windows-workbench-reasoning-stream-125.json || transcript_result=$?
           node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-reasoning-details" --reasoning-details \
