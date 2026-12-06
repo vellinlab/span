@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { AgentMemberList, agentStatusLabels as statusLabels, memberName } from './agent-members.jsx';
 import { transientAgentStatus } from './delegation.js';
-import { AttachmentReference, PathText, WorkspaceFileIcon } from './file-reference-name.jsx';
+import { AttachmentReference, FileReferenceName, PathText, WorkspaceFileIcon } from './file-reference-name.jsx';
 import { attachmentName } from './file-references.js';
 import { Markdown, MarkdownCache, StreamingMarkdown } from './markdown.jsx';
 import { PatchView } from './patch-view.jsx';
