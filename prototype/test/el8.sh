@@ -47,6 +47,13 @@ if [[ -x /artifacts/wrapped-code-baseline/span-preview ]]; then
         taskset -c "$wrapped_cpu" /artifacts/node prototype/test/wrapped-code-layout.mjs \
         /artifacts/linux/span-preview /artifacts/wrapped-code-baseline/span-preview /artifacts/el8-workbench-wrapped-code \
         > /artifacts/wrapped-code-layout.json || wrapped_result=$?
+elif [[ ${SPAN_WRAPPED_CODE_ONLY:-false} == true ]]; then
+    printf 'The wrapped-code baseline executable is missing.\n' >&2
+    exit 1
+fi
+if [[ ${SPAN_WRAPPED_CODE_ONLY:-false} == true ]]; then
+    if ((installed_result != 0)); then exit "$installed_result"; fi
+    exit "$wrapped_result"
 fi
 
 # Collect the packaged desktop comparison before the external Agent acceptance checks.
