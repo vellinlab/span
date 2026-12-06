@@ -15,6 +15,10 @@ on:
       - '.github/workflows/web-workbench-preview.yml'
   workflow_dispatch:
     inputs:
+      compare_resize_order:
+        description: Run both EL8 scroll and resize orders
+        type: boolean
+        default: false
       wrapped_code:
         description: Include the wrapped code resize comparison
         type: boolean
@@ -149,6 +153,7 @@ jobs:
           done
       - name: Verify on AlmaLinux 8 and compare with Span 0.1.0
         env:
+          SPAN_COMPARE_RESIZE_ORDER: ${{ inputs.compare_resize_order && '1' || '0' }}
           SPAN_WRAPPED_CODE_ONLY: ${{ inputs.wrapped_code_only || false }}
         run: |
           if [[ "$SPAN_WRAPPED_CODE_ONLY" != true ]]; then
@@ -160,6 +165,7 @@ jobs:
           docker run --rm --shm-size=1g --cap-add SYS_ADMIN \
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             -e SPAN_BENCHMARK_COMMIT="$(git rev-parse HEAD)" \
+            -e SPAN_COMPARE_RESIZE_ORDER \
             -e SPAN_WRAPPED_CODE_BASELINE -e SPAN_WRAPPED_CODE_ONLY \
             -v "$PWD:/work:ro" -v /tmp/span-workbench-artifacts:/artifacts -w /work \
             -v "$RUNNER_TEMP/span-workbench-dnf:/var/cache/dnf" \
