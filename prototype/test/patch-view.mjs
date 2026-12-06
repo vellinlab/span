@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright';
+import { verifyPreviewComposerIsolation } from './desktop-resources.mjs';
 
 const [candidate, screenshot, baseline] = process.argv.slice(2);
 const mainFile = 'prototype/ui/workbench.css';
@@ -264,17 +265,25 @@ async function check(binary, legacy, screenshot) {
     await composer.fill('/d');
     await page.getByRole('listbox', { name: '会话命令' })
       .getByRole('option', { name: '/diff 查看工作区 Git 改动', exact: true }).waitFor();
-    await composer.fill('/diff');
-    await composer.press('Enter');
     const workspaceDiff = page.getByRole('region', { name: '工作区 Git 改动' });
-    await workspaceDiff.locator('[data-tone="add"]').getByText('+新的工作区说明', { exact: true }).waitFor();
     const lastPath = workspaceDiff.getByRole('region', { name: '未跟踪文件' }).getByText('docs/空间 目录.md', { exact: true });
-    await lastPath.waitFor();
     const closeDiff = workspaceDiff.getByRole('button', { name: '关闭面板' });
-    assert.ok(await closeDiff.evaluate(button => button === document.activeElement));
-    if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace.png') });
-    assert.ok(await lastPath.evaluate(element => element.getBoundingClientRect().bottom <=
-      element.closest('.agent-panel-content').getBoundingClientRect().bottom + 1), 'Both untracked paths fit in the narrow panel');
+    await verifyPreviewComposerIsolation(page, async () => {
+      await composer.fill('/diff');
+      await composer.press('Enter');
+      await workspaceDiff.locator('[data-tone="add"]').getByText('+新的工作区说明', { exact: true }).waitFor();
+      await lastPath.waitFor();
+      assert.ok(await closeDiff.evaluate(button => button === document.activeElement));
+      if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace.png') });
+      assert.ok(await lastPath.evaluate(element => element.getBoundingClientRect().bottom <=
+        element.closest('.agent-panel-content').getBoundingClientRect().bottom + 1), 'Both untracked paths fit in the narrow panel');
+    }, {
+      label: 'workspace diff',
+      script: /\/assets\/agent-inspector-[^/]+\.js$/,
+      markers: { 'workspace diff': /className:\s*["']workspace-diff["']/ },
+      snapshot: () => workspaceDiff.getByRole('group', { name: '差异明细' })
+        .evaluate(element => [element.scrollTop, element.scrollLeft, element.textContent]),
+    });
     await closeDiff.press('Escape');
     assert.ok(await composer.evaluate(element => element === document.activeElement));
     await composer.fill('/diff turn');
