@@ -1398,7 +1398,9 @@ button.transcript-jump:is(:hover, :focus-visible) {
   }
   .composer-status:not(:empty) ~ .composer-runtime .composer-effort { display: none; }
 }
-@container conversation (max-width: 520px) {
+@container conversation (max-width: 456px) {
+  .composer { padding-inline: 9px; }
+  .composer-bar { anchor-name: --composer-toolbar; gap: 4px; }
   .composer-bar .composer-permission {
     display: grid;
     place-items: center;
@@ -1407,10 +1409,6 @@ button.transcript-jump:is(:hover, :focus-visible) {
     flex: none;
   }
   .composer-permission > :is(span, .permission-chevron) { display: none; }
-}
-@container conversation (max-width: 456px) {
-  .composer { padding-inline: 9px; }
-  .composer-bar { anchor-name: --composer-toolbar; gap: 4px; }
   .composer-runtime {
     min-width: var(--composer-control-size);
     gap: 4px;
