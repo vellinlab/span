@@ -536,6 +536,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 interaction = observers.enter_context(ResourceSampler(app.pid, chromium_roles))
                 scroll = []
                 timeouts = 0
+                scroll_start = interaction.elapsed_ms()
                 for index in range(36):
                     before = pixels()
                     start = time.monotonic()
@@ -549,6 +550,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                     if index >= 4 and changed:
                         scroll.append((time.monotonic() - start) * 1000)
                     time.sleep(.045)
+                scroll_end = interaction.elapsed_ms()
 
                 drag = []
                 geometry = []
@@ -567,6 +569,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 time.sleep(.12)
                 mouse(1, True)
                 screen.sync()
+                resize_start = interaction.elapsed_ms()
                 resize_error = None
                 try:
                     for index in range(28):
@@ -589,11 +592,13 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                                 drag.append((time.monotonic() - start) * 1000)
                         time.sleep(.045)
                 finally:
+                    resize_end = interaction.elapsed_ms()
                     mouse(1, False)
                     screen.sync()
 
                 interaction.stop()
                 end = stats(app.pid, chromium_roles, include_process_details=electron)
+                phases = (("scroll", scroll_start, scroll_end), ("resize", resize_start, resize_end))
                 record = {"app": name, "memory_kib": {key: end[key] for key in
                           ("Pss", "Rss", "Private_Dirty")}, "processes": end["processes"],
                           "by_role": end["by_role"],
@@ -602,7 +607,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                           "scroll": sample(scroll), "scroll_no_pixel_change": timeouts,
                           "resize_geometry": sample(geometry), "resize_visible": sample(drag),
                           "resize_error": resize_error,
-                          "resource_usage": {"idle": idle.report(), "scroll_resize_with_terminal": interaction.report()}}
+                          "resource_usage": {"idle": idle.report(), "scroll_resize_with_terminal": interaction.report(phases)}}
                 if electron:
                     record["process_details"] = end["process_details"]
                     _, active_terminal = terminal_memory(app.pid, browser, "--snapshot")
