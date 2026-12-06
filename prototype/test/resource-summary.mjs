@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 const [platform, path] = process.argv.slice(2);
 const report = JSON.parse(await readFile(path, 'utf8'));
 const mib = kib => (kib / 1024).toFixed(1);
+const el8RoleColumns = ['Main', 'Renderer', 'GPU', 'Network', 'Zygote', 'Remaining'].map(role => `${role} (MiB)`);
 
 function printTable(columns, rows) {
   for (const cells of [columns, columns.map(() => '---'), ...rows]) {
@@ -15,6 +16,30 @@ function memoryByRole(total, roles) {
   const known = [roles.main ?? 0, roles.renderer ?? 0, (roles.GPU ?? 0) + (roles['gpu-process'] ?? 0),
     roles['network.mojom.NetworkService'] ?? 0, roles.zygote ?? 0];
   return [...known, total - known.reduce((sum, value) => sum + value, 0)];
+}
+
+function printEl8RssRoles(trials) {
+  const rows = trials.flatMap(([label, tree], index) => {
+    const { samples, rss_p95_sample: p95 } = tree;
+    if (!p95) return [];
+    const tail = memoryByRole(p95.rss_kib, p95.rss_by_role_kib);
+    if (!samples?.length) return [[index + 1, label, 'P95', ...tail.map(mib)]];
+    const sorted = [...samples].sort((first, second) => first.rss_kib - second.rss_kib);
+    const lower = sorted[Math.floor((sorted.length - 1) / 2)];
+    const upper = sorted[Math.floor(sorted.length / 2)];
+    const lowRoles = memoryByRole(lower.rss_kib, lower.rss_by_role_kib);
+    const highRoles = memoryByRole(upper.rss_kib, upper.rss_by_role_kib);
+    const middle = lowRoles.map((value, role) => (value + highRoles[role]) / 2);
+    return [
+      [index + 1, label, 'P50', ...middle.map(mib)],
+      [index + 1, label, 'P95', ...tail.map(mib)],
+      [index + 1, label, 'P95 − P50', ...tail.map((value, role) => mib(value - middle[role]))],
+    ];
+  });
+  if (!rows.length) return;
+  console.log('\n### Process contributions to the tree RSS percentiles\n');
+  printTable(['Trial', 'Build or observer', 'Tree RSS rank', ...el8RoleColumns], rows);
+  console.log('All role contributions come from the same whole-tree ranked samples. P50 averages the middle two samples when the count is even. The difference uses the unrounded memory counts.');
 }
 
 function printWindowsWorkingSetRoles(trials) {
@@ -71,29 +96,7 @@ if (platform === 'startup') {
       'RSS P95 change from first sample (MiB)', 'Renderer at tree RSS P95 (MiB)', 'Tree CPU (% of one core)'], phases);
     console.log('Trial rows follow the measured action order. CPU and the tree RSS change use the first sample inside each action.');
   }
-  const contributions = report.runs.flatMap((run, index) => {
-    const { samples, rss_p95_sample: p95 } = run.resource_usage.scroll_resize_with_terminal;
-    if (!p95) return [];
-    const tail = memoryByRole(p95.rss_kib, p95.rss_by_role_kib);
-    if (!samples?.length) return [[index + 1, run.app, 'P95', ...tail.map(mib)]];
-    const sorted = [...samples].sort((first, second) => first.rss_kib - second.rss_kib);
-    const lower = sorted[Math.floor((sorted.length - 1) / 2)];
-    const upper = sorted[Math.floor(sorted.length / 2)];
-    const lowRoles = memoryByRole(lower.rss_kib, lower.rss_by_role_kib);
-    const highRoles = memoryByRole(upper.rss_kib, upper.rss_by_role_kib);
-    const middle = lowRoles.map((value, role) => (value + highRoles[role]) / 2);
-    return [
-      [index + 1, run.app, 'P50', ...middle.map(mib)],
-      [index + 1, run.app, 'P95', ...tail.map(mib)],
-      [index + 1, run.app, 'P95 − P50', ...tail.map((value, role) => mib(value - middle[role]))],
-    ];
-  });
-  const roleColumns = ['Main', 'Renderer', 'GPU', 'Network', 'Zygote', 'Remaining'].map(role => role + ' (MiB)');
-  if (contributions.length) {
-    console.log('\n### Process contributions to the tree RSS percentiles\n');
-    printTable(['Trial', 'Build', 'Tree RSS rank', ...roleColumns], contributions);
-    console.log('All role contributions come from the same whole-tree ranked samples. P50 averages the middle two samples when the count is even. The difference uses the unrounded memory counts.');
-  }
+  printEl8RssRoles(report.runs.map(run => [run.app, run.resource_usage.scroll_resize_with_terminal]));
   const endContributions = report.runs.flatMap((run, index) => {
     if (!run.by_role) return [];
     const pssByRole = Object.fromEntries(Object.entries(run.by_role).map(([role, memory]) => [role, memory.Pss]));
@@ -101,7 +104,7 @@ if (platform === 'startup') {
   });
   if (endContributions.length) {
     console.log('\n### Process PSS after the scroll and resize workload\n');
-    printTable(['Trial', 'Build', ...roleColumns], endContributions);
+    printTable(['Trial', 'Build', ...el8RoleColumns], endContributions);
     console.log('The end-of-workload snapshot apportions shared pages across processes. Its sampling time is independent of the RSS percentile.');
   }
 } else if (platform === 'el8-scroll') {
@@ -169,6 +172,11 @@ if (platform === 'startup') {
     return [index + 1, measured, mib(p50), mib(p95), cpuMs.toFixed(1), cpuPercent.toFixed(2), samples,
       typing.desktopCaptures, typing.p95Ms?.toFixed(2) ?? '—', typing.desktopP95Ms.toFixed(2)];
   }));
+  console.log(`${resident} sums per-process resident pages, counting shared pages for each process.`);
+  const trees = report.trials.map(({ label, processTree, typing }) =>
+    [compareObservers ? typing.observation : label, processTree]);
+  if (el8) printEl8RssRoles(trees);
+  else printWindowsWorkingSetRoles(trees.map(([label, tree], index) => [`${index + 1}. ${label}`, tree]));
   const stream = following ? '160-paragraph' : '40-command';
   console.log(`${resident} and CPU are sampled over the full ${stream} stream. Each trial times 14 edits and matches the expected desktop pixels. The Electron frame observer is enabled only for trials that show an Electron frame percentile. CPU covers the Span process tree and excludes the external desktop observer and display server.`);
 } else if (platform === 'windows-resize') {
