@@ -291,6 +291,7 @@ jobs:
           cmp preview/span-preview.exe verified-preview/preview/span-preview.exe
           diff -qr preview/resources/app verified-preview/preview/resources/app
       - name: Compare Windows startup and live input with only the service subsystem changed
+        id: windows_core_comparison
         if: ${{ !inputs.wrapped_code_only }}
         run: |
           candidate="$PWD/verified-preview/preview"
@@ -308,6 +309,15 @@ jobs:
           SPAN_BENCHMARK_BASELINE="$WINDOWS_CORE_BASELINE" node prototype/test/long-reply.mjs \
             "$candidate/span-preview.exe" "$baseline/span-preview.exe" --following \
             | tee windows-workbench-following-core-subsystem.json
+      - name: Upload Windows service comparison
+        if: ${{ !cancelled() && (steps.windows_core_comparison.outcome == 'success' || steps.windows_core_comparison.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: span-web-windows-service-comparison
+          path: |
+            windows-workbench-startup-core-subsystem.json
+            windows-workbench-following-core-subsystem.json
+          if-no-files-found: warn
       - name: Compare wrapped code while resizing the Windows preview
         id: wrapped_code
         if: inputs.wrapped_code || inputs.wrapped_code_only
@@ -489,8 +499,6 @@ jobs:
           name: span-web-windows-reports
           path: |
             windows-workbench-startup.json
-            windows-workbench-startup-core-subsystem.json
-            windows-workbench-following-core-subsystem.json
             windows-workbench-startup-baseline-commit.txt
             windows-workbench-reasoning-*.json
             windows-workbench-process-history.json
