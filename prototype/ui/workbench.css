@@ -1355,11 +1355,11 @@ button.transcript-jump:is(:hover, :focus-visible) {
 :is(.composer-runtime, .composer-context, .composer-permission)[aria-expanded="true"] { background: var(--hover); }
 .composer-runtime svg { flex: none; }
 .composer-runtime .composer-runtime-icon { display: none; }
-.composer-runtime-labels { display: flex; align-items: center; gap: inherit; }
+.composer-runtime-labels { display: flex; align-items: center; min-inline-size: 0; gap: inherit; }
 .composer-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-effort {
   flex: none;
-  max-inline-size: 40%;
+  max-inline-size: max(3em, 40%);
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--muted);
@@ -1409,7 +1409,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
     gap: 4px;
     padding-inline: 6px;
   }
-  .composer-runtime :is(.composer-runtime-chevron, .composer-effort-prefix) { display: none; }
+  .composer-runtime-chevron { display: none; }
   .composer-bar :is(.connection, .agent-menu .composer-control) {
     position: relative;
     display: grid;
