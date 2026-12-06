@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
+import { monitor } from './desktop-resources.mjs';
 import { captureWindowDesktop, dragWindowEdge } from './window-edge.mjs';
 
 const [binary, reportPath, baselineBinary, baselineCommit, coveredBaseline, coveredBaselineCommit,
@@ -23,6 +24,12 @@ const settle = page => page.evaluate(async () => {
   await new Promise(requestAnimationFrame);
   await new Promise(requestAnimationFrame);
 });
+
+async function readOutputResources(resources) {
+  const sample = await resources.stop();
+  assert.ok((sample.sampleCount ?? sample.sample_count) >= 25, 'Needs enough process-tree samples for a P95.');
+  return sample;
+}
 
 async function resize(app, page, [width, height]) {
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width, height]);
@@ -335,7 +342,7 @@ async function observeTerminalReveal(app, area) {
   }, { area: { ...marker, x: area.x + marker.x, y: area.y + marker.y }, marker, clickAt, closedAt, outputAt });
 }
 
-async function hiddenOutput(app, page, { profile, capture, variant, saveImage, workload }) {
+async function hiddenOutput(app, page, { profile, capture, variant, saveImage, workload, resources }) {
   const minimized = workload === 'minimized';
   const collapsed = workload === 'collapsed';
   const coveredByPreview = workload === 'covered';
@@ -449,9 +456,11 @@ async function hiddenOutput(app, page, { profile, capture, variant, saveImage, w
     if (!collapsed) assert.deepEqual(await dimensions(), beforeCover);
     await observation.evaluate(state => state.begin());
     const before = await capture();
+    await resources?.start();
     await writeFile(gate, '');
     await page.waitForFunction(state => state.received, observation, { polling: 50, timeout: 12_000 });
     await delay(250);
+    const processTree = resources && await readOutputResources(resources);
     const covered = await capture();
     const events = await observation.evaluate(state => state.finish());
     assert.ok(events.packets > 0);
@@ -514,7 +523,7 @@ async function hiddenOutput(app, page, { profile, capture, variant, saveImage, w
     }
     await terminalLine(page, linux ? `printf '%s_%s\\n' span_covered still_open` : 'echo span_covered_still_open', 'span_covered_still_open');
     assert.equal(await observation.evaluate(state => state.finish().generations), 1);
-    return { variant, events, before, covered, revealDomMs, revealStages, resizeWhileCovered };
+    return { variant, events, before, covered, processTree, revealDomMs, revealStages, resizeWhileCovered };
   } finally {
     await observation.evaluate(state => state.stop());
     await observation.dispose();
@@ -938,6 +947,7 @@ async function traceReflowMemory(app, page, cdp, pid, openTerminal, variant) {
 async function trial(workload, variant, executable, recordEcho, saveImage) {
   const profile = await mkdtemp(join(tmpdir(), 'span-resource-'));
   let app;
+  let resources;
   let interactionWatchdog;
   try {
     app = await electron.launch({ executablePath: executable,
@@ -992,8 +1002,9 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     const beforeOpen = await capture();
     const terminalFit = workload === 'reflow-static-grid' ? await watchTerminalFit(page) : undefined;
     await openTerminal();
+    if (workload === 'collapsed' || workload === 'output') resources = await monitor(app, page);
     if (workload === 'covered' || workload === 'minimized' || workload === 'collapsed') {
-      return await hiddenOutput(app, page, { profile, capture, variant, saveImage, workload });
+      return await hiddenOutput(app, page, { profile, capture, variant, saveImage, workload, resources });
     }
     await terminalLine(page, linux ? `printf '%s_%s\\n' resources ready` : 'echo resources_ready', 'resources_ready');
     if (terminalFit) {
@@ -1005,6 +1016,7 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     assert.ok(beforeWorkload.terminalElements > 0);
     const sampleAllocations = workload === 'scroll' && Boolean(markdownBaseline);
     if (sampleAllocations) await cdp.send('HeapProfiler.startSampling', allocationSampling);
+    await resources?.start();
     const startedAt = performance.now();
     const screenshot = workload === 'reflow' && saveImage
       ? reportPath.replace(/\.json$/, `-${variant}-terminal-reflow.png`) : undefined;
@@ -1013,6 +1025,7 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     await delay(Math.max(0, activeWindowMs - (performance.now() - startedAt)));
     await settle(page);
     const activeMs = Math.round(performance.now() - startedAt);
+    const processTree = resources && await readOutputResources(resources);
     const sampledAllocatedBytes = sampleAllocations ? await sampledAllocations(cdp) : undefined;
     const active = await capture();
     await page.getByRole('button', { name: '关闭终端' }).click();
@@ -1024,10 +1037,14 @@ async function trial(workload, variant, executable, recordEcho, saveImage) {
     const settled = await capture();
     await cdp.send('HeapProfiler.collectGarbage');
     const diagnosticGc = await capture();
-    return { workload, variant, events, activeMs, sampledAllocatedBytes, beforeOpen, beforeWorkload, active, closed, settled, diagnosticGc };
+    return { workload, variant, events, activeMs, processTree, sampledAllocatedBytes, beforeOpen, beforeWorkload, active, closed, settled, diagnosticGc };
   } finally {
     try {
-      await app?.close();
+      try {
+        await resources?.close();
+      } finally {
+        await app?.close();
+      }
     } finally {
       clearTimeout(interactionWatchdog);
       await rm(profile, { recursive: true, force: true, maxRetries: 3 });
@@ -1039,7 +1056,7 @@ const report = {
   platform: process.platform, osRelease: release(), availableCpus: availableParallelism(), terminalRenderer: 'dom',
   window: initialSize, coveredWindow: coveredSize, activeWindowMs,
   baselineCommit, coveredBaselineCommit, minimizedBaselineCommit, collapsedBaselineCommit,
-  outputBaselineCommit: collapsedBaselineCommit,
+  outputBaselineCommit: collapsedBaselineCommit, candidateCommit: process.env.SPAN_BENCHMARK_COMMIT ?? process.env.GITHUB_SHA,
   markdownBaselineCommit, reflowBaselineCommit, fileListBaselineCommit: reflowBaselineCommit,
   trials: [], interaction: [], palettes: [], covered: [], minimized: [], collapsed: [],
 };
