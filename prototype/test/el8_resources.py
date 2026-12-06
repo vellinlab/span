@@ -137,6 +137,8 @@ class ResourceSampler:
         self.thread.join()
 
     def elapsed_ms(self):
+        if self.error is not None:
+            raise self.error
         return (time.monotonic() - self.started) * 1000
 
     def report(self, phases=()):
@@ -153,6 +155,7 @@ class ResourceSampler:
                 phase = {"window_ms": [start, end], "sample_count": len(samples)}
                 if len(samples) >= 2:
                     phase.update(self.summarize(samples))
+                    phase["first_rss_kib"] = samples[0]["rss_kib"]
                 result["phases"][name] = phase
         return result
 
