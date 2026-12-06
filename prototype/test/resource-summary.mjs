@@ -150,12 +150,13 @@ if (platform === 'startup') {
   const compareObservers = report.scenario === 'process-history-observers';
   const following = report.scenario === 'following-reply';
   const scene = following ? 'typing while following a long reply' : 'typing while a long conversation receives tool updates';
+  const preview = report.candidateCommit ?? process.env.GITHUB_SHA;
+  const baseline = report.baselineCommit ?? (following ? process.env.FOLLOWING_REPLY_BASELINE : process.env.PROCESS_HISTORY_BASELINE);
   console.log(`## ${desktop} ${scene}\n`);
   if (compareObservers) {
-    console.log(`${runner}. Each trial uses preview \`${process.env.GITHUB_SHA}\`.\n`);
+    console.log(`${runner}. ${preview ? `Each trial uses preview \`${preview}\`.` : 'Each trial uses the same preview.'}\n`);
   } else {
-    const baseline = following ? process.env.FOLLOWING_REPLY_BASELINE : process.env.PROCESS_HISTORY_BASELINE;
-    console.log(`${runner}. Preview \`${process.env.GITHUB_SHA}\`, baseline \`${baseline}\`.\n`);
+    console.log(`${runner}. Preview ${preview ? `\`${preview}\`` : 'revision unavailable'}, baseline ${baseline ? `\`${baseline}\`` : 'revision unavailable'}.\n`);
   }
   printTable(['Trial', compareObservers ? 'Observer' : 'Build', `${resident} P50 (MiB)`, `${resident} P95 (MiB)`, 'Tree CPU (ms)',
     'CPU (% of one core)', `${resident} samples`, 'Desktop captures', 'Electron frame P95 (ms)', 'Desktop paint P95 (ms)'],
@@ -183,6 +184,7 @@ if (platform === 'startup') {
       finalMove.desktopMs.p95, finalMove.desktopMs.max];
   });
   console.log('## Windows native window resize\n');
+  if (report.candidateCommit) console.log(`Preview \`${report.candidateCommit}\`.\n`);
   printTable(['Scene', 'Final viewport width (CSS px)', 'Live drags', 'Desktop captures', 'Correct frames before release', 'Native client width P95 (ms)',
     'Renderer viewport P95 (ms)', 'Exact desktop paint P95 (ms)', 'Slowest exact desktop paint (ms)'], rows);
   console.log('Full-window dragging is enabled for the measurements. Intervals start at the final mouse movement. Each drag holds the mouse for 250 ms and reaches the calibrated native client width and desktop pixels. See the Windows verification reports for individual samples.');

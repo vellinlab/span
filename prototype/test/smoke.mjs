@@ -4617,6 +4617,39 @@ try {
   await reviewFile.press('Enter');
   await preview.getByRole('heading', { name: '窗口布局复核' }).waitFor();
   await checkPreviewHeader();
+  const permissionInSplitView = () => quickPermissions.evaluate(button => {
+    const label = button.querySelector('span');
+    const conversation = button.closest('.conversation').clientWidth;
+    const toolbar = button.closest('.composer-bar');
+    const bounds = toolbar.getBoundingClientRect();
+    const controls = [...toolbar.querySelectorAll('button')].filter(control => control.getClientRects().length);
+    return {
+      conversation,
+      labelVisible: label.clientWidth > 0 && label.scrollWidth <= label.clientWidth &&
+        label.textContent === button.getAttribute('aria-description'),
+      controlsFit: controls.every(control => {
+        const box = control.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return box.left >= bounds.left && box.right <= bounds.right + 1 && control.contains(hit);
+      }),
+    };
+  });
+  const splitPermission = await permissionInSplitView();
+  assert.ok(splitPermission.conversation > 456 && splitPermission.conversation <= 520 &&
+    splitPermission.labelVisible && splitPermission.controlsFit,
+    `A mid-width split keeps the current permission readable and the toolbar reachable: ${JSON.stringify(splitPermission)}`);
+  if (screenshot) {
+    const oldPermissionLayout = await page.addStyleTag({ content: `
+      .composer-bar .composer-permission { display: grid; place-items: center; inline-size: 28px; padding: 0; flex: none; }
+      .composer-permission > :is(span, .permission-chevron) { display: none; }
+    ` });
+    try {
+      assert.equal((await permissionInSplitView()).labelVisible, false);
+      await captureZoomedWindow(page, '-composer-permission-label-before');
+    } finally {
+      await oldPermissionLayout.evaluate(element => element.remove());
+    }
+  }
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-file-location-wide.png') });
 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 840));

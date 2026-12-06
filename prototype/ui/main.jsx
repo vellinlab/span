@@ -1555,7 +1555,7 @@ function App() {
                   </button>
                   <span className="composer-status" role="status"
                     data-reasoning-feedback={reasoningFeedback ? '' : undefined}>{composerStatus}</span>
-                  {connection === 'ready' && (api?.accountQuota || contextUsed !== undefined || contextLimit !== undefined) &&
+                  {connection === 'ready' && (api?.reportsContextUsage || contextUsed !== undefined || contextLimit !== undefined) &&
                     <ComposerContext usedPercent={contextUsedPercent} expanded={panel?.usageScope === 'context'} onSelect={onAgentMenuSelect} />}
                   {connection === 'ready' && <ComposerRuntime models={work.models}
                     options={work.options} expanded={panel?.kind === 'compute'} onSelect={onAgentMenuSelect} />}

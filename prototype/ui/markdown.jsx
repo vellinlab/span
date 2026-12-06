@@ -1,4 +1,5 @@
 import { createContext, lazy, memo, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { longReplyLength, streamRefreshMs } from './timeline.js';
 
 let markdownModule;
 let markdownViews;
@@ -34,7 +35,6 @@ export const Markdown = memo(function Markdown({ text, streaming = false }) {
     : <div className="prose markdown-pending" aria-busy="true" />;
 });
 
-const longReplyRefreshMs = 80;
 const tailObservers = new WeakMap();
 
 function observeTailInViewport(root, tail, setNear) {
@@ -67,12 +67,12 @@ export const StreamingMarkdown = memo(function StreamingMarkdown({ text, streami
   const wasVisible = useRef(true);
   const [tailNear, setTailNear] = useState(true);
   const [released, setReleased] = useState(-Infinity);
-  const observeTail = streaming && text.length >= 4096;
+  const observeTail = streaming && text.length >= longReplyLength;
   const visible = following || tailNear;
   const previous = committed.current;
   const appended = observeTail && text !== previous.text && text.startsWith(previous.text);
   const delayAppend = appended && visible && wasVisible.current && released !== previous.time &&
-    performance.now() - previous.time < longReplyRefreshMs;
+    performance.now() - previous.time < streamRefreshMs;
   // Corrections, newly visible tails and completed replies bypass the timer.
   const displayed = appended && (!visible || delayAppend) ? previous.text : text;
 
@@ -85,7 +85,7 @@ export const StreamingMarkdown = memo(function StreamingMarkdown({ text, streami
   useEffect(() => {
     if (!delayAppend) return;
     const { time } = previous;
-    const timer = setTimeout(() => setReleased(time), Math.max(0, time + longReplyRefreshMs - performance.now()));
+    const timer = setTimeout(() => setReleased(time), Math.max(0, time + streamRefreshMs - performance.now()));
     return () => clearTimeout(timer);
   }, [delayAppend, previous]);
   useEffect(() => {
