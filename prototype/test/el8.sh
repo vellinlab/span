@@ -111,12 +111,13 @@ set -e
 if ((acp_result != 0)); then
     printf 'EL8 ACP acceptance exited with %s. Continuing desktop measurements.\n' "$acp_result" >&2
 fi
+# Large JSON reports go straight to the artifact files to avoid Docker log backpressure.
 pressure_cpu="$(python3.9 -c 'import os; print(min(os.sched_getaffinity(0)))')"
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/startup-loading.mjs \
     /artifacts/linux/span-preview /artifacts/startup-loading-baseline/span-preview /artifacts/el8-workbench-startup.png \
-    | tee /artifacts/startup-loading.json
+    > /artifacts/startup-loading.json
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/terminal-pressure.mjs /artifacts/linux/resources/app/bin/span-workbench-core \
-    /artifacts/span-workbench-pty-baseline | tee /artifacts/terminal-pressure.json
+    /artifacts/span-workbench-pty-baseline > /artifacts/terminal-pressure.json
 resource_result=0
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/resource-isolation.mjs \
     /artifacts/linux/span-preview /artifacts/resource-isolation.json \
@@ -132,48 +133,48 @@ result=0
 SPAN_TEST_SSH_ALIAS= /artifacts/node prototype/test/smoke.mjs /artifacts/linux/span-preview /artifacts/el8-workbench-local.png webgl || result=$?
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/covered-transcript.mjs \
     /artifacts/linux/span-preview /artifacts/covered-baseline/span-preview \
-    /artifacts/hidden-timeline-baseline/span-preview /artifacts/el8-workbench-preview-switch | tee /artifacts/covered-transcript.json
+    /artifacts/hidden-timeline-baseline/span-preview /artifacts/el8-workbench-preview-switch > /artifacts/covered-transcript.json
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
-    /artifacts/linux/span-preview /artifacts/long-reply-baseline/span-preview /artifacts/el8-long-reply | tee /artifacts/long-reply.json
+    /artifacts/linux/span-preview /artifacts/long-reply-baseline/span-preview /artifacts/el8-long-reply > /artifacts/long-reply.json
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
-    /artifacts/linux/span-preview /artifacts/following-reply-baseline/span-preview --following | tee /artifacts/following-reply.json
+    /artifacts/linux/span-preview /artifacts/following-reply-baseline/span-preview --following > /artifacts/following-reply.json
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/grouped-history-baseline/span-preview /artifacts/el8-grouped-history \
-    --grouped-history | tee /artifacts/grouped-history.json
+    --grouped-history > /artifacts/grouped-history.json
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/patch-view.mjs \
-    /artifacts/linux/span-preview /artifacts/el8-workbench-patch.png /artifacts/covered-baseline/span-preview | tee /artifacts/patch-view.json
+    /artifacts/linux/span-preview /artifacts/el8-workbench-patch.png /artifacts/covered-baseline/span-preview > /artifacts/patch-view.json
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/output-view.mjs \
-    /artifacts/linux/span-preview /artifacts/el8-workbench-output.png /artifacts/output-baseline/span-preview | tee /artifacts/output-view.json
+    /artifacts/linux/span-preview /artifacts/el8-workbench-output.png /artifacts/output-baseline/span-preview > /artifacts/output-view.json
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/streaming-output-baseline/span-preview /artifacts/el8-streaming-tool-output \
-    --tool-output | tee /artifacts/streaming-output.json
+    --tool-output > /artifacts/streaming-output.json
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/reasoning-baseline/span-preview /artifacts/el8-reasoning-stream \
-    --reasoning | tee /artifacts/reasoning.json || result=$?
+    --reasoning > /artifacts/reasoning.json || result=$?
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/reasoning-details-baseline/span-preview /artifacts/el8-reasoning-details \
-    --reasoning-details | tee /artifacts/reasoning-details.json || result=$?
+    --reasoning-details > /artifacts/reasoning-details.json || result=$?
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/reasoning-following-baseline/span-preview /artifacts/el8-reasoning-following \
-    --reasoning-following | tee /artifacts/reasoning-following.json || result=$?
+    --reasoning-following > /artifacts/reasoning-following.json || result=$?
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/reasoning-index-baseline/span-preview /artifacts/el8-reasoning-index \
-    --reasoning-index | tee /artifacts/reasoning-index.json || result=$?
+    --reasoning-index > /artifacts/reasoning-index.json || result=$?
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/reasoning-refresh-baseline/span-preview \
-    --compare-reasoning-refresh | tee /artifacts/reasoning-refresh.json || result=$?
+    --compare-reasoning-refresh > /artifacts/reasoning-refresh.json || result=$?
 SPAN_INPUT_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/long-reply.mjs \
     /artifacts/linux/span-preview /artifacts/process-history-baseline/span-preview /artifacts/el8-process-history \
-    --process-history --same-process-history-layout | tee /artifacts/process-history.json || result=$?
+    --process-history --same-process-history-layout > /artifacts/process-history.json || result=$?
 if ((result == 0 && acp_result == 0)); then
     tar -czf /artifacts/span-web-el8-x86_64.tar.gz -C /artifacts linux
 fi
