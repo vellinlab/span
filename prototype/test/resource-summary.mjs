@@ -173,6 +173,15 @@ if (platform === 'startup') {
   }));
   const stream = parkedOutput ? '72-fragment command-output' : following ? '160-paragraph' : '40-command';
   console.log(`${resident} and CPU are sampled over the full ${stream} stream. Each trial times 14 edits and matches the expected desktop pixels. The Electron frame observer is enabled only for trials that show an Electron frame percentile. CPU covers the Span process tree and excludes the external desktop observer and display server.`);
+  if (parkedOutput && el8) {
+    console.log('\n### EL8 RSS before and during the output stream\n');
+    printTable(['Trial', 'Build', 'First tree sample (MiB)', 'Tree P95 minus first sample (MiB)',
+      'Renderer PSS before stream (MiB)', 'Renderer PSS after stream (MiB)'],
+    report.trials.map(({ label, processTree, startPssKiB, endPssKiB }, index) => {
+      const initial = processTree.samples[0].rss_kib;
+      return [index + 1, label, mib(initial), mib(processTree.rss_kib.p95 - initial), mib(startPssKiB), mib(endPssKiB)];
+    }));
+  }
 } else if (platform === 'markdown-revisit') {
   const trials = report.trials.filter(trial => trial.workload === 'revisit' && trial.processTree);
   if (!trials.length) process.exit(0);
