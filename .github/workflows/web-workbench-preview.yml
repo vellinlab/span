@@ -50,8 +50,8 @@ env:
 
 concurrency:
   group: span-web-workbench-${{ github.ref }}
-  # Let an in-progress preview finish packaging as new commits queue behind it.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/prototype/web-workbench' }}
+  # Keep the in-progress EL8 samples when queueing another terminal comparison.
+  cancel-in-progress: false
 
 jobs:
   el8:
