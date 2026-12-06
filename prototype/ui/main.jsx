@@ -411,11 +411,11 @@ function App() {
       ? { ...current, view: { ...current.view, ...patch }, position: documentScroll ? undefined : current.position }
       : current);
   }, [documentScope, documentTab, documentScroll, previewKind, tabPosition]);
-  const rememberPreviewScroll = useMemo(() => documentTab && !pinnedTextTab ? event => {
+  const rememberPreviewScroll = useMemo(() => documentTab && !pinnedTextTab && previewKind !== 'loading' ? event => {
     const saved = tabPosition(documentTab);
     const reader = event.currentTarget;
     if (saved) saved.reading = { top: reader.scrollTop, left: reader.scrollLeft };
-  } : undefined, [documentTab, pinnedTextTab, tabPosition]);
+  } : undefined, [documentTab, pinnedTextTab, previewKind, tabPosition]);
   function toggleCodeWrap() {
     const reader = previewReader.current;
     if (!reader) return;
@@ -446,9 +446,10 @@ function App() {
   }, [documentScope, imageScale]);
 
   useLayoutEffect(() => {
+    if (preview?.kind === 'loading') return;
     const saved = tabPosition(preview?.pinnedId);
     if (saved) saved.view = preview.view;
-  }, [preview?.pinnedId, preview?.view, tabPosition]);
+  }, [preview?.kind, preview?.pinnedId, preview?.view, tabPosition]);
 
   useLayoutEffect(() => {
     const focus = previewFocus.current;
@@ -491,6 +492,9 @@ function App() {
     pendingPreview.current = undefined;
     clearTimeout(request.feedbackTimer);
     if (request.showingFeedback) setOpeningFile(null);
+    if (request.keepPane) {
+      setPreview(value => value?.kind === 'loading' && value.scope === request.scope ? null : value);
+    }
   }, []);
 
   const nextPreviewScope = useCallback(() => {
@@ -502,17 +506,23 @@ function App() {
     return ++previewScope.current;
   }, [finishPreviewRead]);
 
-  const loadPreview = useCallback(async (read, path, { attachment = false, root, focus = false, pinned } = {}) => {
+  const loadPreview = useCallback(async (read, path, { attachment = false, root, focus = false, pinned, keepPane } = {}) => {
     const trigger = document.activeElement === document.body ? null : document.activeElement;
     const pending = pendingPreview.current;
+    const showLoading = request => {
+      request.keepPane = true;
+      setPreview({ kind: 'loading', root, path, pinnedId: pinned, scope: request.scope });
+    };
     if (root && !attachment && pending?.root === root && !pending.attachment && pending.path === path && pending.pinned === pinned) {
       pending.trigger = trigger;
       pending.focus = focus;
+      if (keepPane) showLoading(pending);
       return;
     }
     const scope = nextPreviewScope();
     const request = { scope, root, path, pinned, attachment, trigger, focus };
     pendingPreview.current = request;
+    if (keepPane) showLoading(request);
     if (root && tab === 'files') {
       request.feedbackTimer = setTimeout(() => {
         request.showingFeedback = true;
@@ -555,11 +565,11 @@ function App() {
   }, [nextPreviewScope, rememberPinnedPreviewPosition]);
 
   const lookupCanvas = canvas.lookup;
-  const readPreview = useCallback((cwd, path, focus = false) => {
+  const readPreview = useCallback((cwd, path, focus = false, keepPane = false) => {
     const tab = lookupCanvas(cwd, path);
     if (tab && !tab.readOnly) showCanvas(tab);
     else loadPreview(previewScope => window.span.request('files.preview', { cwd, path, bytes: true, previewScope }),
-      path, { root: cwd, focus, pinned: tab?.id });
+      path, { root: cwd, focus, pinned: tab?.id, keepPane });
   }, [lookupCanvas, showCanvas, loadPreview]);
   const selectCanvasTab = useCallback(tab => {
     if (tab.id === previewTabId && !preview?.parked) return;
@@ -833,14 +843,11 @@ function App() {
       return;
     }
     if (previewTabId) canvas.remove(previewTabId);
-    const next = workspaceCanvases.findLast(tab => tab.id !== previewTabId);
-    if (next) {
-      if (next.readOnly) {
-        rememberBeforePreviewResize.current?.();
-        setPreview(null);
-      }
-      selectCanvasTab(next);
-    } else dismissPreview('trigger');
+    const index = workspaceCanvases.findIndex(tab => tab.id === previewTabId);
+    const next = index < 0 ? workspaceCanvases.at(-1) : workspaceCanvases[index + 1] ?? workspaceCanvases[index - 1];
+    if (next?.readOnly) readPreview(next.root, next.path, true, true);
+    else if (next) selectCanvasTab(next);
+    else dismissPreview('trigger');
   }
 
   function pinPreview() {
@@ -1629,6 +1636,7 @@ function App() {
               update={canvas.update} save={canvas.save} parked={Boolean(preview.parked)}
               cancelClose={closingCanvas ? () => canvas.setClosePrompt(null) : undefined}
               discard={closingCanvas ? () => closePreview(true) : undefined} />
+              : preview.kind === 'loading' ? <p className="preview-resuming" role="status">正在打开文件…</p>
               : preview.kind === 'image' ? preview.imageError ? <p role="status">无法显示这张图片。</p>
               : !preview.parked && <PreviewImage name={preview.path} blob={preview.blob} scale={imageScale}
                 onLoad={onPreviewImageLoad} onError={onPreviewImageError} />

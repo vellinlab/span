@@ -2112,11 +2112,45 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.keyboard.press('Enter');
   await tabPicker.waitFor({ state: 'hidden' });
   await platformHeading('Windows').waitFor();
-  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await preview.getByRole('button', { name: '新建画布', exact: true }).click();
+  await editor.waitFor();
+  await matchingTab(canvasTabs, 'Windows').press('Enter');
+  await platformHeading('Windows').waitFor();
+  const paneWidths = () => preview.evaluate(pane => [pane.clientWidth, pane.previousElementSibling.clientWidth]);
+  const widthsBeforeClose = await paneWidths();
+  await app.evaluate(({ BrowserWindow, ipcMain }, { cwd, path }) => {
+    const { ipc } = BrowserWindow.getAllWindows()[0].webContents;
+    const channel = 'span:request';
+    const forward = ipcMain._invokeHandlers.get(channel);
+    if (!forward) throw new Error('The workbench request handler is unavailable');
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    ipc.handle(channel, async (event, method, params) => {
+      if (method === 'files.preview' && params?.cwd === cwd && params.path === path) await gate;
+      return forward(event, method, params);
+    });
+    globalThis.spanReleaseCanvasFile = () => {
+      ipc.removeHandler(channel);
+      release();
+      delete globalThis.spanReleaseCanvasFile;
+    };
+  }, { cwd: workspace, path: `${deliveryFolder}/EL8/${sharedName}` });
+  try {
+    await preview.getByRole('button', { name: '关闭预览', exact: true }).press('Enter');
+    await preview.getByText('正在打开文件…', { exact: true }).waitFor();
+    assert.equal(await canvasTabs.getByRole('button', { name: sharedName, exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await paneWidths(), widthsBeforeClose, 'Closing a tab must keep both panes at their current widths while the adjacent file loads.');
+    await captureZoomed('-workspace-canvas-close-loading-125');
+  } finally {
+    await app.evaluate(() => globalThis.spanReleaseCanvasFile());
+  }
   await platformHeading('EL8').waitFor();
+  assert.deepEqual(await paneWidths(), widthsBeforeClose);
   assert.equal(await canvasTabs.getByRole('button', { name: sharedName, exact: true }).count(), 1);
   await grip.dblclick();
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await editor.waitFor();
+  await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   await preview.waitFor({ state: 'detached' });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, windowWidth);
