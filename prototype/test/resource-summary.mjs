@@ -105,6 +105,17 @@ if (platform === 'el8') {
   }));
   const stream = following ? '160-paragraph' : toolOutput ? '320-fragment' : '40-command';
   console.log(`${resident} and CPU are sampled over the full ${stream} stream. Each trial times 14 edits and matches the expected desktop pixels. The Electron frame observer is enabled only for trials that show an Electron frame percentile. CPU covers the Span process tree and excludes the external desktop observer and display server.`);
+  if (toolOutput && report.trials.every(trial => trial.idleTyping)) {
+    console.log('\n### Draft typing with active and idle output\n');
+    printTable(['Trial', 'Build', 'Input phase offset (ms)', 'Active desktop P95 (ms)',
+      'Output line at slowest active edit', 'Idle desktop P95 (ms)'],
+    report.trials.map(({ label, typing, idleTyping, phaseOffsetMs }, index) => {
+      const slowest = typing.stages.find(stage => stage.desktopMs === typing.desktopP95Ms);
+      return [index + 1, label, phaseOffsetMs, typing.desktopP95Ms.toFixed(2), slowest.outputLine,
+        idleTyping.desktopP95Ms.toFixed(2)];
+    }));
+    console.log('Active edits cross the checkpoint at line 20258. Idle edits use the same open output and draft after all 320 fragments arrive.');
+  }
 } else if (platform === 'windows-resize') {
   const scenes = [['reflow', 'Line wrapping'], ['centered', 'Fixed-width recentering']];
   const measurements = report.trials.flatMap(({ windowResize }) => scenes.map(([key, label]) => {
