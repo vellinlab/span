@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { previewPosition, previewScrollPosition, restorePreviewPosition } from './text-file.jsx';
 
 const storageKey = 'span.preview.share';
@@ -20,7 +20,7 @@ function reflowingContent(body) {
   return body?.matches('.prose:not(.markdown-pending, :empty)') ? body : null;
 }
 
-export function PreviewGrip({ hidden }) {
+export const PreviewGrip = memo(function PreviewGrip({ hidden }) {
   const grip = useRef(null);
   const drag = useRef(null);
   const reading = useRef(null);
@@ -182,4 +182,4 @@ export function PreviewGrip({ hidden }) {
       event.preventDefault();
       apply(sizes[event.key], true);
     }} />;
-}
+});
