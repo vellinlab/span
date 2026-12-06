@@ -655,6 +655,7 @@ function createCodex(backend, { generation, cwd, location, onEvent }) {
           return normalizeGoal((await request('thread/goal/set', params)).goal);
         },
       },
+      reportsContextUsage: true,
       accountQuota: {
         async read() {
           const revision = quotaPlanRevision;
