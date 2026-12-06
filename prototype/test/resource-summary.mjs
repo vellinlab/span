@@ -29,6 +29,19 @@ if (platform === 'el8') {
       run.scroll.p95_ms, run.resize_visible.p95_ms];
   }));
   console.log('RSS sums per-process resident pages, counting shared pages for each process. Scroll and resize timing ends at the first observed pixel change. See the EL8 verification reports for raw samples.');
+  const phases = report.runs.flatMap((run, index) =>
+    Object.entries(run.resource_usage.scroll_resize_with_terminal.phases ?? {}).map(([name, phase]) => {
+      const rss = phase.rss_kib;
+      const renderer = phase.rss_p95_sample?.rss_by_role_kib.renderer;
+      return [index + 1, run.app, name, phase.sample_count, rss ? mib(rss.p50) : '—', rss ? mib(rss.p95) : '—',
+        renderer === undefined ? '—' : mib(renderer), phase.cpu_percent_of_one_core?.toFixed(2) ?? '—'];
+    }));
+  if (phases.length) {
+    console.log('\n### Resources during scrolling and resizing\n');
+    printTable(['Trial', 'Build', 'Action', 'Samples', 'Tree RSS P50 (MiB)', 'Tree RSS P95 (MiB)',
+      'Renderer at tree RSS P95 (MiB)', 'Tree CPU (% of one core)'], phases);
+    console.log('Each action uses samples within its own time window. CPU covers the first to last sample in that action.');
+  }
   const contributions = report.runs.flatMap((run, index) => {
     const { samples, rss_p95_sample: p95 } = run.resource_usage.scroll_resize_with_terminal;
     if (!p95) return [];

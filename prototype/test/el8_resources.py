@@ -86,8 +86,8 @@ class ResourceSampler:
     def collect(self):
         try:
             os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
-            started = time.monotonic()
-            next_sample = started
+            self.started = time.monotonic()
+            next_sample = self.started
             roles = {}
             while True:
                 stopping = self.stopping.is_set()
@@ -109,7 +109,7 @@ class ResourceSampler:
                 # Include CPU time of already-reaped children, such as terminal commands.
                 ticks = sum(sum(map(int, fields[11:15])) for fields in processes.values())
                 self.samples.append({
-                    "elapsed_ms": round((timestamp - started) * 1000, 2),
+                    "elapsed_ms": round((timestamp - self.started) * 1000, 2),
                     "rss_kib": sum(rss_by_role.values()),
                     "rss_by_role_kib": rss_by_role,
                     "cpu_ms": 1000 * ticks / CLOCK_TICKS,
@@ -136,15 +136,32 @@ class ResourceSampler:
         self.stopping.set()
         self.thread.join()
 
-    def report(self):
+    def elapsed_ms(self):
+        return (time.monotonic() - self.started) * 1000
+
+    def report(self, phases=()):
         if self.error is not None:
             raise self.error
         if len(self.samples) < 20:
             raise RuntimeError(f"Too few process-tree samples: {len(self.samples)}")
-        ordered = sorted(self.samples, key=lambda sample: sample["rss_kib"])
+        result = {**self.summarize(self.samples), "samples": self.samples}
+        if phases:
+            result["phases"] = {}
+            for name, start, end in phases:
+                start, end = round(start, 2), round(end, 2)
+                samples = [sample for sample in self.samples if start <= sample["elapsed_ms"] < end]
+                phase = {"window_ms": [start, end], "sample_count": len(samples)}
+                if len(samples) >= 2:
+                    phase.update(self.summarize(samples))
+                result["phases"][name] = phase
+        return result
+
+    @staticmethod
+    def summarize(samples):
+        ordered = sorted(samples, key=lambda sample: sample["rss_kib"])
         rss = [sample["rss_kib"] for sample in ordered]
         p95 = ordered[math.ceil(.95 * len(ordered)) - 1]
-        first, last = self.samples[0], self.samples[-1]
+        first, last = samples[0], samples[-1]
         elapsed = last["elapsed_ms"] - first["elapsed_ms"]
         cpu = last["cpu_ms"] - first["cpu_ms"]
         if elapsed <= 0 or cpu < 0:
@@ -156,7 +173,6 @@ class ResourceSampler:
             "rss_kib": {"p50": statistics.median(rss), "p95": p95["rss_kib"]},
             "rss_p95_sample": p95,
             "sample_count": len(rss),
-            "samples": self.samples,
         }
 
 
