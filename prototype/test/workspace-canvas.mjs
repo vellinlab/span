@@ -741,9 +741,17 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(compactWordRows.outsideMargin, '12px', 'Document paragraphs retain their normal spacing.');
   await wordReader.press('Tab');
   assert.ok(await wordTable.evaluate(scroll => document.activeElement === scroll && scroll.matches(':focus-visible')));
+  const wordColumns = () => wordTable.evaluate(scroll => {
+    const [first, second] = scroll.querySelector('tr').cells;
+    return [first, second].map(cell => cell.getBoundingClientRect().left);
+  });
+  const [firstColumnStart, secondColumnStart] = await wordColumns();
   for (let index = 0; index < 10; index++) await page.keyboard.press('ArrowRight');
   await page.waitForFunction(scroll => scroll.scrollLeft > 0 &&
     scroll.scrollLeft >= scroll.scrollWidth - scroll.clientWidth - 1, await wordTable.elementHandle());
+  const [firstColumnEnd, secondColumnEnd] = await wordColumns();
+  assert.ok(Math.abs(firstColumnEnd - firstColumnStart) <= 1 && secondColumnStart - secondColumnEnd >= 24,
+    'Keyboard scrolling keeps the first Word table column visible while later columns move.');
   await captureZoomed('-word-table-scrolled-125');
   await wordTable.evaluate(scroll => { scroll.scrollLeft = 0; scroll.blur(); });
   await captureZoomed('-word-table-125');
