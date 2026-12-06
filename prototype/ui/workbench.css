@@ -764,7 +764,8 @@ button.transcript-jump:is(:hover, :focus-visible) {
 :is(.table-scroll, .code-card pre):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 @media (forced-colors: none) {
   :is(.table-scroll, .code-card pre),
-  :is(.preview-content, .canvas-rendered):has(> .code-file) {
+  :is(.preview-content, .canvas-rendered):has(> .code-file),
+  .canvas-tab-list {
     scrollbar-width: auto;
     &::-webkit-scrollbar { width: var(--scrollbar-width); height: var(--scrollbar-width); }
     &::-webkit-scrollbar-button { display: none; }
@@ -2754,11 +2755,15 @@ summary.extension-heading { cursor: pointer; }
   padding: var(--tab-inset) 2px;
   overflow-x: auto;
   overflow-anchor: none;
-  scrollbar-width: thin;
 }
 @media (forced-colors: none) {
-  .canvas-tab-list { scrollbar-color: transparent transparent; }
-  .canvas-tab-list:is(:hover, :focus-within) { scrollbar-color: #ffffff45 transparent; }
+  .canvas-tab-list::-webkit-scrollbar-thumb { background-color: transparent; }
+  .canvas-tab-list:is(:hover, :focus-within)::-webkit-scrollbar-thumb { background-color: #ffffff45; }
+  .canvas-tab-list:is(:hover, :focus-within)::-webkit-scrollbar-thumb:hover,
+  .canvas-tab-list:is(:hover, :focus-within)::-webkit-scrollbar-thumb:active { background-color: var(--muted); }
+}
+@media (forced-colors: active) {
+  .canvas-tab-list { scrollbar-width: thin; }
 }
 .canvas-tab-list button, .canvas-preview-tab {
   display: flex;

@@ -1539,10 +1539,15 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   });
   assert.equal(await activeTab.getAttribute('title'), longDraftName);
   assert.ok(await tabRowAligned(), 'The active tab and the header controls remain aligned above the scrollbar.');
-  const tabBarColor = () => canvasTabs.evaluate(element => getComputedStyle(element).scrollbarColor);
-  const idleTabBar = 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)';
+  const tabBarColor = () => canvasTabs.evaluate(element => getComputedStyle(element, '::-webkit-scrollbar-thumb').backgroundColor);
+  const tabBarChrome = () => canvasTabs.evaluate(element => ({
+    height: getComputedStyle(element, '::-webkit-scrollbar').height,
+    endButtons: getComputedStyle(element, '::-webkit-scrollbar-button').display,
+  }));
+  const idleTabBar = 'rgba(0, 0, 0, 0)';
   await page.mouse.move(0, 0);
   assert.equal(await tabBarColor(), idleTabBar);
+  assert.deepEqual(await tabBarChrome(), { height: '8px', endButtons: 'none' });
   assert.ok(await grip.evaluate(element => {
     const mark = getComputedStyle(element, '::after');
     return element.matches(':focus-visible') && parseFloat(mark.height) === 36 && mark.outlineStyle === 'solid';
@@ -1550,7 +1555,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   if (screenshot) {
     await page.screenshot({ path: screenshot.replace(/\.png$/, '-workspace-canvas-long-tab.png') });
     const oldChrome = await page.addStyleTag({ content: `
-      .canvas-tab-list { scrollbar-color: #ffffff24 transparent; }
+      .canvas-tab-list { scrollbar-width: thin; scrollbar-color: #ffffff24 transparent; }
       .preview-grip:focus-visible::after {
         inset: 0 3px;
         width: auto;
@@ -1597,7 +1602,15 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(await shortFilenameFits());
   assert.equal(await activeTab.getAttribute('title'), longDraftName);
   assert.equal(await editor.inputValue(), draftBeforeTabNavigation);
+  assert.deepEqual(await tabBarChrome(), { height: '8px', endButtons: 'none' });
   await captureZoomed('-workspace-canvas-keyboard-125');
+  if (screenshot) {
+    const nativeTabBar = await page.addStyleTag({
+      content: '.canvas-tab-list { scrollbar-width: thin; scrollbar-color: #ffffff45 transparent; }',
+    });
+    try { await captureZoomed('-workspace-canvas-keyboard-before-125'); }
+    finally { await nativeTabBar.evaluate(element => element.remove()); }
+  }
   assert.ok(await shortFilenameFits(), 'The focused filename still fits after the native capture settles.');
   await page.keyboard.press('ArrowRight');
   assert.ok(await focused(activeTab));
@@ -1619,6 +1632,10 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await waitForVisibleDraftTab();
   await canvasTabs.hover();
   assert.notEqual(await tabBarColor(), idleTabBar, 'Hovering the tab strip reveals its scrollbar.');
+  await canvasTabs.evaluate(element => { element.scrollLeft = element.scrollWidth; });
+  assert.ok(await canvasTabs.evaluate(element => element.scrollLeft > 0), 'The tab strip has overflow to scroll.');
+  await page.mouse.wheel(-300, 0);
+  await page.waitForFunction(element => element.scrollLeft <= 1, await canvasTabs.elementHandle());
   await page.mouse.move(0, 0);
   await activeTab.focus();
   assert.notEqual(await tabBarColor(), idleTabBar, 'Keyboard focus keeps the tab scrollbar visible.');
