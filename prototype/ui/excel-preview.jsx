@@ -5,6 +5,11 @@ import { OfficeStatus, useOfficeDocument } from './office-preview.jsx';
 
 const visibleRows = 50;
 const visibleColumns = 16;
+const smallWorkbooks = {
+  // A parked tab keeps its original bytes. Closing or rereading the file releases that key.
+  results: new WeakMap(),
+  accepts: result => result.cacheable === true,
+};
 
 function columnName(index) {
   let name = '';
@@ -80,7 +85,7 @@ function ExcelWorkbook({ sheets, view, update, scroll, onScroll, onReady }) {
 }
 
 export default memo(function ExcelPreview({ data, view, update, scroll, onScroll, onReady }) {
-  const result = useOfficeDocument(ExcelWorker, data);
+  const result = useOfficeDocument(ExcelWorker, data, smallWorkbooks);
   if (!result || result.error) return <OfficeStatus result={result} />;
   return <ExcelWorkbook sheets={result.sheets} view={view} update={update} scroll={scroll} onScroll={onScroll} onReady={onReady} />;
 });
