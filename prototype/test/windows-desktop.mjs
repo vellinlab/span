@@ -5,9 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const desktopDriver = fileURLToPath(new URL('./scroll-win.ps1', import.meta.url));
 
-export function windowsDesktopDriver(handle, { x, y, width, height }) {
-  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', desktopDriver,
-    '-Handle', handle, '-X', x, '-Y', y, '-Width', width, '-Height', height].map(String),
+function launchWindowsDriver(args) {
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', desktopDriver, ...args].map(String),
   { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
   const output = createInterface({ input: child.stdout, crlfDelay: Infinity })[Symbol.asyncIterator]();
   let fault;
@@ -21,6 +20,14 @@ export function windowsDesktopDriver(handle, { x, y, width, height }) {
     },
     close: () => child.stdin.end(),
   };
+}
+
+export function windowsDesktopDriver(handle, { x, y, width, height }) {
+  return launchWindowsDriver(['-Handle', handle, '-X', x, '-Y', y, '-Width', width, '-Height', height]);
+}
+
+export function windowsResourceSampler() {
+  return launchWindowsDriver(['-ResourcesOnly']);
 }
 
 export function summarizeWindowsResources({ samples }) {

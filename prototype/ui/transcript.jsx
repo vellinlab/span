@@ -13,7 +13,7 @@ import { PatchView } from './patch-view.jsx';
 import { ReasoningText } from './reasoning.jsx';
 import { CopyTextButton, readTextPosition, rememberReaderPosition, TextReader } from './text-reader.jsx';
 import { activityFailurePreview, activityStatus, delegatedMembers, groupedTimelineLayout, hasPatchFilePreview, isDeliveredArtifact,
-  itemKey, sameTranscriptRows, timelineLayout, visibleRow } from './timeline.js';
+  itemKey, longReplyLength, sameTranscriptRows, timelineLayout, visibleRow } from './timeline.js';
 import { transcriptIsAtEnd } from './transcript-navigation.jsx';
 
 const stepIcons = { completed: Check, running: CircleDot, pending: Circle };
@@ -578,15 +578,26 @@ export const Transcript = memo(function Transcript({
   const target = restore && !loading ? anchorIndex(rows, layout, restore, liveReasoningItem) : -1;
   const estimate = useCallback(index => layout.estimateSize(index, liveReasoningItem), [layout, liveReasoningItem]);
   const rangeExtractor = useCallback(range => {
-    const indexes = defaultRangeExtractor(range);
-    if (target < indexes[0]) return [target, ...indexes];
-    if (target > indexes.at(-1)) return [...indexes, target];
+    const { startIndex, endIndex } = range;
+    let indexes = defaultRangeExtractor(range);
+    const isLongReply = index => {
+      const row = layout.rowAt(rows, index);
+      return row?.kind === 'message' && row.final && row.text.length >= longReplyLength;
+    };
+    // Once the visible edge reaches a long reply, stop pre-rendering before the next long reply on that side.
+    const before = isLongReply(startIndex)
+      ? indexes.findLastIndex(index => index < startIndex && isLongReply(index)) + 1 : 0;
+    const after = isLongReply(endIndex) ? indexes.findIndex(index => index > endIndex && isLongReply(index)) : -1;
+    if (before || after !== -1) indexes = indexes.slice(before, after === -1 ? undefined : after);
+    if (target >= 0 && !indexes.includes(target)) {
+      return target < indexes[0] ? [target, ...indexes] : [...indexes, target];
+    }
     return indexes;
-  }, [target]);
+  }, [layout, rows, target]);
   const virtual = useVirtualizer({
     count: layout.count, getScrollElement: () => scroll.current,
     getItemKey: layout.getItemKey, estimateSize: liveReasoningItem ? estimate : layout.estimateSize,
-    rangeExtractor: target >= 0 ? rangeExtractor : defaultRangeExtractor,
+    rangeExtractor,
     // The persistent slot between the transcript and composer already provides bottom spacing.
     overscan: 6, paddingStart: 20, paddingEnd: hasJumpSlot ? 0 : 14,
     anchorTo: 'end', followOnAppend: !inspectedCard,

@@ -28,23 +28,43 @@ function printWindowsWorkingSetRoles(trials) {
 
 if (platform === 'startup') {
   const linux = report.platform === 'linux';
+  const fullTree = linux || report.trials.every(trial => trial.startupTree);
   const desktop = linux ? 'EL8' : 'Windows';
   const memoryColumns = linux ? ['Tree RSS (MiB)', 'Tree PSS (MiB)', 'Tree private dirty (MiB)']
-    : ['Chromium working set (MiB)', 'Chromium private bytes (MiB)'];
+    : ['working set', 'private bytes'].map(field => `${fullTree ? 'Tree' : 'Chromium'} ${field} (MiB)`);
   console.log(`## ${desktop} empty conversation startup\n`);
   console.log(`Preview \`${report.candidateCommit}\`, renderer baseline \`${report.baselineCommit}\`. Both builds use the same packaged desktop runtime.\n`);
   printTable(['Trial', 'Build', ...(linux ? ['First on new X11 display'] : []), 'First paint (ms)', 'Ready observed (ms)',
-    'Renderer CPU (ms)', ...(linux ? ['Tree CPU (ms)'] : []), 'Renderer heap used (MiB)', ...memoryColumns], report.trials.map((trial, index) => {
+    'Renderer CPU (ms)', ...(fullTree ? ['Tree CPU (ms)'] : []),
+    'Renderer heap used (MiB)', ...memoryColumns], report.trials.map((trial, index) => {
     const tree = trial.startupTree;
     const memory = linux ? [tree.Rss, tree.Pss, tree.Private_Dirty]
+      : fullTree ? [tree.workingSetKiB, tree.privateKiB]
       : ['workingSetKiB', 'privateKiB'].map(field => trial.chromiumProcesses.reduce((total, process) => total + process[field], 0));
+    const treeCpu = linux ? tree.tree_cpu_ms : tree?.cpuMs;
     return [index + 1, trial.label, ...(linux ? [trial.firstOnDisplay ? 'Yes' : 'No'] : []),
       trial.firstContentfulPaintMs.toFixed(1), trial.readyObservedMs.toFixed(1), trial.rendererReady.cpuMs.toFixed(1),
-      ...(linux ? [tree.tree_cpu_ms.toFixed(1)] : []), mib(trial.rendererReady.usedHeapBytes / 1024),
+      ...(fullTree ? [treeCpu.toFixed(1)] : []), mib(trial.rendererReady.usedHeapBytes / 1024),
       ...memory.map(value => Number.isFinite(value) ? mib(value) : '—')];
   }));
   console.log('Paint and readiness use the renderer navigation clock. Memory is sampled after readiness.');
-  if (!linux) console.log('Windows memory covers the processes returned by Electron, excluding the Rust service and Agent subprocess.');
+  if (fullTree) console.log('Tree CPU sums the accumulated CPU time of the sampled processes.');
+  if (!fullTree) console.log('This Windows report contains memory samples from Electron’s Chromium processes.');
+  if (!linux) console.log('Windows working set counts shared pages in each process. Private bytes measures private committed memory.');
+  if (report.trials.every(trial => Number.isFinite(trial.firstCanvasFocusMs))) {
+    console.log('\n### Startup scripts and first Canvas open\n');
+    printTable(['Trial', 'Build', 'Parsed startup JS (KiB)', 'First Canvas focus (ms)'],
+      report.trials.map(({ label, scriptBytes, firstCanvasFocusMs }, index) =>
+        [index + 1, label, (scriptBytes / 1024).toFixed(1), firstCanvasFocusMs.toFixed(1)]));
+  }
+  if (!linux && report.trials.some(trial => Number.isFinite(trial.startupTree?.sampleFinishedAfterReadyMs))) {
+    console.log('\n### Windows process-tree capture timing\n');
+    printTable(['Trial', 'Build', 'Request (ms after ready)', 'Native sample starts (ms after ready)',
+      'Native sample ends (ms after ready)', 'Report received (ms after ready)'], report.trials.map(({ label, startupTree: tree }, index) => [
+      index + 1, label, ...['captureStartedAfterReadyMs', 'sampleStartedAfterReadyMs', 'sampleFinishedAfterReadyMs',
+        'captureFinishedAfterReadyMs'].map(field => tree?.[field]?.toFixed(1) ?? '—'),
+    ]));
+  }
 } else if (platform === 'el8') {
   console.log(`## EL8 scroll and resize with terminal output\n\n${report.runner}\n`);
   console.log(`Preview commit \`${report.candidate_commit}\`, compared with ${report.baseline}.\n`);
@@ -171,6 +191,26 @@ if (platform === 'startup') {
   }));
   const stream = following ? '160-paragraph' : '40-command';
   console.log(`${resident} and CPU are sampled over the full ${stream} stream. Each trial times 14 edits and matches the expected desktop pixels. The Electron frame observer is enabled only for trials that show an Electron frame percentile. CPU covers the Span process tree and excludes the external desktop observer and display server.`);
+} else if (platform === 'markdown-revisit') {
+  const trials = report.trials.filter(trial => trial.workload === 'revisit' && trial.processTree);
+  if (!trials.length) process.exit(0);
+  const linux = report.platform === 'linux';
+  const resident = linux ? 'RSS' : 'Working set';
+  console.log(`## ${linux ? 'EL8' : 'Windows'} revisiting long Markdown replies\n`);
+  console.log(`Preview \`${report.candidateCommit}\`, renderer baseline \`${report.markdownBaselineCommit}\`, ${report.window.join(' × ')} viewport.\n`);
+  printTable(['Trial', 'Build', `${resident} P50 (MiB)`, `${resident} P95 (MiB)`, 'Tree CPU (ms)', 'CPU (% of one core)',
+    'Tree samples', 'History jumps', 'Response DOM P95 (ms)', 'Mounted reports (min–max)'], trials.map((trial, index) => {
+    const { processTree: tree, events: { pacedHops } } = trial;
+    const { p50, p95 } = linux ? tree.rss_kib : tree.workingSetKiB;
+    const cpu = linux ? tree.cpu_tree_ms : tree.cpuTreeMs;
+    const percent = linux ? tree.cpu_percent_of_one_core : tree.cpuPercentOfOneCore;
+    const samples = linux ? tree.sample_count : tree.sampleCount;
+    const latencies = pacedHops.map(hop => hop.domMs).sort((a, b) => a - b);
+    const mounted = pacedHops.map(hop => hop.mountedReports);
+    return [index + 1, trial.variant, mib(p50), mib(p95), cpu.toFixed(1), percent.toFixed(2), samples, pacedHops.length,
+      latencies[Math.ceil(latencies.length * .95) - 1].toFixed(1), `${Math.min(...mounted)}–${Math.max(...mounted)}`];
+  }));
+  console.log(`Tree samples cover the paced ${trials[0].events.revisitIntervalMs} ms jumps with heap allocation sampling disabled. ${resident} sums per-process resident pages. Response timing ends when the expected history region is present in the DOM.`);
 } else if (platform === 'windows-resize') {
   const scenes = [['reflow', 'Line wrapping'], ['centered', 'Fixed-width recentering']];
   const measurements = report.trials.flatMap(({ windowResize }) => scenes.map(([key, label]) => {

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
+import { windowsResourceSampler } from './windows-desktop.mjs';
 
 const [candidate, baseline, screenshot] = process.argv.slice(2);
 const candidateCommit = process.env.SPAN_BENCHMARK_COMMIT ?? process.env.GITHUB_SHA;
@@ -88,6 +89,31 @@ async function linuxStartupTree(app, rendererPid, readyObservedAt) {
       `The process-tree snapshot must include PID ${process}`);
   }
   return { ...tree, captureStartedAfterReadyMs, captureFinishedAfterReadyMs };
+}
+
+async function windowsStartupTree(app, rendererPid, readyObservedAt) {
+  const pid = await app.evaluate(() => process.pid);
+  const captureStartedAfterReadyMs = performance.now() - readyObservedAt;
+  const { totals, processDetails, sampleStartedAtMs, sampleFinishedAtMs } =
+    await windowsSampler.request(`resources-snapshot ${pid} ${rendererPid}`);
+  const captureFinishedAfterReadyMs = performance.now() - readyObservedAt;
+  assert.ok(Number.isSafeInteger(sampleStartedAtMs) && Number.isSafeInteger(sampleFinishedAtMs) &&
+    sampleFinishedAtMs >= sampleStartedAtMs, 'Record the native sampling interval independently of report serialization.');
+  const readyObservedEpoch = performance.timeOrigin + readyObservedAt;
+  const sampleStartedAfterReadyMs = sampleStartedAtMs - readyObservedEpoch;
+  const sampleFinishedAfterReadyMs = sampleFinishedAtMs - readyObservedEpoch;
+  for (const process of [pid, rendererPid]) {
+    assert.ok(processDetails.some(({ pid, workingSetKiB }) => pid === process && workingSetKiB > 0),
+      `The process-tree snapshot must include PID ${process}`);
+  }
+  const isCore = process => /^span-workbench-core(?:\.exe)?$/i.test(process.name);
+  const service = processDetails.find(process => process.parentPid === pid && isCore(process));
+  assert.ok(service && processDetails.some(process => process.parentPid === service.pid && isCore(process)),
+    'The startup tree includes both the workbench service and its Codex fixture child.');
+  const privateKiB = processDetails.reduce((total, process) => total + process.privateKiB, 0);
+  assert.ok(privateKiB > 0 && totals.processes === processDetails.length);
+  return { ...totals, privateKiB, processDetails, captureStartedAfterReadyMs, captureFinishedAfterReadyMs,
+    sampleStartedAfterReadyMs, sampleFinishedAfterReadyMs };
 }
 
 async function openUsagePanel(page, composer) {
@@ -181,7 +207,8 @@ async function check(binary, label, display, firstOnDisplay, exercise, captureBa
     const rendererReady = { usedHeapBytes: readyMetrics.JSHeapUsedSize, totalHeapBytes: readyMetrics.JSHeapTotalSize,
       cpuMs: readyMetrics.ProcessTime * 1000 };
     assert.ok(rendererReady.usedHeapBytes > 0);
-    const startupTree = linux ? await linuxStartupTree(app, rendererPid, readyObservedAt) : undefined;
+    const startupTree = await (linux ? linuxStartupTree(app, rendererPid, readyObservedAt)
+      : windowsStartupTree(app, rendererPid, readyObservedAt));
     const fileMappings = await chromiumFileMappings(chromiumProcesses);
     const modules = new Set();
     cdp.on('Debugger.scriptParsed', ({ url }) => {
@@ -235,10 +262,27 @@ async function check(binary, label, display, firstOnDisplay, exercise, captureBa
     const canvasChunk = /\/canvas-editor-[^/]+\.js$/;
     if (label === 'candidate') assert.equal([...modules].some(url => canvasChunk.test(url)), false);
     const canvasTrigger = page.getByRole('button', { name: '打开画布', exact: true });
-    const canvasStarted = performance.now();
-    await canvasTrigger.press('Enter');
-    await page.waitForFunction(() => document.activeElement?.matches('.canvas-editor textarea'));
-    const firstCanvasFocusMs = performance.now() - canvasStarted;
+    const canvasFocus = await canvasTrigger.evaluateHandle(button => ({
+      reached: new Promise(resolve => {
+        let started;
+        button.addEventListener('keydown', () => { started = performance.now(); }, { capture: true, once: true });
+        const doc = button.ownerDocument;
+        const observe = event => {
+          if (started === undefined || !event.target.matches('.canvas-editor textarea')) return;
+          doc.removeEventListener('focusin', observe);
+          resolve(performance.now() - started);
+        };
+        doc.addEventListener('focusin', observe);
+      }),
+    }));
+    let firstCanvasFocusMs;
+    try {
+      await canvasTrigger.press('Enter');
+      await page.waitForFunction(() => document.activeElement?.matches('.canvas-editor textarea'));
+      firstCanvasFocusMs = await canvasFocus.evaluate(result => result.reached);
+    } finally {
+      await canvasFocus.dispose();
+    }
     if (label === 'candidate') assert.ok([...modules].some(url => canvasChunk.test(url)), 'Load the editor on first use.');
     await page.getByRole('button', { name: '关闭画布', exact: true }).press('Enter');
     assert.ok(await canvasTrigger.evaluate(button => button === document.activeElement), 'Closing the canvas returns focus to its opener.');
@@ -287,9 +331,15 @@ async function measureFreshDisplay(order, trials) {
 }
 
 const trials = [];
-if (baseline && linux) {
-  await measureFreshDisplay(['baseline', 'candidate', 'candidate', 'baseline'], trials);
-  await measureFreshDisplay(['candidate', 'baseline', 'baseline', 'candidate'], trials);
-} else if (baseline) await measureTrials(['baseline', 'candidate', 'candidate', 'baseline'], trials);
-else await measureTrials(['candidate'], trials, process.env.DISPLAY);
+const windowsSampler = linux ? null : windowsResourceSampler();
+try {
+  if (windowsSampler) assert.equal(await windowsSampler.request(), 'ready');
+  if (baseline && linux) {
+    await measureFreshDisplay(['baseline', 'candidate', 'candidate', 'baseline'], trials);
+    await measureFreshDisplay(['candidate', 'baseline', 'baseline', 'candidate'], trials);
+  } else if (baseline) await measureTrials(['baseline', 'candidate', 'candidate', 'baseline'], trials);
+  else await measureTrials(['candidate'], trials, process.env.DISPLAY);
+} finally {
+  windowsSampler?.close();
+}
 console.log(JSON.stringify({ platform: process.platform, candidateCommit, baselineCommit, trials }, null, 2));
