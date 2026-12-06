@@ -2424,6 +2424,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
 .usage-panel :is(dl, dd, p), .agent-groups p { margin: 0; }
 .agent-panel[data-kind="usage"] header { gap: 4px; }
 #usage-context-panel { width: min(100%, 224px); }
+#usage-context-panel > header { padding-block: 2px; }
 #usage-context-panel .agent-panel-content { padding: 6px 10px 8px; line-height: 18px; }
 #usage-context-panel .quota-heading { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; }
 #usage-context-panel .quota-label { color: var(--accent); font-weight: 600; }

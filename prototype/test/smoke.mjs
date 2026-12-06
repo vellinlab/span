@@ -2471,23 +2471,24 @@ try {
     const close = panel.querySelector('header > button');
     const button = rect(close);
     return {
-      fits: Math.abs(frame.width - Math.min(form.width, 224)) <= 1 && frame.left >= form.left - 1
-        && frame.right <= form.right + 1 && frame.top >= conversation.top && frame.bottom <= bottomLimit
-        && frame.height <= 76 && body.scrollWidth === body.clientWidth && body.scrollHeight === body.clientHeight,
+      withinComposer: Math.abs(frame.width - Math.min(form.width, 224)) <= 1 && frame.left >= form.left - 1
+        && frame.right <= form.right + 1 && frame.top >= conversation.top && frame.bottom <= bottomLimit,
+      fitsHeight: frame.height <= 76,
+      withoutOverflow: body.scrollWidth === body.clientWidth && body.scrollHeight === body.clientHeight,
       inline: Math.abs(remaining.top - amount.top) <= 1 && remaining.right < amount.left,
       summaryVisible: Math.min(remaining.top, amount.top) >= viewport.top && meter.bottom <= viewport.bottom + 0.5,
       reachable: close.contains(document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)),
     };
   }, compact);
-  const readableContext = { fits: true, inline: true, summaryVisible: true, reachable: true };
-  assert.deepEqual(await contextLayout(), readableContext);
+  const readableContext = { withinComposer: true, fitsHeight: true, withoutOverflow: true, inline: true, summaryVisible: true, reachable: true };
   await captureZoomedWindow(page, '-context-remaining');
+  assert.deepEqual(await contextLayout(), readableContext);
   for (const zoom of [1.25, 2]) {
     await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom);
     await page.waitForFunction(({ width, zoom }) => Math.abs(innerWidth * zoom - width) <= 2, { width: originalWidth, zoom });
+    await captureZoomedWindow(page, `-context-remaining-${zoom * 100}`, frame => checkQuotaFill(contextMeter, 73, frame));
     assert.deepEqual(await contextLayout(zoom === 2), readableContext,
       `The complete context meter and its close button fit at ${zoom * 100}% zoom.`);
-    await captureZoomedWindow(page, `-context-remaining-${zoom * 100}`, frame => checkQuotaFill(contextMeter, 73, frame));
   }
   await context.getByRole('button', { name: '关闭面板' }).press('Escape');
   await context.waitFor({ state: 'detached' });
