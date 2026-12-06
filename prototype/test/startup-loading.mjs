@@ -94,8 +94,14 @@ async function linuxStartupTree(app, rendererPid, readyObservedAt) {
 async function windowsStartupTree(app, rendererPid, readyObservedAt) {
   const pid = await app.evaluate(() => process.pid);
   const captureStartedAfterReadyMs = performance.now() - readyObservedAt;
-  const { totals, processDetails } = await windowsSampler.request(`resources-snapshot ${pid} ${rendererPid}`);
+  const { totals, processDetails, sampleStartedAtMs, sampleFinishedAtMs } =
+    await windowsSampler.request(`resources-snapshot ${pid} ${rendererPid}`);
   const captureFinishedAfterReadyMs = performance.now() - readyObservedAt;
+  assert.ok(Number.isSafeInteger(sampleStartedAtMs) && Number.isSafeInteger(sampleFinishedAtMs) &&
+    sampleFinishedAtMs >= sampleStartedAtMs, 'Record the native sampling interval independently of report serialization.');
+  const readyObservedEpoch = performance.timeOrigin + readyObservedAt;
+  const sampleStartedAfterReadyMs = sampleStartedAtMs - readyObservedEpoch;
+  const sampleFinishedAfterReadyMs = sampleFinishedAtMs - readyObservedEpoch;
   for (const process of [pid, rendererPid]) {
     assert.ok(processDetails.some(({ pid, workingSetKiB }) => pid === process && workingSetKiB > 0),
       `The process-tree snapshot must include PID ${process}`);
@@ -106,7 +112,8 @@ async function windowsStartupTree(app, rendererPid, readyObservedAt) {
     'The startup tree includes both the workbench service and its Codex fixture child.');
   const privateKiB = processDetails.reduce((total, process) => total + process.privateKiB, 0);
   assert.ok(privateKiB > 0 && totals.processes === processDetails.length);
-  return { ...totals, privateKiB, processDetails, captureStartedAfterReadyMs, captureFinishedAfterReadyMs };
+  return { ...totals, privateKiB, processDetails, captureStartedAfterReadyMs, captureFinishedAfterReadyMs,
+    sampleStartedAfterReadyMs, sampleFinishedAfterReadyMs };
 }
 
 async function openUsagePanel(page, composer) {

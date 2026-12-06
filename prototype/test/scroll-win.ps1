@@ -139,6 +139,7 @@ public sealed class SpanResources : IDisposable {
 
     private static object ReadSample(int root, int renderer, double elapsedMs,
             Dictionary<Tuple<int, long>, double> observedCpu, bool includeDetails) {
+        long sampleStartedAtMs = includeDetails ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : 0;
         var tree = Descendants(root);
         var readings = new Dictionary<int, ProcessReading>();
         var details = includeDetails ? new List<object>() : null;
@@ -199,7 +200,8 @@ public sealed class SpanResources : IDisposable {
             mainWorkingSetKiB = mainWorkingSet / 1024, rendererWorkingSetKiB = rendererWorkingSet / 1024,
             cpuMs, mainCpuMs, rendererCpuMs, processes, rejectedStaleLineage,
             unavailable = tree.Count - processes - rejectedStaleLineage };
-        return details == null ? (object)totals : new { totals, processDetails = details };
+        return details == null ? (object)totals : new { totals, processDetails = details,
+            sampleStartedAtMs, sampleFinishedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
     }
 
     public static object Snapshot(int root, int renderer) {
@@ -439,6 +441,11 @@ if ($VerifyResourceLineage) {
 
 $driver = if (!$ResourcesOnly) { [SpanScroll]::new($Handle, $X, $Y, $Width, $Height) }
 try {
+    if ($ResourcesOnly) {
+        # Warm the native sampler and the full JSON response before the app launches.
+        $sample = [SpanResources]::Snapshot($PID, $PID)
+        $null = ConvertTo-Json -InputObject $sample -Compress -Depth 4
+    }
     [Console]::WriteLine('"ready"')
     while ($null -ne ($line = [Console]::ReadLine())) {
         $command, $target, $direction, $count, $interval = $line.Split(' ')

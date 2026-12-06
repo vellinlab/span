@@ -51,6 +51,14 @@ if (platform === 'startup') {
   if (fullTree) console.log('Tree CPU sums the accumulated CPU time of the sampled processes.');
   if (!fullTree) console.log('This Windows report contains memory samples from Electron’s Chromium processes.');
   if (!linux) console.log('Windows working set counts shared pages in each process. Private bytes measures private committed memory.');
+  if (!linux && report.trials.some(trial => Number.isFinite(trial.startupTree?.sampleFinishedAfterReadyMs))) {
+    console.log('\n### Windows process-tree capture timing\n');
+    printTable(['Trial', 'Build', 'Request (ms after ready)', 'Native sample starts (ms after ready)',
+      'Native sample ends (ms after ready)', 'Report received (ms after ready)'], report.trials.map(({ label, startupTree: tree }, index) => [
+      index + 1, label, ...['captureStartedAfterReadyMs', 'sampleStartedAfterReadyMs', 'sampleFinishedAfterReadyMs',
+        'captureFinishedAfterReadyMs'].map(field => tree?.[field]?.toFixed(1) ?? '—'),
+    ]));
+  }
 } else if (platform === 'el8') {
   console.log(`## EL8 scroll and resize with terminal output\n\n${report.runner}\n`);
   console.log(`Preview commit \`${report.candidate_commit}\`, compared with ${report.baseline}.\n`);
