@@ -1039,6 +1039,7 @@ const report = {
   platform: process.platform, osRelease: release(), availableCpus: availableParallelism(), terminalRenderer: 'dom',
   window: initialSize, coveredWindow: coveredSize, activeWindowMs,
   baselineCommit, coveredBaselineCommit, minimizedBaselineCommit, collapsedBaselineCommit,
+  outputBaselineCommit: collapsedBaselineCommit,
   markdownBaselineCommit, reflowBaselineCommit, fileListBaselineCommit: reflowBaselineCommit,
   trials: [], interaction: [], palettes: [], covered: [], minimized: [], collapsed: [],
 };
@@ -1054,7 +1055,8 @@ for (const [workload, hiddenBaseline] of [['covered', coveredBaseline], ['minimi
   }
 }
 const pairedBaselines = {
-  output: baselineBinary, scroll: markdownBaseline, revisit: markdownBaseline, reflow: reflowBaseline, files: reflowBaseline,
+  // This experiment uses the same exact current baseline for visible and collapsed output.
+  output: collapsedBaseline, scroll: markdownBaseline, revisit: markdownBaseline, reflow: reflowBaseline, files: reflowBaseline,
 };
 const previousPairs = new Set();
 for (const workload of ['idle', 'output', 'scroll', 'revisit', 'files', 'reflow-static-grid', 'reflow', 'reflow',
