@@ -248,6 +248,21 @@ if (platform === 'startup') {
   printTable(['Scene', 'Final viewport width (CSS px)', 'Live drags', 'Desktop captures', 'Correct frames before release', 'Native client width P95 (ms)',
     'Renderer viewport P95 (ms)', 'Exact desktop paint P95 (ms)', 'Slowest exact desktop paint (ms)'], rows);
   console.log('Full-window dragging is enabled for the measurements. Intervals start at the final mouse movement. Each drag holds the mouse for 250 ms and reaches the calibrated native client width and desktop pixels. See the Windows verification reports for individual samples.');
+  const slowestDrags = measurements.flatMap(({ label, finalMove: { samples } }) => {
+    const slowest = samples.reduce((worst, sample) => sample.desktopMs > worst.desktopMs ? sample : worst);
+    if (!Number.isFinite(slowest.captureStartedAt)) return [];
+    const { finalMoveAt, nativeWidthMs, viewportMs, previousCaptureStartedAt, previousCaptureFinishedAt,
+      captureStartedAt, desktopMs } = slowest;
+    const relativeTime = stamp => Number.isFinite(stamp) ? stamp - finalMoveAt : '—';
+    return [[label, samples.indexOf(slowest) + 1, nativeWidthMs, viewportMs, relativeTime(previousCaptureStartedAt),
+      relativeTime(previousCaptureFinishedAt), relativeTime(captureStartedAt), desktopMs]];
+  });
+  if (slowestDrags.length) {
+    console.log('\n### Slowest exact desktop resize in each scene\n');
+    printTable(['Scene', 'Drag', 'Native client width (ms)', 'Renderer viewport (ms)', 'Previous capture starts (ms)',
+      'Previous capture ends (ms)', 'Matching capture starts (ms)', 'Matching capture ends (ms)'], slowestDrags);
+    console.log('All times start at the final mouse movement. The interval between captures and the time spent sampling the matching frame are separate. The pixel samples do not directly observe desktop presentation time.');
+  }
   const resourceMeasurements = measurements.filter(({ finalMove }) => finalMove.processTree);
   const resources = resourceMeasurements
     .map(({ label, finalMove: { processTree } }) => [
