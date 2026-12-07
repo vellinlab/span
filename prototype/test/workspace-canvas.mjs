@@ -750,6 +750,18 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(Math.abs(firstColumnEnd - firstColumnStart) <= 1 && secondColumnStart - secondColumnEnd >= 24,
     'Keyboard scrolling keeps the first Word table column visible while later columns move.');
   await captureZoomed('-word-table-scrolled-125');
+  const focusOutline = await wordTable.evaluate(scroll => {
+    const style = getComputedStyle(scroll);
+    const offset = parseFloat(style.outlineOffset);
+    const width = parseFloat(style.outlineWidth);
+    const table = scroll.getBoundingClientRect();
+    const reader = scroll.closest('.preview-content').getBoundingClientRect();
+    return { visible: scroll.matches(':focus-visible'), style: style.outlineStyle, offset, width,
+      leftGutter: table.left - reader.left, rightGutter: reader.right - table.right };
+  });
+  const { visible, style, offset, width, leftGutter, rightGutter } = focusOutline;
+  assert.ok(visible && style === 'solid' && width > 0 && offset >= 0 && offset + width <= Math.min(leftGutter, rightGutter),
+    `The keyboard focus outline surrounds the scrolled Word table: ${JSON.stringify(focusOutline)}`);
   await wordTable.evaluate(scroll => { scroll.scrollLeft = 0; scroll.blur(); });
   await captureZoomed('-word-table-125');
   if (screenshot) {
