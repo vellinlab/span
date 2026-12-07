@@ -863,8 +863,9 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     finally { await previousToolbar.evaluate(element => element.remove()); }
   }
   // Exercise the width just outside the compact layout with longer ranges and larger text.
+  const densePaneShare = await preview.evaluate(element => 354 / element.parentElement.clientWidth * 100);
   const denseToolbarStyle = await page.addStyleTag({ content: `
-    #file-preview { --preview-width: 354px !important; }
+    #file-preview { --preview-width: ${densePaneShare}% !important; }
     .excel-pagination .document-pagination > span { font-size: 0; }
     .excel-pagination .document-pagination > span::before { font-size: 15px; }
     .excel-pagination .document-pagination:first-child > span::before { content: "1901–1950 行"; }
