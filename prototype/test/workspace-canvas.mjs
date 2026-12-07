@@ -237,17 +237,24 @@ async function verifyWrappedCodeReuse(page, show, resume) {
   await session.send('Profiler.startPreciseCoverage', { callCount: true });
   try {
     await show();
-    const chunk = (await collect()).find(script => /\/assets\/code-file-[^/]+\.js$/.test(script.url));
-    assert.ok(chunk, 'Opening the Canvas reader executes the packaged code preview.');
-    const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: chunk.scriptId });
-    const line = /className:\s*["']code-line["']/.exec(scriptSource);
-    assert.ok(line, 'Locate the wrapped line renderer in the packaged code preview.');
-    const [renderLine] = chunk.functions.map(fn => fn.ranges[0])
-      .filter(range => range.count >= 240 && range.startOffset <= line.index && range.endOffset > line.index);
+    let layoutScript;
+    let renderLine;
+    for (const script of await collect()) {
+      if (!/\/assets\/(?:index|code-layout|code-file)-[^/]+\.js$/.test(script.url)) continue;
+      const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: script.scriptId });
+      const line = /className:\s*["']code-line["']/.exec(scriptSource);
+      if (!line) continue;
+      renderLine = script.functions.map(fn => fn.ranges[0])
+        .find(range => range.count >= 240 && range.startOffset <= line.index && range.endOffset > line.index);
+      if (renderLine) {
+        layoutScript = script;
+        break;
+      }
+    }
     assert.ok(renderLine, 'The initial render builds the wrapped source lines.');
 
     await resume();
-    const resumed = (await collect()).find(script => script.scriptId === chunk.scriptId);
+    const resumed = (await collect()).find(script => script.scriptId === layoutScript.scriptId);
     const calls = resumed?.functions.find(fn => fn.ranges[0].startOffset === renderLine.startOffset)?.ranges[0].count ?? 0;
     assert.equal(calls, 0, 'Parking and restoring the Canvas keeps the existing wrapped layout.');
     console.log(`Verified Canvas park and restore reuse ${renderLine.count} wrapped lines.`);
@@ -1518,6 +1525,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     await open('workspace-history.js');
     const history = source.filter({ hasText: 'const operation550' });
     await history.waitFor();
+    const readableSource = await history.elementHandle();
     await page.waitForFunction(reply => reply.status().ready, syntaxReply);
     await codeReader.press('PageDown');
     await page.waitForFunction(() => document.activeElement.matches('.preview-content') && document.activeElement.scrollTop > 60);
@@ -1539,6 +1547,9 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     assert.equal(await page.evaluate(() => document.getSelection().toString()), 'const operation1');
     await history.evaluate(code => code.ownerDocument.getSelection().removeAllRanges());
     await history.locator('.hljs-keyword').first().waitFor({ state: 'attached' });
+    assert.ok(await history.evaluate((code, original) => code === original, readableSource),
+      'The code layout stays mounted as the first syntax colors arrive.');
+    await readableSource.dispose();
     assert.ok(await codeReader.evaluate((reader, top) =>
       reader === document.activeElement && reader.scrollTop === top, bookmark),
     'Highlighting leaves the visible source and keyboard focus at the reading position.');
