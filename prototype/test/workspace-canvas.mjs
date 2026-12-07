@@ -2104,9 +2104,37 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await open(sharedName);
   await platformHeading('EL8').waitFor();
   assert.equal(await canvasTabs.locator('[aria-current="true"] .canvas-tab-directory').textContent(), 'EL8');
-  await pin.press('Enter');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  const transientTab = canvasTabs.locator('[aria-current="true"]');
+  await page.waitForFunction(tab => {
+    const bounds = tab.getBoundingClientRect();
+    const strip = tab.parentElement.getBoundingClientRect();
+    return bounds.left >= strip.left - 1 && bounds.right <= strip.right + 1;
+  }, await transientTab.elementHandle());
+  const crowdedHeader = await transientTab.evaluate(tab => {
+    const header = tab.closest('.preview-tab-header');
+    const name = tab.querySelector('.file-reference-name');
+    const directory = tab.querySelector('.canvas-tab-directory');
+    const filenameFits = [...name.children].every(part => part.scrollWidth <= part.clientWidth + 1);
+    const tabBottom = tab.getBoundingClientRect().bottom;
+    const actions = [...header.querySelectorAll('.preview-actions > button')];
+    return {
+      label: name.textContent,
+      complete: filenameFits && directory.scrollWidth === directory.clientWidth,
+      count: actions.length,
+      lower: actions.every(action => action.getBoundingClientRect().top >= tabBottom),
+      reachable: actions.every(action => {
+        const { x, y, width, height } = action.getBoundingClientRect();
+        return width >= 24 && height >= 24 && action.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }),
+    };
+  });
+  assert.deepEqual(crowdedHeader, { label: sharedName, complete: true, count: 5, lower: true, reachable: true });
+  await captureZoomed('-matching-preview-pending-pin-125');
+  await pin.press('Enter');
   const matchingTab = (container, platform) => container.getByRole('button', {
     name: `${sharedName} · ${deliveryFolder}/${platform}`, exact: true,
   });
