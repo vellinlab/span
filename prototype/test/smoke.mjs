@@ -2941,6 +2941,32 @@ try {
     compactApproval.order && compactApproval.action, `Approval layout at the minimum window size: ${JSON.stringify(compactApproval)}`);
   assert.ok(await jumpPlacement(), 'The centered jump button stays above the approval and clear of the transcript');
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-approval-compact.png') });
+  const pendingDraft = await composer.inputValue();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2.5));
+  await page.waitForFunction(() => innerWidth === 296 && innerHeight === 208 &&
+    document.querySelector('.workbench[data-compact-sidebar]'));
+  await approval.focus();
+  assert.ok(await approval.evaluate(element => {
+    const conversation = element.closest('.conversation');
+    const { top, bottom } = conversation.getBoundingClientRect();
+    return [...element.querySelectorAll('.approval-actions button')].every(button => {
+      const rect = button.getBoundingClientRect();
+      return rect.top >= top && rect.bottom <= bottom + 0.5 &&
+        button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    });
+  }), 'At 250%, approvals remain reachable with the terminal docked.');
+  await captureZoomedWindow(page, '-approval-250');
+  await composer.scrollIntoViewIfNeeded();
+  await composer.focus();
+  assert.ok(await composer.evaluate(field => {
+    const clip = field.closest('.conversation').getBoundingClientRect();
+    const bounds = field.getBoundingClientRect();
+    return field === document.activeElement && bounds.top >= clip.top - 0.5 && bounds.bottom <= clip.bottom + 0.5;
+  }), 'The draft remains reachable by scrolling while an approval is pending at 250%.');
+  assert.equal(await composer.inputValue(), pendingDraft);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(() => innerWidth === 740 && innerHeight === 520 &&
+    !document.querySelector('.workbench[data-compact-sidebar]'));
   const approvalDetails = approval.getByRole('group', { name: '操作详情' });
   await approval.focus();
   await page.keyboard.press('Tab');

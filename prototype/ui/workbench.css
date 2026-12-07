@@ -2645,7 +2645,7 @@ summary.extension-heading { cursor: pointer; }
   }
 }
 @media (max-height: 224px) {
-  .workbench[data-compact-sidebar] .terminal-panel:not([data-reserve-conversation], [hidden]) {
+  .workbench[data-compact-sidebar] .terminal-panel:not([hidden]) {
     --terminal-default: 28px;
     min-height: var(--terminal-default);
     max-height: 42px;
@@ -2666,6 +2666,7 @@ summary.extension-heading { cursor: pointer; }
     --jump-size: 22px;
     --jump-gap: 2px;
   }
+  .workbench[data-compact-sidebar] .conversation:has(.approval) { overflow-y: auto; }
   .workbench[data-compact-sidebar] .conversation:not(.conversation-empty) .composer-wrap:not(:has(> .approval)) {
     padding-block-end: 4px;
     & > .composer { padding-block: 3px; }
