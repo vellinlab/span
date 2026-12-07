@@ -476,6 +476,8 @@ function App() {
     } else if (focus === 'canvas') {
       const editor = previewRegion.current?.querySelector('.canvas-editor textarea, .canvas-rendered');
       editor?.focus({ preventScroll: true });
+    } else if (focus === 'pinned-tab') {
+      previewRegion.current?.querySelector('.canvas-tab-list button[aria-pressed="true"]')?.focus({ preventScroll: true });
     } else if (focus === 'content' || (readingOverlay && !previewRegion.current?.contains(document.activeElement) &&
       !document.activeElement?.matches('.sidebar-grip'))) {
       if (focus === 'content' && preview.kind !== 'markdown' && preview.position && previewReader.current) {
@@ -850,7 +852,7 @@ function App() {
     else dismissPreview('trigger');
   }
 
-  function pinPreview() {
+  function pinPreview(event) {
     const tab = canvas.add(config.cwd, preview, true);
     if (!tab) {
       report(new Error('已打开 8 个右侧标签，请先关闭一个。'));
@@ -859,6 +861,7 @@ function App() {
     const reader = previewReader.current;
     const saved = tabPosition(tab.id);
     if (reader && saved && !reader.matches('[aria-busy="true"]')) saved.reading = previewPosition(reader);
+    if (event.currentTarget === document.activeElement) previewFocus.current = 'pinned-tab';
     setPreview({ ...preview, pinnedId: tab.id });
   }
 
