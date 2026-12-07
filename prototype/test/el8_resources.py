@@ -15,6 +15,9 @@ PAGE_KIB = os.sysconf("SC_PAGE_SIZE") // 1024
 RESOURCE_INTERVAL_SECONDS = .1
 CHROMIUM_TYPE = re.compile(rb"--type=(renderer|gpu-process|utility|zygote|crashpad-handler)")
 CHROMIUM_TYPE_IN_TITLE = re.compile(rb"(?:^|[\0 ])" + CHROMIUM_TYPE.pattern + rb"(?=[\0 ]|$)")
+NETWORK_SERVICE = "network.mojom.NetworkService"
+NETWORK_SWITCH = f"--utility-sub-type={NETWORK_SERVICE}".encode()
+NETWORK_SWITCH_IN_TITLE = re.compile(rb"(?:^| )" + re.escape(NETWORK_SWITCH) + rb"(?= |$)")
 
 
 def chromium_type_switches(command):
@@ -26,7 +29,7 @@ def process_role(process, root_pid, chromium_roles):
         return "main"
     reported = chromium_roles.get(process)
     # CDP can group Chromium child processes under a generic role.
-    if reported and reported.lower() != "other":
+    if reported and reported.lower() not in ("other", "utility"):
         return reported
     directory = Path(f"/proc/{process}")
     try:
@@ -34,6 +37,7 @@ def process_role(process, root_pid, chromium_roles):
     except OSError:
         return "exited"
     types = [match.group(1).decode() for arg in args if (match := CHROMIUM_TYPE.fullmatch(arg))]
+    title = b""
     if not types and len(args) == 1 and b" --type=" in args[0]:
         # Chromium on EL8 rewrites argv to one process title with embedded switches.
         try:
@@ -41,8 +45,11 @@ def process_role(process, root_pid, chromium_roles):
         except OSError:
             image = None
         if image in ("span-preview", "electron"):
-            types = chromium_type_switches(args[0])
+            title = args[0]
+            types = chromium_type_switches(title)
     if len(types) == 1:
+        if types[0] == "utility" and (NETWORK_SWITCH in args or NETWORK_SWITCH_IN_TITLE.search(title)):
+            return NETWORK_SERVICE
         return "crashpad" if types[0] == "crashpad-handler" else types[0]
     executable = os.path.basename(args[0])
     if executable == b"chrome_crashpad_handler":

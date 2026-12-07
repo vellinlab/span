@@ -78,7 +78,7 @@ async function chromiumFileMappings(processes) {
   }));
 }
 
-async function linuxStartupTree(app, rendererPid, readyObservedAt) {
+async function linuxStartupTree(app, rendererPid, readyObservedAt, chromiumProcesses) {
   const pid = await app.evaluate(() => process.pid);
   const script = fileURLToPath(new URL('./el8_resources.py', import.meta.url));
   const captureStartedAfterReadyMs = performance.now() - readyObservedAt;
@@ -87,6 +87,12 @@ async function linuxStartupTree(app, rendererPid, readyObservedAt) {
   for (const process of [pid, rendererPid]) {
     assert.ok(tree.process_details.some(({ pid, memory_kib }) => pid === process && memory_kib.Pss > 0),
       `The process-tree snapshot must include PID ${process}`);
+  }
+  for (const { pid, serviceName } of chromiumProcesses.filter(process =>
+    process.serviceName === 'network.mojom.NetworkService' && !process.exitedDuringSampling)) {
+    const network = tree.process_details.find(process => process.pid === pid);
+    assert.equal(network?.role, serviceName, `Classify Chromium's network service at PID ${pid}.`);
+    assert.ok(tree.by_role[serviceName].Rss > 0, 'The tree attributes resident pages to the network service.');
   }
   return { ...tree, captureStartedAfterReadyMs, captureFinishedAfterReadyMs };
 }
@@ -207,7 +213,7 @@ async function check(binary, label, display, firstOnDisplay, exercise, captureBa
     const rendererReady = { usedHeapBytes: readyMetrics.JSHeapUsedSize, totalHeapBytes: readyMetrics.JSHeapTotalSize,
       cpuMs: readyMetrics.ProcessTime * 1000 };
     assert.ok(rendererReady.usedHeapBytes > 0);
-    const startupTree = await (linux ? linuxStartupTree(app, rendererPid, readyObservedAt)
+    const startupTree = await (linux ? linuxStartupTree(app, rendererPid, readyObservedAt, chromiumProcesses)
       : windowsStartupTree(app, rendererPid, readyObservedAt));
     const fileMappings = await chromiumFileMappings(chromiumProcesses);
     const modules = new Set();
