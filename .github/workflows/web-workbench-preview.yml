@@ -35,6 +35,7 @@ permissions:
   contents: read
 
 env:
+  WORKBOOK_MEDIA_BASELINE: ${{ github.head_ref == 'codex/skip-unused-workbook-media' && 'f7009c425f8e02340bcd61790dd323debe1f346c' || '' }}
   FOLLOWING_REPLY_BASELINE: 28b8963cefc13f084686e0d29127ee4232f4f824
   REASONING_BASELINE: c265e68c8f3435cc8e7ef2c1e8f2ea8723fbe8f9
   STREAMING_OUTPUT_BASELINE: 13b84174e13c50c9f17abb3ac50bd353e8115305
@@ -131,10 +132,12 @@ jobs:
             terminal:"$TERMINAL_RENDERER_BASELINE" \
             terminal-cover:"$TERMINAL_COVER_BASELINE" \
             terminal-window:"$TERMINAL_WINDOW_BASELINE" \
-            terminal-collapse:"$TERMINAL_COLLAPSE_BASELINE"
+            terminal-collapse:"$TERMINAL_COLLAPSE_BASELINE" \
+            workbook-media:"$WORKBOOK_MEDIA_BASELINE"
           do
             target="${spec%%:*}-baseline"
             baseline="${spec#*:}"
+            if [[ -z "$baseline" ]]; then continue; fi
             source_dir="$source_root/$target"
             mkdir "$source_dir"
             git fetch --no-tags --depth=1 origin "$baseline"
@@ -339,9 +342,10 @@ jobs:
             streaming-output:"$STREAMING_OUTPUT_BASELINE" reasoning:"$REASONING_BASELINE" \
             process-history:"$PROCESS_HISTORY_BASELINE" \
             startup-loading:"$STARTUP_LOADING_BASELINE" markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
-            terminal-reflow:"$TERMINAL_REFLOW_BASELINE"; do
+            terminal-reflow:"$TERMINAL_REFLOW_BASELINE" workbook-media:"$WORKBOOK_MEDIA_BASELINE"; do
             target="${spec%%:*}-baseline"
             baseline="${spec#*:}"
+            if [[ -z "$baseline" ]]; then continue; fi
             source_dir="$source_root/$target"
             mkdir "$source_dir"
             git fetch --no-tags --depth=1 origin "$baseline"
@@ -370,6 +374,11 @@ jobs:
             "$PWD/windows-workbench-startup.png" | tee windows-workbench-startup.json
           transcript_result=0
           node prototype/test/smoke.mjs "$binary" "$PWD/windows-workbench.png" || transcript_result=$?
+          if [[ -n "$WORKBOOK_MEDIA_BASELINE" ]]; then
+            SPAN_BENCHMARK_COMMIT="$(git rev-parse HEAD)" node prototype/test/workbook-preview.mjs \
+              "$binary" "$PWD/workbook-media-baseline/span-preview.exe" "$WORKBOOK_MEDIA_BASELINE" \
+              "$PWD/windows-workbench-workbook-media.json" || transcript_result=$?
+          fi
           resource_result=0
           node prototype/test/resource-isolation.mjs "$binary" "$PWD/windows-workbench-resource-isolation.json" \
             "$PWD/terminal-baseline/span-preview.exe" "$TERMINAL_RENDERER_BASELINE" \
@@ -469,6 +478,7 @@ jobs:
             windows-workbench-reasoning-*.json
             windows-workbench-process-history.json
             windows-workbench-resource-isolation.json
+            windows-workbench-workbook-media.json
             windows-workbench-long-reply.json
             windows-workbench-following-reply.json
             windows-workbench-following-reply-observers.json
