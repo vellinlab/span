@@ -84,9 +84,12 @@ if (platform === 'startup') {
         'captureFinishedAfterReadyMs'].map(field => tree?.[field]?.toFixed(1) ?? '—'),
     ]));
   }
-} else if (platform === 'el8') {
-  console.log(`## EL8 scroll and resize with terminal output\n\n${report.runner}\n`);
-  console.log(`Preview commit \`${report.candidate_commit}\`, compared with ${report.baseline}.\n`);
+} else if (platform === 'el8' || platform === 'el8-terminal-renderers') {
+  const comparingTerminals = platform === 'el8-terminal-renderers';
+  const title = comparingTerminals ? 'EL8 DOM and WebGL terminal comparison' : 'EL8 scroll and resize with terminal output';
+  const comparison = comparingTerminals ? `. ${report.comparison}` : `, compared with ${report.baseline}`;
+  console.log(`## ${title}\n\n${report.runner}\n`);
+  console.log(`Preview commit \`${report.candidate_commit}\`${comparison}.\n`);
   printTable(['Trial', 'Build', 'RSS P50 (MiB)', 'RSS P95 (MiB)', 'End PSS (MiB)', 'CPU (ms)',
     'CPU (% of one core)', 'RSS samples', 'Scroll paint P95 (ms)', 'Resize paint P95 (ms)'],
   report.runs.map((run, index) => {
@@ -109,6 +112,22 @@ if (platform === 'startup') {
     printTable(['Trial', 'Build', 'Action', 'Samples', 'Tree RSS P50 (MiB)', 'Tree RSS P95 (MiB)',
       'RSS P95 change from first sample (MiB)', 'Renderer at tree RSS P95 (MiB)', 'Tree CPU (% of one core)'], phases);
     console.log('Trial rows follow the measured action order. CPU and the tree RSS change use the first sample inside each action.');
+  }
+  const phaseCpu = report.runs.flatMap((run, index) =>
+    Object.entries(run.resource_usage.scroll_resize_with_terminal.phases ?? {}).flatMap(([name, phase]) => {
+      if (!phase.cpu_by_role_ms) return [];
+      const { main = 0, renderer = 0, GPU = 0, 'gpu-process': gpuProcess = 0 } = phase.cpu_by_role_ms;
+      const stable = Object.values(phase.cpu_by_role_ms).reduce((sum, value) => sum + value, 0);
+      const gpu = GPU + gpuProcess;
+      const remaining = stable - main - renderer - gpu;
+      return [[index + 1, run.app, name, ...[main, renderer, gpu, remaining, phase.cpu_unattributed_ms,
+        phase.cpu_tree_ms].map(value => value.toFixed(1))]];
+    }));
+  if (phaseCpu.length) {
+    console.log('\n### CPU attribution during terminal output\n');
+    printTable(['Trial', 'Renderer mode', 'Action', 'Main (ms)', 'Renderer (ms)', 'GPU (ms)',
+      'Other observed processes (ms)', 'Unattributed CPU (ms)', 'Tree CPU (ms)'], phaseCpu);
+    console.log('Role totals use exclusive CPU from processes present at both phase endpoints. The tree total also includes reaped children.');
   }
   printEl8RssRoles(report.runs.map(run => [run.app, run.resource_usage.scroll_resize_with_terminal]));
   const endContributions = report.runs.flatMap((run, index) => {

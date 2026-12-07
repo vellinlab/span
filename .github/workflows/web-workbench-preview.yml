@@ -184,6 +184,7 @@ jobs:
           }
           summarize_report startup startup-loading.json
           summarize_report el8 benchmark.json
+          summarize_report el8-terminal-renderers terminal-renderers.json
           summarize_report el8-scroll scroll-trace.json
           summarize_report el8-sidebar-drag sidebar-drag.json
           summarize_report el8-process-history process-history.json

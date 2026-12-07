@@ -138,9 +138,10 @@ def snapshot_process_tree(pid, chromium_roles=None, *, include_process_details=F
 class ResourceSampler:
     """Sample kernel RSS counters outside the app's pinned CPU."""
 
-    def __init__(self, pid, chromium_roles=None):
+    def __init__(self, pid, chromium_roles=None, *, cpu_by_role=False):
         self.pid = pid
         self.chromium_roles = chromium_roles or {}
+        self.cpu_by_role = cpu_by_role
         self.samples = []
         self.ready = threading.Event()
         self.stopping = threading.Event()
@@ -172,13 +173,23 @@ class ResourceSampler:
                 roles = live_roles
                 # Include CPU time of already-reaped children, such as terminal commands.
                 ticks = sum(sum(map(int, fields[11:15])) for fields in processes.values())
-                self.samples.append({
+                sample = {
                     "elapsed_ms": round((timestamp - self.started) * 1000, 2),
                     "rss_kib": sum(rss_by_role.values()),
                     "rss_by_role_kib": rss_by_role,
                     "cpu_ms": 1000 * ticks / CLOCK_TICKS,
                     "processes": len(processes),
-                })
+                }
+                if self.cpu_by_role:
+                    # Use only this process's time. The inclusive tree total above also retains reaped children.
+                    sample["process_cpu"] = {
+                        f"{pid}:{fields[19]}": {
+                            "role": live_roles[(pid, fields[19])],
+                            "ticks": int(fields[11]) + int(fields[12]),
+                        }
+                        for pid, fields in processes.items()
+                    }
+                self.samples.append(sample)
                 self.ready.set()
                 if stopping:
                     return
@@ -233,7 +244,7 @@ class ResourceSampler:
         cpu = last["cpu_ms"] - first["cpu_ms"]
         if elapsed <= 0 or cpu < 0:
             raise RuntimeError("Invalid process-tree time counters")
-        return {
+        result = {
             "elapsed_ms": elapsed,
             "cpu_tree_ms": round(cpu, 2),
             "cpu_percent_of_one_core": round(100 * cpu / elapsed, 2),
@@ -241,6 +252,20 @@ class ResourceSampler:
             "rss_p95_sample": p95,
             "sample_count": len(rss),
         }
+        if "process_cpu" in first:
+            # Attribute the CPU of processes observed at both endpoints. The start tick guards against PID reuse.
+            role_ticks = {}
+            for identity, after in last["process_cpu"].items():
+                before = first["process_cpu"].get(identity)
+                if before is None:
+                    continue
+                role = after["role"]
+                role_ticks[role] = role_ticks.get(role, 0) + after["ticks"] - before["ticks"]
+            result["cpu_by_role_ms"] = {
+                role: round(1000 * ticks / CLOCK_TICKS, 2) for role, ticks in role_ticks.items()
+            }
+            result["cpu_unattributed_ms"] = round(cpu - 1000 * sum(role_ticks.values()) / CLOCK_TICKS, 2)
+        return result
 
 
 def main():
