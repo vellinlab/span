@@ -14,7 +14,7 @@ const types = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const spreadsheet = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
-function officeFile(document, parts) {
+export function officeFile(document, parts) {
   const file = {
     '[Content_Types].xml': `<Types xmlns="${types}"><Default Extension="xml" ContentType="application/xml"/>
       <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>`,
@@ -22,7 +22,8 @@ function officeFile(document, parts) {
       Target="${document}"/></Relationships>`,
     ...parts,
   };
-  return zipSync(Object.fromEntries(Object.entries(file).map(([name, contents]) => [name, strToU8(contents)])));
+  return zipSync(Object.fromEntries(Object.entries(file).map(([name, contents]) =>
+    [name, typeof contents === 'string' ? strToU8(contents) : contents])));
 }
 
 function testPdf() {
