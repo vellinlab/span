@@ -3056,6 +3056,7 @@ summary.extension-heading { cursor: pointer; }
 .pdf-page[data-fit="width"] { overflow-anchor: none; }
 .pdf-page canvas { display: block; max-inline-size: 100%; block-size: auto; margin-inline: auto; background: white; }
 .pdf-page[aria-busy="true"] canvas { opacity: .65; }
+.excel-scroll { flex: 0 1 auto; }
 .excel-toolbar { flex-wrap: nowrap; gap: 8px; }
 .excel-toolbar > select {
   min-inline-size: 64px;

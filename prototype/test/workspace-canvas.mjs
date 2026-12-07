@@ -936,7 +936,29 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(Math.abs(afterRows.inset - beforeRows.inset) <= 1 && afterRows.left > beforeRows.left + 40,
     `Row paging keeps the same column in view even when earlier cells become wider: ${JSON.stringify({ beforeRows, afterRows })}`);
   await verifyPagerFocus(nextRows, false);
+  const worksheetViewport = () => grid.evaluate(element => {
+    const table = element.querySelector('table').getBoundingClientRect();
+    const bounds = element.getBoundingClientRect();
+    return { bottomGap: bounds.bottom - table.bottom, horizontalRange: element.scrollWidth - element.clientWidth,
+      verticalRange: element.scrollHeight - element.clientHeight };
+  });
+  const shortWorksheet = await worksheetViewport();
+  assert.ok(shortWorksheet.bottomGap >= -1 && shortWorksheet.bottomGap <= 16 &&
+    shortWorksheet.horizontalRange > 100 && shortWorksheet.verticalRange <= 1,
+    `Keep the horizontal scrollbar below the four visible rows: ${JSON.stringify(shortWorksheet)}`);
   await captureZoomed('-excel-keyboard-last-row-125');
+  if (screenshot) {
+    const previousGrid = await page.addStyleTag({ content: '.excel-scroll { flex: 1 !important; }' });
+    try {
+      const stretched = await worksheetViewport();
+      assert.ok(stretched.bottomGap > shortWorksheet.bottomGap + 100 &&
+        stretched.horizontalRange === shortWorksheet.horizontalRange, JSON.stringify(stretched));
+      await captureZoomed('-excel-short-grid-before-125');
+      console.log(`The horizontal worksheet scrollbar moves ${Math.round(stretched.bottomGap - shortWorksheet.bottomGap)} CSS px closer to the last row.`);
+    } finally {
+      await previousGrid.evaluate(element => element.remove());
+    }
+  }
   await page.keyboard.press('Enter');
   await verifyPagerFocus(nextRows, false);
   await page.keyboard.press('Shift+Tab');
