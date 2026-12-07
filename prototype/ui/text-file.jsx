@@ -1,8 +1,10 @@
 import { lazy, memo, Suspense } from 'react';
 import { WrapText } from 'lucide-react';
+import { BackgroundCodeFile } from './code-layout.jsx';
 
 const CodeFile = lazy(() => import('./code-file.jsx'));
 const maxHighlightedText = 64 * 1024;
+const backgroundHighlightThreshold = 24 * 1024;
 const scrollPositions = new WeakMap();
 const languages = {
   bash: 'bash', c: 'c', cc: 'cpp', cmake: 'cmake', cpp: 'cpp', cs: 'csharp', css: 'css', cxx: 'cpp',
@@ -153,6 +155,9 @@ export const TextFile = memo(function TextFile({ path = '', text, wrap, onReady 
   const highlight = Boolean(language && text.length <= maxHighlightedText);
   const plain = <pre ref={onReady} className="plain-text">{text}</pre>;
   if (!highlight) return plain;
+  if (text.length >= backgroundHighlightThreshold) {
+    return <BackgroundCodeFile language={language} text={text} wrap={wrap} onReady={onReady} />;
+  }
   return <Suspense fallback={plain}>
     <CodeFile language={language} text={text} wrap={wrap} onReady={onReady} />
   </Suspense>;
