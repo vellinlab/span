@@ -242,8 +242,10 @@ export const CanvasEditor = memo(function CanvasEditor({ tab, position, update, 
   const editor = useRef(null);
   const rendered = useRef(null);
   const filename = useRef(null);
+  const continueButton = useRef(null);
   const editFocusFrom = useRef(null);
   const [draft, setDraft] = useState(() => tab.content.text);
+  const confirmingClose = Boolean(discard);
   const edit = tab.mode === 'edit';
   const dirty = canvasDirty(tab);
   const chooseName = !tab.path || tab.copy;
@@ -276,6 +278,13 @@ export const CanvasEditor = memo(function CanvasEditor({ tab, position, update, 
     textarea.setSelectionRange(start, end, direction);
     textarea.scrollTo({ top, left });
   }, [edit, position]);
+  useLayoutEffect(() => {
+    if (confirmingClose && !parked) continueButton.current?.focus({ preventScroll: true });
+  }, [confirmingClose, parked]);
+  function continueEditing() {
+    cancelClose();
+    (editor.current ?? rendered.current)?.focus({ preventScroll: true });
+  }
   function rememberSelection(event) {
     const input = event.currentTarget;
     Object.assign(position, { start: input.selectionStart, end: input.selectionEnd,
@@ -284,7 +293,14 @@ export const CanvasEditor = memo(function CanvasEditor({ tab, position, update, 
 
   return <section className="canvas-editor" data-format={markdown ? 'markdown' : undefined}
     aria-label={edit ? '编辑画布' : '画布预览'} onKeyDown={event => {
-    if (event.nativeEvent.isComposing || event.altKey || event.shiftKey ||
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape' && confirmingClose) {
+      event.preventDefault();
+      event.stopPropagation();
+      continueEditing();
+      return;
+    }
+    if (event.altKey || event.shiftKey ||
         !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
     event.preventDefault();
     saveDraft();
@@ -327,10 +343,12 @@ export const CanvasEditor = memo(function CanvasEditor({ tab, position, update, 
       </div>
     </div>
     {tab.error && <p className="canvas-error" role="alert">{tab.error}</p>}
-    {discard && <div className="canvas-confirm" role="alert">
+    {confirmingClose && <div className="canvas-confirm" role="alert">
       <span>放弃此画布的未保存修改？</span>
-      <button type="button" onClick={cancelClose}>继续编辑</button>
-      <button type="button" onClick={discard}>放弃修改</button>
+      <div className="canvas-confirm-actions">
+        <button type="button" ref={continueButton} onClick={continueEditing}>继续编辑</button>
+        <button type="button" className="canvas-discard" onClick={discard}>放弃修改</button>
+      </div>
     </div>}
     {edit ? <textarea ref={editor} aria-label="画布内容" spellCheck={false} value={draft}
       onSelect={rememberSelection} onScroll={rememberSelection}

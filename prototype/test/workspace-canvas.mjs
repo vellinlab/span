@@ -2059,10 +2059,30 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await editor.press('Control+s');
   await preview.getByRole('alert').filter({ hasText: '文件已被外部修改' }).waitFor();
   assert.equal(await readFile(join(workspace, 'runner.js'), 'utf8'), external);
-  await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
-  await preview.getByRole('button', { name: '继续编辑', exact: true }).click();
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await page.waitForFunction(width => Math.abs(innerWidth - width / 1.25) <= 2, standardWidth);
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  await preview.getByRole('button', { name: '关闭画布', exact: true }).press('Enter');
+  const continuation = preview.getByRole('button', { name: '继续编辑', exact: true });
+  await continuation.waitFor();
+  assert.ok(await continuation.evaluate(keep => {
+    const prompt = keep.closest('.canvas-confirm');
+    const discard = prompt.querySelector('button:last-of-type');
+    const first = keep.getBoundingClientRect();
+    const second = discard.getBoundingClientRect();
+    const panel = prompt.getBoundingClientRect();
+    return keep === document.activeElement && Math.abs(first.top - second.top) < 1 &&
+      first.right < second.left && first.left >= panel.left && second.right <= panel.right;
+  }), 'Keep editing and discard stay together at 125% zoom, with focus on the safe action.');
+  await captureZoomed('-workspace-canvas-close-confirmation-125');
+  await page.keyboard.press('Escape');
+  await continuation.waitFor({ state: 'detached' });
+  assert.ok(await editor.evaluate(element => element === document.activeElement));
+  assert.equal(await editor.inputValue(), edited + '// canvas\n');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
   await preview.getByRole('button', { name: '另存副本', exact: true }).click();
   assert.ok(await narrowNamingToolbar(130, false), 'The narrow copy prompt fits the filename and both labeled rows.');
   await canvasFilename.fill('runner-copy.js');
