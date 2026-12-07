@@ -414,14 +414,22 @@ jobs:
         continue-on-error: true
         run: node prototype/test/resource-summary.mjs windows "$PWD/windows-workbench-scroll.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Summarize Windows native resize and long conversation input
-        if: ${{ !cancelled() && steps.desktop_checks.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.desktop_checks.outcome == 'success' || steps.desktop_checks.outcome == 'failure') }}
         continue-on-error: true
         run: |
-          node prototype/test/resource-summary.mjs startup "$PWD/windows-workbench-startup.json" >> "$GITHUB_STEP_SUMMARY"
-          node prototype/test/resource-summary.mjs windows-resize "$PWD/windows-workbench-long-reply.json" >> "$GITHUB_STEP_SUMMARY"
-          node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-process-history.json" >> "$GITHUB_STEP_SUMMARY"
-          node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-following-reply.json" >> "$GITHUB_STEP_SUMMARY"
-          node prototype/test/resource-summary.mjs markdown-revisit "$PWD/windows-workbench-resource-isolation.json" >> "$GITHUB_STEP_SUMMARY"
+          summary_result=0
+          summarize_report() {
+            local format=$1 file=$2
+            if [[ -s "$file" ]]; then
+              node prototype/test/resource-summary.mjs "$format" "$file" >> "$GITHUB_STEP_SUMMARY" || summary_result=$?
+            fi
+          }
+          summarize_report startup windows-workbench-startup.json
+          summarize_report windows-resize windows-workbench-long-reply.json
+          summarize_report windows-process-history windows-workbench-process-history.json
+          summarize_report windows-process-history windows-workbench-following-reply.json
+          summarize_report markdown-revisit windows-workbench-resource-isolation.json
+          exit "$summary_result"
       - name: Compare Electron and Windows desktop paint during long replies
         if: ${{ !cancelled() && steps.desktop_checks.outcome == 'success' }}
         timeout-minutes: 3
