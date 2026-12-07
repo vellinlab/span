@@ -553,7 +553,8 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 start_stats = stats(app.pid, chromium_roles)
                 if not resize_first:
                     xdo("mousemove", "--window", wid, 650, 240)
-                interaction = observers.enter_context(ResourceSampler(app.pid, chromium_roles))
+                interaction = observers.enter_context(
+                    ResourceSampler(app.pid, chromium_roles, cpu_by_role=bool(terminal_renderer)))
                 if resize_first:
                     resize_phase, resize = measure_resize(win, origin, pixels, interaction)
                     xdo("mousemove", "--window", wid, 650, 240)
@@ -738,11 +739,22 @@ else:
         "rss_by_role": "RSS from the same process-tree sample, grouped by process role",
         "cpu": "Process-tree CPU time including reaped children divided by wall-clock phase duration",
     }
+    if terminal_comparison:
+        report["process_tree_sampling"]["cpu_by_role"] = (
+            "Exclusive CPU of the same PID and start tick at both phase endpoints; "
+            "CPU outside those processes remains in the tree total")
     for name, binary, renderer, resize_first in targets:
         report["runs"].append(benchmark(name, binary, terminal_renderer=renderer, resize_first=resize_first))
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
     if any(run["resize_error"] or not run["resize_visible"] or not run["scroll"] for run in report["runs"]):
         raise SystemExit("One or more interactive runs did not reach their expected resize or paint.")
+    if terminal_comparison:
+        for run in report["runs"]:
+            phases = run["resource_usage"]["scroll_resize_with_terminal"]["phases"]
+            for name in ("scroll", "resize"):
+                roles = phases[name].get("cpu_by_role_ms", {})
+                if not {"main", "renderer"} <= roles.keys() or not {"GPU", "gpu-process"} & roles.keys():
+                    raise SystemExit(f"{run['app']} {name}: CPU sample is missing a stable main, renderer, or GPU process.")
     if compare_resize_order:
         for run in report["runs"]:
             phases = run["resource_usage"]["scroll_resize_with_terminal"]["phases"]
