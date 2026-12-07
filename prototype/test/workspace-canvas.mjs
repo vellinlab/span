@@ -292,6 +292,7 @@ async function verifyCanvasScrollMeasurement(reader) {
 
 export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspace, screenshot) {
   await verifyBinaryPreviewTransfer(app, page, workspace);
+  const sidebarTools = sidebar.getByRole('navigation', { name: '工作台面板' });
   const captureZoomed = async suffix => {
     if (!screenshot) return;
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -2391,10 +2392,24 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     assert.equal(await canvasTabs.getByRole('button', { name: sharedName, exact: true }).getAttribute('aria-pressed'), 'true');
     assert.deepEqual(await paneWidths(), widthsBeforeClose, 'Closing a tab must keep both panes at their current widths while the adjacent file loads.');
     await captureZoomed('-workspace-canvas-close-loading-125');
+    const opening = await preview.getByText('正在打开文件…', { exact: true }).elementHandle();
+    await sidebarTools.getByRole('button', { name: '会话', exact: true }).press('Enter');
+    await fileList.waitFor({ state: 'detached' });
+    await sidebarTools.getByRole('button', { name: '文件', exact: true }).press('Enter');
+    await parentFolder.press('Enter');
+    await open('EL8');
+    await page.waitForFunction(() => document.activeElement.matches('.file-directory') && document.activeElement.textContent === 'EL8');
+    assert.ok(await opening.evaluate(node => node.isConnected),
+      'A pinned preview continues loading across sidebar tab and folder navigation.');
+    await opening.dispose();
+    assert.deepEqual(await paneWidths(), widthsBeforeClose);
+    await captureZoomed('-workspace-canvas-nav-during-load-125');
   } finally {
     await releaseEl8Preview();
   }
   await platformHeading('EL8').waitFor();
+  assert.ok(await sidebar.locator('.file-directory').evaluate(label => label === document.activeElement),
+    'A completed pinned preview leaves keyboard focus with the directory the user selected.');
   assert.deepEqual(await paneWidths(), widthsBeforeClose);
   assert.equal(await canvasTabs.getByRole('button', { name: sharedName, exact: true }).count(), 1);
   await grip.dblclick();
@@ -2431,7 +2446,6 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.deepEqual(await folderPosition(), openingPosition, 'Returning to the parent preserves the folder position and focus.');
   await captureZoomed('-workspace-folder-return');
 
-  const sidebarTools = sidebar.getByRole('navigation', { name: '工作台面板' });
   const fileFolder = sidebar.getByRole('button', { name: folderToRestore, exact: true });
   await sidebarTools.getByRole('button', { name: '会话', exact: true }).press('Enter');
   await fileList.waitFor({ state: 'detached' });
