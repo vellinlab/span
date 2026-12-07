@@ -2946,9 +2946,17 @@ summary.extension-heading { cursor: pointer; }
   .canvas-editor textarea:focus-visible { outline: 1px solid Highlight; outline-offset: -2px; }
 }
 .canvas-error { margin: 0; padding: 7px 12px; color: #ecb0a2; font-size: var(--text-ui); }
-.canvas-confirm { flex-wrap: wrap; background: var(--panel); }
-.canvas-confirm span { margin-inline-end: auto; }
+.canvas-confirm { flex-wrap: wrap; row-gap: 4px; background: var(--panel); }
+.canvas-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+}
 .canvas-confirm button { flex: none; background: var(--selected); }
+.canvas-confirm .canvas-discard { color: var(--failure); }
 :is(.preview-content, .canvas-rendered):has(> .code-file) {
   --code-gutter-min: 32px;
   --code-number-padding: 8px;
