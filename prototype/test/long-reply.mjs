@@ -722,17 +722,27 @@ async function sampleLatestAnimation(page, latest, metrics, trial) {
 
 async function sampleMinimizedLatestAnimation(app, page, latest, metrics, rendererPid, trial) {
   const override = await page.addStyleTag({
-    content: '.transcript-jump[data-window-hidden] .jump-dots i { animation-play-state: running !important; }',
+    content: '.transcript-jump[data-window-hidden] .jump-dots i { animation-name: jump-dot; animation-play-state: paused; }',
   });
   const toggleWindow = minimized => app.evaluate(({ BrowserWindow }, minimized) => {
     const window = BrowserWindow.getAllWindows()[0];
     if (minimized) window.minimize();
     else window.restore();
   }, minimized);
-  const animations = () => latest.locator('.jump-dots i').evaluateAll(dots => dots.map(dot => ({
-    state: getComputedStyle(dot).animationPlayState,
-    time: dot.getAnimations()[0]?.currentTime ?? null,
-  })));
+  const animations = () => latest.locator('.jump-dots i').evaluateAll(dots => dots.map(dot => {
+    const style = getComputedStyle(dot);
+    const [animation] = dot.getAnimations();
+    return {
+      name: style.animationName, requestedState: style.animationPlayState,
+      playState: animation?.playState ?? null, pending: animation?.pending ?? null,
+      time: animation?.currentTime ?? null,
+    };
+  }));
+  const checkMotion = (dots, removed) => {
+    assert.equal(dots.length, 3);
+    assert.ok(dots.every(dot => removed ? dot.name === 'none' && dot.playState === null
+      : dot.name === 'jump-dot' && dot.requestedState === 'paused' && dot.playState !== null), JSON.stringify(dots));
+  };
   let driver;
   const samples = [];
   try {
@@ -745,32 +755,31 @@ async function sampleMinimizedLatestAnimation(app, page, latest, metrics, render
     await toggleWindow(true);
     await page.waitForFunction(() => document.querySelector('.transcript-jump[data-window-hidden]'), null, { polling: 50 });
     const order = trial % 2 === 0 ? [true, false, false, true] : [false, true, true, false];
-    for (const paused of order) {
-      await override.evaluate((style, paused) => { style.sheet.disabled = paused; }, paused);
+    for (const removed of order) {
+      await override.evaluate((style, removed) => { style.sheet.disabled = removed; }, removed);
       await delay(160);
       const first = await animations();
-      const expected = Array(3).fill(paused ? 'paused' : 'running');
-      assert.deepEqual(first.map(animation => animation.state), expected);
+      checkMotion(first, removed);
       const start = await metrics();
       const native = linux ? await observeEl8Resources(app, rendererPid) : undefined;
       let processTree;
       try {
         if (driver) assert.equal(await driver.request(`resources-start ${rendererPid}`), 'sampling');
-        await delay(2300);
+        await delay(5000);
         processTree = native ? await native.stop() : summarizeWindowsResources(await driver.request('resources-stop'));
       } finally {
         native?.close();
       }
       const end = await metrics();
       const last = await animations();
-      assert.deepEqual(last.map(animation => animation.state), expected);
+      checkMotion(last, removed);
       assert.ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized()));
       const motionTimeMs = last.map(({ time }, index) => {
         const initial = first[index].time;
         return time === null || initial === null ? null : time - initial;
       });
-      samples.push({ paused, processTree, rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
-        rendererElapsedMs: (end.Timestamp - start.Timestamp) * 1000, motionTimeMs });
+      samples.push({ removed, processTree, rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
+        rendererElapsedMs: (end.Timestamp - start.Timestamp) * 1000, first, last, motionTimeMs });
     }
   } finally {
     driver?.close();
