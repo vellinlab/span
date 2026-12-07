@@ -3,13 +3,15 @@ import DOMPurify from 'dompurify';
 import WordWorker from './word-worker.js?worker&inline';
 import { OfficeStatus, useOfficeDocument } from './office-preview.jsx';
 
+const smallDocumentLimit = 128 * 1024;
 const smallDocuments = {
   // Reopening a parked preview reuses its byte object. Closing or rereading it releases that key.
   results: new WeakMap(),
-  accepts: result => typeof result.html === 'string' && result.html.length <= 128 * 1024,
+  accepts: result => typeof result.html === 'string' &&
+    result.images.reduce((size, image) => size + image.bytes.byteLength, result.html.length) <= smallDocumentLimit,
 };
 
-function WordDocument({ html, restoreThrough, onReady }) {
+function WordDocument({ html, images, restoreThrough, onReady }) {
   const article = useRef(null);
   useEffect(() => {
     const target = article.current;
@@ -17,8 +19,7 @@ function WordDocument({ html, restoreThrough, onReady }) {
       RETURN_DOM_FRAGMENT: true,
       ALLOWED_TAGS: ['p', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'u', 's', 'sup', 'sub',
         'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img', 'hr'],
-      ALLOWED_ATTR: ['alt', 'src', 'rowspan', 'colspan'],
-      ALLOWED_URI_REGEXP: /^data:image\/(?:png|jpeg|gif|webp);base64,/i,
+      ALLOWED_ATTR: ['alt', 'data-word-image', 'rowspan', 'colspan'],
       ALLOW_DATA_ATTR: false,
       ALLOW_ARIA_ATTR: false,
     });
@@ -35,11 +36,13 @@ function WordDocument({ html, restoreThrough, onReady }) {
     const followingBlock = fragment.children[restoreThrough + 1];
     const imageEvents = new AbortController();
     for (const image of fragment.querySelectorAll('img')) {
-      const match = /^data:(image\/(?:png|jpeg|gif|webp));base64,([a-z0-9+/=]+)$/i.exec(image.getAttribute('src') ?? '');
-      if (!match) {
+      const index = image.getAttribute('data-word-image') ?? '';
+      const media = /^\d+$/.test(index) ? images[Number(index)] : undefined;
+      if (!media) {
         image.remove();
         continue;
       }
+      image.removeAttribute('data-word-image');
       if (restoreThrough >= 0 && (!fragment.contains(followingBlock ?? null) ||
         (image.compareDocumentPosition(followingBlock) & Node.DOCUMENT_POSITION_FOLLOWING))) {
         pendingImages.push(new Promise(resolve => {
@@ -48,7 +51,7 @@ function WordDocument({ html, restoreThrough, onReady }) {
           image.addEventListener('error', resolve, options);
         }));
       }
-      const url = URL.createObjectURL(new Blob([Uint8Array.fromBase64(match[2])], { type: match[1] }));
+      const url = URL.createObjectURL(new Blob([media.bytes], { type: media.type }));
       urls.push(url);
       image.src = url;
     }
@@ -65,12 +68,12 @@ function WordDocument({ html, restoreThrough, onReady }) {
       target.replaceChildren();
       for (const url of urls) URL.revokeObjectURL(url);
     };
-  }, [html, restoreThrough, onReady]);
+  }, [html, images, restoreThrough, onReady]);
   return <article className="prose word-preview" aria-label="Word 文档内容" ref={article} />;
 }
 
 export default memo(function WordPreview({ data, restoreThrough, onReady }) {
   const result = useOfficeDocument(WordWorker, data, smallDocuments);
   if (!result || result.error) return <OfficeStatus result={result} />;
-  return <WordDocument html={result.html} restoreThrough={restoreThrough} onReady={onReady} />;
+  return <WordDocument html={result.html} images={result.images} restoreThrough={restoreThrough} onReady={onReady} />;
 });

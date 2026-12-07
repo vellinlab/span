@@ -15,11 +15,12 @@ function boundedArchive(data, includeEntry) {
   } });
 }
 
-export function serveOfficeDocument(parse, includeEntry = () => true) {
+export function serveOfficeDocument(parse, { includeEntry = () => true, transfer = () => [] } = {}) {
   self.onmessage = async ({ data: bytes }) => {
     try {
       const files = boundedArchive(bytes, includeEntry);
-      postMessage(await parse(files));
+      const result = await parse(files);
+      postMessage(result, transfer(result));
     } catch (error) {
       postMessage({ error: String(error.message || error) });
     }
