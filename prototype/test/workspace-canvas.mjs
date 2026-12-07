@@ -1492,13 +1492,9 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     let request;
     window.Worker = class extends NativeWorker {
       postMessage(message, ...args) {
-        if (message?.language === 'javascript' && message.text.startsWith('const operation1 =')) {
-          const pending = request = { worker: this, terminated: false };
-          this.addEventListener('message', event => {
-            if (!event.isTrusted) return;
-            event.stopImmediatePropagation();
-            pending.result = event.data;
-          });
+        if (message?.language === 'javascript' && message.text?.startsWith('const operation1 =')) {
+          const pending = request = { worker: this, terminated: false, receive: this.onmessage };
+          this.onmessage = event => { pending.result = event.data; };
         }
         super.postMessage(message, ...args);
       }
@@ -1510,7 +1506,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     return {
       status: () => ({ ready: request?.result?.type === 'root', terminated: request?.terminated }),
       reset: () => { request = undefined; },
-      deliver: () => request.worker.dispatchEvent(new MessageEvent('message', { data: request.result })),
+      deliver: () => {
+        const { worker, result, receive, terminated } = request;
+        if (!terminated) worker.onmessage = receive;
+        worker.dispatchEvent(new MessageEvent('message', { data: result }));
+      },
       restore: () => { window.Worker = NativeWorker; },
     };
   });
@@ -1522,9 +1522,13 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     await codeReader.press('PageDown');
     await page.waitForFunction(() => document.activeElement.matches('.preview-content') && document.activeElement.scrollTop > 60);
     const bookmark = await history.evaluate(code => {
+      const text = code.firstChild;
+      if (text?.nodeType !== Node.TEXT_NODE || !text.data.startsWith('const operation1')) {
+        throw new Error('The source must remain plain until the held syntax reply is delivered.');
+      }
       const range = document.createRange();
-      range.setStart(code.firstChild, 0);
-      range.setEnd(code.firstChild, 'const operation1'.length);
+      range.setStart(text, 0);
+      range.setEnd(text, 'const operation1'.length);
       document.getSelection().removeAllRanges();
       document.getSelection().addRange(range);
       return code.closest('.preview-content').scrollTop;
