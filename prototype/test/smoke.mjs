@@ -72,7 +72,7 @@ async function checkCompactComposer(page, actionCount) {
     };
   });
   assert.deepEqual(layout, { actions: actionCount, aligned: true, fits: true, reachable: true },
-    'At 200% the composer keeps its controls in one row, with the main actions on the right.');
+    'The compact composer keeps its controls in one row, with the main actions on the right.');
 }
 
 async function checkQuotaFill(meter, remaining, frame) {
@@ -1854,8 +1854,54 @@ try {
       remaining: log.scrollHeight - log.clientHeight - log.scrollTop, reading: log.dataset.readingHistory }));
     throw new Error(`Expected to re-enter history at 200%: ${JSON.stringify(position)}`, { cause });
   });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2.5));
+  await page.waitForFunction(() => innerWidth === 296 && innerHeight === 208 &&
+    document.querySelector('.workbench[data-compact-sidebar].sidebar-collapsed'));
+  await checkCompactComposer(page, 2);
+  await reasoningJump.waitFor();
+  const highZoomGeometry = () => transcript.evaluate(log => {
+    const area = log.closest('.workspace-area');
+    const terminal = area.querySelector('.terminal-panel');
+    const canvas = terminal.querySelector('.terminal-canvas');
+    const screen = canvas.querySelector('.xterm-screen');
+    const bounds = canvas.getBoundingClientRect();
+    return { width: area.clientWidth, history: log.clientHeight, top: log.scrollTop, dock: terminal.clientHeight,
+      terminalRowFits: screen?.clientHeight > 0 && screen.getBoundingClientRect().bottom <= bounds.bottom + 0.5 };
+  });
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('.terminal-canvas');
+    const screen = canvas.querySelector('.xterm-screen');
+    return screen?.clientHeight > 0 && screen.getBoundingClientRect().bottom <= canvas.getBoundingClientRect().bottom + 0.5;
+  });
+  const highZoom = await highZoomGeometry();
+  assert.ok(highZoom.width === 296 && highZoom.history >= 18 && highZoom.dock >= 26 && highZoom.terminalRowFits,
+    `At 250%, conversation and terminal each have a full row: ${JSON.stringify(highZoom)}`);
+  const highZoomDraft = await draftPosition();
+  await captureZoomedWindow(page, '-composer-running-250');
+  const openSidebar = page.getByRole('button', { name: '展开侧栏' });
+  const closeSidebar = page.getByRole('button', { name: '收起侧栏' });
+  await openSidebar.press('Enter');
+  await compactSelection.waitFor();
+  assert.equal(await page.locator('.workspace-area').evaluate(element => element.inert), true);
+  assert.deepEqual(await highZoomGeometry(), highZoom);
+  await captureZoomedWindow(page, '-sidebar-overlay-250');
+  await page.getByRole('button', { name: '搜索', exact: true }).press('Enter');
+  const highZoomSearch = page.getByRole('textbox', { name: '搜索会话' });
+  await highZoomSearch.waitFor();
+  await page.waitForFunction(() => document.activeElement.matches('input[aria-label="搜索会话"]'));
+  await highZoomSearch.press('Escape');
+  await closeSidebar.press('Escape');
+  assert.ok(await openSidebar.evaluate(button => button === document.activeElement));
+  assert.equal(await page.locator('.workspace-area').evaluate(element => element.inert), false);
+  await openSidebar.press('Enter');
+  await page.locator('.sidebar-backdrop').click({ position: { x: 278, y: 50 } });
+  await openSidebar.waitFor();
+  assert.deepEqual(await draftPosition(), highZoomDraft);
+  assert.equal(await composer.inputValue(), longDraft);
+  assert.deepEqual(await highZoomGeometry(), highZoom);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(() => innerWidth === 592 && innerHeight === 416);
+  await page.getByRole('separator', { name: '调整侧栏宽度' }).waitFor();
   await liveReasoning.press('Enter');
   await compactProgress.waitFor();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
