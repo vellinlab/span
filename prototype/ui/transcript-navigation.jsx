@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
+import { observeWindowHidden } from './window-visibility.js';
 
 let transcriptRequest;
 let transcriptView;
@@ -31,7 +32,17 @@ export function transcriptIsAtEnd(element) {
 
 export function LatestMessageButton({ scroll, className, label = '滚到最新消息', iconOnly = false, running, onJump,
   preservePointerFocus }) {
-  return <button type="button" className={`jump-latest ${className}`} data-running={running || undefined}
+  const button = useRef(null);
+  useLayoutEffect(() => {
+    if (!running) return;
+    const control = button.current;
+    const stop = observeWindowHidden(hidden => control.toggleAttribute('data-window-hidden', hidden));
+    return () => {
+      stop();
+      control.removeAttribute('data-window-hidden');
+    };
+  }, [running]);
+  return <button ref={button} type="button" className={`jump-latest ${className}`} data-running={running || undefined}
     title={label} aria-label={label} aria-description={running ? '任务仍在运行' : undefined}
     onMouseDown={event => {
       // Blurring a tall draft on press can move the button before release.

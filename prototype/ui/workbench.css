@@ -610,6 +610,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
   .jump-dots i { animation: jump-dot 1.15s ease-in-out infinite; }
   .jump-dots i:nth-child(2) { animation-delay: 120ms; }
   .jump-dots i:nth-child(3) { animation-delay: 240ms; }
+  .jump-latest[data-window-hidden] .jump-dots i { animation-play-state: paused; }
 }
 @keyframes jump-dot {
   0%, 60%, 100% { opacity: 0.65; transform: translateY(0); }
