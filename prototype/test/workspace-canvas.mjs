@@ -1511,7 +1511,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       }
     };
     return {
-      status: () => ({ ready: request?.result?.type === 'root', terminated: request?.terminated }),
+      status: () => ({ ready: request?.result instanceof Uint32Array, terminated: request?.terminated }),
       reset: () => { request = undefined; },
       deliver: () => {
         const { worker, result, receive, terminated } = request;
@@ -1543,10 +1543,14 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     });
     await syntaxReply.evaluate(reply => reply.deliver());
     assert.ok((await syntaxReply.evaluate(reply => reply.status())).terminated);
-    assert.equal(await history.locator('.hljs-keyword').count(), 0);
+    await preview.locator('.code-file[data-syntax-highlighted]').waitFor();
+    assert.ok(await history.evaluate(code => {
+      const first = CSS.highlights.get('span-code-keyword')?.values().next().value;
+      return first?.startContainer === code.firstChild && first.endContainer === code.firstChild &&
+        code.firstChild.data.slice(first.startOffset, first.endOffset) === 'const';
+    }), 'The first keyword is colored on the original source text.');
     assert.equal(await page.evaluate(() => document.getSelection().toString()), 'const operation1');
     await history.evaluate(code => code.ownerDocument.getSelection().removeAllRanges());
-    await history.locator('.hljs-keyword').first().waitFor({ state: 'attached' });
     assert.ok(await history.evaluate((code, original) => code === original, readableSource),
       'The code layout stays mounted as the first syntax colors arrive.');
     await readableSource.dispose();
@@ -1566,6 +1570,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     await syntaxReply.evaluate(reply => reply.deliver());
     await runner.locator('.hljs-keyword').first().waitFor();
     assert.equal((await runner.textContent()).replaceAll('\r\n', '\n'), script);
+    assert.equal(await runner.evaluate(() => CSS.highlights.has('span-code-keyword')), false);
   } finally {
     await syntaxReply.evaluate(reply => reply.restore());
     await syntaxReply.dispose();
@@ -2501,15 +2506,15 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await open('workspace-history.js');
   await wrap.press('Enter');
   const sourceLine = source.locator('[data-line="240"]');
-  const highlightedLine = sourceLine.locator('.hljs-keyword');
-  await highlightedLine.waitFor();
+  const highlightedSource = preview.locator('.code-file[data-wrap][data-syntax-highlighted]');
+  await highlightedSource.waitFor();
   const positionSourceLine = () => scrollToPreviewBlock(sourceLine);
   await positionSourceLine();
   const parkedWidth = await codeReader.evaluate(reader => reader.clientWidth);
   const elements = await source.evaluate(code => code.querySelectorAll('*').length);
-  assert.ok(elements > 2000);
+  assert.equal(elements, 1100, 'Wrapped syntax retains one row and one text wrapper per line.');
   assert.equal(await readingLine(), 240);
-  const originalLine = await highlightedLine.elementHandle();
+  const originalLine = await sourceLine.elementHandle();
   try {
     await page.getByRole('button', { name: '返回会话', exact: true }).press('Enter');
     await page.locator('#file-preview[hidden] .preview-content > .code-file').waitFor({ state: 'attached' });
@@ -2522,7 +2527,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     }, wideSize);
     await page.locator('.workspace-area:not([data-preview-overlay])').waitFor();
     await page.getByRole('button', { name: '继续预览', exact: true }).press('Enter');
-    assert.ok(await highlightedLine.evaluate((element, prior) => element === prior, originalLine));
+    assert.ok(await sourceLine.evaluate((element, prior) => element === prior, originalLine));
   } finally {
     await originalLine.dispose();
   }
@@ -2532,8 +2537,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await readingLine(), 240, 'Resuming at a different width preserves the first visible source line.');
   console.log(`Reused ${elements} highlighted preview elements and restored the source line at a different pane width.`);
 
-  const codeReadingOffset = () => highlightedLine.evaluate(mark => {
-    const row = mark.closest('[data-line]');
+  const codeReadingOffset = () => sourceLine.evaluate(row => {
     const reader = row.closest('.canvas-rendered, .preview-content');
     return row.getBoundingClientRect().top - reader.getBoundingClientRect().top;
   });
@@ -2698,9 +2702,9 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await editInCanvas.press('Enter');
   await verifyWrappedCodeReuse(page, async () => {
     await showCanvasReader.press('Enter');
-    await highlightedLine.waitFor();
+    await highlightedSource.waitFor();
     assert.equal(await readingLine(), 240);
-  }, () => resumeCanvas(highlightedLine));
+  }, () => resumeCanvas(sourceLine));
   assert.equal(await readingLine(), 240, 'Resuming a Canvas preview preserves its first visible source line.');
   const canvasOffset = await codeReadingOffset();
   await narrowCodePane(canvasOffset);

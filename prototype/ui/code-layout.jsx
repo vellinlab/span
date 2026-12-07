@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
+import { syntaxHighlights } from './code-syntax-ranges.js';
 
 const tabSize = 4;
 const maxContinuationColumns = 12;
@@ -85,29 +86,68 @@ export function CodeLayout({ tokens, text, wrap, onReady }) {
   return <pre ref={onReady} className="code-file" data-wrap={wrap ? '' : undefined} style={style}>{content}</pre>;
 }
 
-function selectedCode(code, selection) {
-  if (!selection || selection.isCollapsed) return false;
-  for (let index = 0; index < selection.rangeCount; index++) {
-    if (selection.getRangeAt(index).intersectsNode(code)) return true;
+function paintRanges(pre, ranges) {
+  const document = pre.ownerDocument;
+  const { CSS, Highlight, NodeFilter, StaticRange } = document.defaultView;
+  const walker = document.createTreeWalker(pre.querySelector(':scope > code'), NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  let offset = 0;
+  function reach(position) {
+    while (node && position > offset + node.length) {
+      offset += node.length;
+      node = walker.nextNode();
+    }
   }
-  return false;
+  const grouped = syntaxHighlights.map(() => []);
+  for (let index = 0; index < ranges.length; index += 3) {
+    const start = ranges[index];
+    const end = ranges[index + 1];
+    reach(start);
+    const startContainer = node;
+    const startOffset = start - offset;
+    reach(end);
+    if (!node) return;
+    grouped[ranges[index + 2]].push(new StaticRange({
+      startContainer, startOffset, endContainer: node, endOffset: end - offset,
+    }));
+  }
+  const installed = [];
+  grouped.forEach((batch, color) => {
+    if (!batch.length) return;
+    const name = syntaxHighlights[color];
+    let highlight = CSS.highlights.get(name);
+    if (!highlight) {
+      highlight = new Highlight();
+      CSS.highlights.set(name, highlight);
+    }
+    for (const range of batch) highlight.add(range);
+    installed.push({ name, highlight, batch });
+  });
+  pre.setAttribute('data-syntax-highlighted', '');
+  return () => {
+    pre.removeAttribute('data-syntax-highlighted');
+    for (const { name, highlight, batch } of installed) {
+      for (const range of batch) highlight.delete(range);
+      if (!highlight.size && CSS.highlights.get(name) === highlight) CSS.highlights.delete(name);
+    }
+  };
 }
 
 export function BackgroundCodeFile({ language, text, wrap, onReady }) {
   const element = useRef(null);
   const [result, setResult] = useState(null);
-  const tokens = result?.language === language && result.text === text ? result.tokens : null;
+  const ranges = result?.language === language && result.text === text ? result.ranges : null;
   const mount = useCallback(node => {
     element.current = node;
     onReady?.(node);
   }, [onReady]);
+  useLayoutEffect(() => {
+    if (ranges) return paintRanges(element.current, ranges);
+  }, [ranges, wrap]);
   useEffect(() => {
-    const code = element.current;
-    const document = code.ownerDocument;
     let worker;
     let closed = false;
     let timer;
-    let highlighted;
     function stopWorker() {
       clearTimeout(timer);
       if (!worker) return;
@@ -116,26 +156,12 @@ export function BackgroundCodeFile({ language, text, wrap, onReady }) {
       worker.terminate();
       worker = undefined;
     }
-    function apply() {
-      if (closed || element.current !== code || selectedCode(code, document.getSelection())) return;
-      document.removeEventListener('selectionchange', apply);
-      setResult({ language, text, tokens: highlighted });
-    }
-    // Load syntax processing alongside the readable preview, independent of the short-file code chunk.
-    const rendering = import('hast-util-to-jsx-runtime').catch(() => null);
     void import('./code-syntax-worker.js?worker&inline').then(({ default: SyntaxWorker }) => {
       if (closed) return;
       worker = new SyntaxWorker();
       worker.onmessage = ({ data }) => {
         stopWorker();
-        if (closed || !data) return;
-        void rendering.then(renderer => {
-          if (closed || !renderer) return;
-          highlighted = { tree: data, convert: renderer.toJsxRuntime };
-          // Replacing the token spans would clear a selection made while the worker ran.
-          document.addEventListener('selectionchange', apply);
-          apply();
-        });
+        if (!closed && data) setResult({ language, text, ranges: data });
       };
       worker.onerror = stopWorker;
       timer = setTimeout(stopWorker, 10_000);
@@ -144,8 +170,7 @@ export function BackgroundCodeFile({ language, text, wrap, onReady }) {
     return () => {
       closed = true;
       stopWorker();
-      document.removeEventListener('selectionchange', apply);
     };
   }, [language, text]);
-  return <CodeLayout tokens={tokens} text={text} wrap={wrap} onReady={mount} />;
+  return <CodeLayout text={text} wrap={wrap} onReady={mount} />;
 }

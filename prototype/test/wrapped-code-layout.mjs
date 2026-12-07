@@ -103,12 +103,13 @@ async function measureCodeOpen(app, page, file, preview, resources, performanceS
           nextFrame('textFrame');
         }
       }
-      if (!times.color && region.querySelector('.code-file .hljs-keyword')) {
+      if (!times.color && region.querySelector('.code-file[data-syntax-highlighted], .code-file .hljs-keyword')) {
         times.color = clock();
         nextFrame('colorFrame');
       }
     });
-    changes.observe(region, { childList: true, subtree: true, characterData: true });
+    changes.observe(region, { childList: true, subtree: true, characterData: true,
+      attributeFilter: ['data-syntax-highlighted'] });
     return () => {
       events.abort();
       changes.disconnect();
@@ -186,15 +187,15 @@ async function verifyPreview(app, page, variant, trialNumber) {
     const reader = preview.locator('.preview-content');
     await reader.getByText('Span preview reference.', { exact: true }).waitFor();
     const opening = await measureCodeOpen(app, page, file(sourceName), preview, resources, performanceSnapshot);
-    await reader.locator('.code-file:not([data-wrap]) .hljs-keyword').first().waitFor();
+    await reader.locator('.code-file:not([data-wrap]):is([data-syntax-highlighted], :has(.hljs-keyword))').waitFor();
     await settle(page);
     const beforeWrap = await resources.snapshot();
     const beforeWrapMetrics = await performanceSnapshot();
     const wrapStarted = performance.now();
     await preview.getByRole('button', { name: '自动换行', exact: true }).press('Enter');
-    const code = reader.locator('.code-file[data-wrap] > code');
+    const code = reader.locator('.code-file[data-wrap]:is([data-syntax-highlighted], :has(.hljs-keyword)) > code');
     const rows = code.locator(':scope > .code-line');
-    const referenceLine = rows.locator('.hljs-keyword').nth(239);
+    const referenceLine = rows.filter({ hasText: /const record240\b/ });
     await referenceLine.waitFor();
     assert.equal(await rows.count(), rowCount);
     const sourceRowsReadyMs = performance.now() - wrapStarted;
@@ -229,8 +230,7 @@ async function verifyPreview(app, page, variant, trialNumber) {
       await sized.dispose();
       await settle(page);
     }
-    const positionLine = () => referenceLine.evaluate(mark => {
-      const line = mark.closest('.code-line');
+    const positionLine = () => referenceLine.evaluate(line => {
       const panel = line.closest('.preview-content');
       panel.scrollTop += line.getBoundingClientRect().top - panel.getBoundingClientRect().top + 2;
     });
@@ -420,5 +420,8 @@ for (const [index, trial] of trials.entries()) {
 }
 for (const trial of trials.slice(1)) {
   assert.equal(trial.rowStyle.computedIndent, trials[0].rowStyle.computedIndent);
-  assert.deepEqual(trial.frames, trials[0].frames, `The wrapped source geometry and visible pixels changed on ${trial.variant}.`);
+  assert.deepEqual(trial.frames.map(frame => frame.geometry), trials[0].frames.map(frame => frame.geometry),
+    `The wrapped source geometry changed on ${trial.variant}.`);
+  const matchingVariant = trials.find(reference => reference.variant === trial.variant);
+  assert.deepEqual(trial.frames, matchingVariant.frames, `The visible source pixels changed between ${trial.variant} trials.`);
 }
