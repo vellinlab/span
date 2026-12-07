@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { captureWindowDesktop, dragWindowEdge, windowsFullWindowDrag } from './window-edge.mjs';
-import { summarizeWindowsResources, windowsDesktopDriver } from './windows-desktop.mjs';
+import { assertWindowsCaptureOrder, summarizeWindowsResources, windowsDesktopDriver } from './windows-desktop.mjs';
 
 const following = process.argv.includes('--following');
 const processHistory = process.argv.includes('--process-history');
@@ -190,8 +190,11 @@ async function checkWindowReflow(app, page, transcript, latest, tailInView) {
           `Drag did not paint the calibrated transcript: ${JSON.stringify({ expected, initial, ...paint })}`);
         assert.ok(paint.geometryAt >= timing.finalMoveAt && timing.geometryAt >= timing.finalMoveAt,
           'The native width and target viewport must follow the final mouse move.');
+        assertWindowsCaptureOrder(paint);
+        const { previousCaptureStartedAt, previousCaptureFinishedAt, captureStartedAt } = paint;
         return { holdMs, finalMoveAt: timing.finalMoveAt, releaseAt: timing.releaseAt,
           nativeWidthAt: paint.geometryAt, viewportAt: timing.geometryAt, desktopAt: paint.shownAt,
+          previousCaptureStartedAt, previousCaptureFinishedAt, captureStartedAt,
           nativeWidthMs: paint.geometryAt - timing.finalMoveAt,
           viewportMs: timing.geometryAt - timing.finalMoveAt, desktopMs: paint.shownAt - timing.finalMoveAt,
           captures: paint.captures, changes: paint.changes, initial };
@@ -457,12 +460,7 @@ async function observeWindowsDraft(app, area) {
       assert.ok(Number.isFinite(desktopPaint.shownAt) && desktopPaint.frame === expected && desktopPaint.changes > 0,
         `Windows desktop did not paint ${value}: ${JSON.stringify({ initial, expected, ...desktopPaint })}`);
       assert.ok(desktopPaint.shownAt >= Math.floor(sample.sentAt), 'The Windows desktop frame must follow the input.');
-      const { previousCaptureStartedAt, previousCaptureFinishedAt, captureStartedAt, shownAt } = desktopPaint;
-      const previousCaptureOrdered = (previousCaptureStartedAt === null && previousCaptureFinishedAt === null) ||
-        (Number.isFinite(previousCaptureStartedAt) && Number.isFinite(previousCaptureFinishedAt) &&
-          previousCaptureStartedAt <= previousCaptureFinishedAt && previousCaptureFinishedAt <= captureStartedAt);
-      assert.ok(Number.isFinite(captureStartedAt) && captureStartedAt <= shownAt && previousCaptureOrdered,
-        'Capture timestamps must follow the desktop observer’s sampling order.');
+      assertWindowsCaptureOrder(desktopPaint);
       return { ...sample, desktopPaint };
     },
     close: driver.close,

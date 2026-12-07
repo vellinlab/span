@@ -30,6 +30,15 @@ export function windowsResourceSampler() {
   return launchWindowsDriver(['-ResourcesOnly']);
 }
 
+export function assertWindowsCaptureOrder(paint) {
+  const { previousCaptureStartedAt, previousCaptureFinishedAt, captureStartedAt, shownAt } = paint;
+  const previousCaptureOrdered = (previousCaptureStartedAt === null && previousCaptureFinishedAt === null) ||
+    (Number.isFinite(previousCaptureStartedAt) && Number.isFinite(previousCaptureFinishedAt) &&
+      previousCaptureStartedAt <= previousCaptureFinishedAt && previousCaptureFinishedAt <= captureStartedAt);
+  assert.ok(Number.isFinite(captureStartedAt) && captureStartedAt <= shownAt && previousCaptureOrdered,
+    'Capture timestamps must follow the desktop observer’s sampling order.');
+}
+
 export function summarizeWindowsResources({ samples }) {
   assert.ok(samples.length >= 20, `Too few process-tree samples: ${samples.length}`);
   const ranked = [...samples].sort((a, b) => a.workingSetKiB - b.workingSetKiB);
