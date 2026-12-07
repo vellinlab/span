@@ -22,7 +22,8 @@ function officeFile(document, parts) {
       Target="${document}"/></Relationships>`,
     ...parts,
   };
-  return zipSync(Object.fromEntries(Object.entries(file).map(([name, contents]) => [name, strToU8(contents)])));
+  return zipSync(Object.fromEntries(Object.entries(file).map(([name, contents]) =>
+    [name, typeof contents === 'string' ? strToU8(contents) : contents])));
 }
 
 function testPdf() {
@@ -330,7 +331,15 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     wordParagraph(index === 7 ? wordBookmark :
       `第 ${index + 1} 段。请核对工作区文件和安装输出，记录有效的验证步骤、完整结果和当前阅读位置，再与上一版交付情况对照。`.repeat(3))).join('');
   const wordFile = officeFile('word/document.xml', {
-    'word/document.xml': `<w:document xmlns:w="${word}" xmlns:r="${documentRels}"><w:body>
+    '[Content_Types].xml': `<Types xmlns="${types}"><Default Extension="xml" ContentType="application/xml"/>
+      <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+      <Default Extension="png" ContentType="image/png"/>
+      <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+    </Types>`,
+    'word/document.xml': `<w:document xmlns:w="${word}" xmlns:r="${documentRels}"
+      xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+      xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>
       <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>画布文档验收</w:t></w:r></w:p>
       <w:p><w:hyperlink r:id="external"><w:r><w:t>外部链接</w:t></w:r></w:hyperlink></w:p>
       <w:tbl>${wordRow(['Word 表格', '发布验收'])}</w:tbl>
@@ -342,10 +351,18 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       </w:tbl>
       <w:p><w:r><w:t>结论：两个安装包均可启动。</w:t></w:r></w:p>
       ${wordReading}
+      <w:p><w:r><w:drawing><wp:inline><wp:extent cx="28575" cy="19050"/>
+        <wp:docPr id="1" name="Preview" descr="交付说明插图"/>
+        <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+          <pic:pic><pic:blipFill><a:blip r:embed="preview-image"/></pic:blipFill></pic:pic>
+        </a:graphicData></a:graphic>
+      </wp:inline></w:drawing></w:r></w:p>
     </w:body></w:document>`,
     'word/_rels/document.xml.rels': `<Relationships xmlns="${packageRels}">
       <Relationship Id="external" Type="${documentRels}/hyperlink" Target="https://example.com/preview" TargetMode="External"/>
+      <Relationship Id="preview-image" Type="${documentRels}/image" Target="media/preview.png"/>
     </Relationships>`,
+    'word/media/preview.png': samplePng,
   });
   const resultRows = Array.from({ length: 53 }, (_, index) => {
     const row = index + 2;
@@ -708,6 +725,12 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.waitForFunction(width => innerWidth === width, windowWidth);
   await preview.locator('.word-preview strong').filter({ hasText: /^画布文档验收$/ }).waitFor();
   await preview.getByRole('cell', { name: 'Word 表格', exact: true }).waitFor();
+  const wordImage = preview.getByRole('img', { name: '交付说明插图', exact: true });
+  await wordImage.waitFor({ state: 'attached' });
+  assert.deepEqual(await wordImage.evaluate(async image => {
+    await image.decode();
+    return [image.naturalWidth, image.naturalHeight];
+  }), [3, 2], 'The Word preview decodes the embedded PNG.');
   const wordAssets = [...officeAssets.keys()];
   assert.ok(wordAssets.some(file => file.startsWith('word-preview-')));
   assert.ok(wordAssets.every(file => !file.startsWith('excel-preview-')),
