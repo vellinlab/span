@@ -768,6 +768,7 @@ button.transcript-jump:is(:hover, :focus-visible) {
 :is(.table-scroll, .code-card pre):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 @media (forced-colors: none) {
   :is(.table-scroll, .code-card pre),
+  :is(.excel-scroll, .pdf-page),
   .preview-content[data-kind="image"],
   :is(.preview-content, .canvas-rendered):has(> .code-file),
   .file-list,
@@ -3033,7 +3034,10 @@ summary.extension-heading { cursor: pointer; }
   padding: 6px 10px;
   border-block-end: 1px solid var(--line);
 }
-:is(.excel-scroll, .pdf-page) { flex: 1; min-block-size: 0; overflow: auto; scrollbar-width: thin; }
+:is(.excel-scroll, .pdf-page) { flex: 1; min-block-size: 0; overflow: auto; }
+@media (forced-colors: active) {
+  :is(.excel-scroll, .pdf-page) { scrollbar-width: thin; }
+}
 :is(.excel-scroll, .pdf-page):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 @media (forced-colors: none) {
   .preview > header:has(+ .preview-content:focus-visible),
