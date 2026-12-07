@@ -1346,18 +1346,19 @@ try {
   const runningJumpBounds = await reasoningJump.boundingBox();
   await captureZoomedWindow(page, '-jump-running-100');
   const historyTop = await transcript.evaluate(timeline => timeline.scrollTop);
-  const waitForJumpMotion = state => page.waitForFunction(expected => {
+  const waitForJumpMotion = name => page.waitForFunction(expected => {
     const dots = [...document.querySelectorAll('.transcript-jump .jump-dots i')];
-    return dots.length === 3 && dots.every(dot => getComputedStyle(dot).animationPlayState === expected);
-  }, state, { polling: 50 });
+    return dots.length === 3 && dots.every(dot => getComputedStyle(dot).animationName === expected &&
+      dot.getAnimations().length === (expected === 'none' ? 0 : 1));
+  }, name, { polling: 50 });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize());
   try {
-    await waitForJumpMotion('paused');
+    await waitForJumpMotion('none');
     assert.ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized()));
   } finally {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].restore());
   }
-  await waitForJumpMotion('running');
+  await waitForJumpMotion('jump-dot');
   await jumpDots.waitFor();
   assert.equal(await transcript.evaluate(timeline => timeline.scrollTop), historyTop);
   assert.deepEqual(await reasoningJump.boundingBox(), runningJumpBounds);
