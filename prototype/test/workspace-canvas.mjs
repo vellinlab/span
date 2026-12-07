@@ -1543,6 +1543,80 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => innerWidth === width, windowWidth);
 
+  const syntaxReply = await page.evaluateHandle(() => {
+    const NativeWorker = window.Worker;
+    let request;
+    window.Worker = class extends NativeWorker {
+      postMessage(message, ...args) {
+        if (message?.language === 'javascript' && message.text?.startsWith('const operation1 =')) {
+          const pending = request = { worker: this, terminated: false, receive: this.onmessage };
+          this.onmessage = event => { pending.result = event.data; };
+        }
+        super.postMessage(message, ...args);
+      }
+      terminate() {
+        if (request?.worker === this) request.terminated = true;
+        super.terminate();
+      }
+    };
+    return {
+      status: () => ({ ready: request?.result?.type === 'root', terminated: request?.terminated }),
+      reset: () => { request = undefined; },
+      deliver: () => {
+        const { worker, result, receive, terminated } = request;
+        if (!terminated) worker.onmessage = receive;
+        worker.dispatchEvent(new MessageEvent('message', { data: result }));
+      },
+      restore: () => { window.Worker = NativeWorker; },
+    };
+  });
+  try {
+    await open('workspace-history.js');
+    const history = source.filter({ hasText: 'const operation550' });
+    await history.waitFor();
+    await page.waitForFunction(reply => reply.status().ready, syntaxReply);
+    await codeReader.press('PageDown');
+    await page.waitForFunction(() => document.activeElement.matches('.preview-content') && document.activeElement.scrollTop > 60);
+    const bookmark = await history.evaluate(code => {
+      const text = code.firstChild;
+      if (text?.nodeType !== Node.TEXT_NODE || !text.data.startsWith('const operation1')) {
+        throw new Error('The source must remain plain until the held syntax reply is delivered.');
+      }
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, 'const operation1'.length);
+      document.getSelection().removeAllRanges();
+      document.getSelection().addRange(range);
+      return code.closest('.preview-content').scrollTop;
+    });
+    await syntaxReply.evaluate(reply => reply.deliver());
+    assert.ok((await syntaxReply.evaluate(reply => reply.status())).terminated);
+    assert.equal(await history.locator('.hljs-keyword').count(), 0);
+    assert.equal(await page.evaluate(() => document.getSelection().toString()), 'const operation1');
+    await history.evaluate(code => code.ownerDocument.getSelection().removeAllRanges());
+    await history.locator('.hljs-keyword').first().waitFor({ state: 'attached' });
+    assert.ok(await codeReader.evaluate((reader, top) =>
+      reader === document.activeElement && reader.scrollTop === top, bookmark),
+    'Highlighting leaves the visible source and keyboard focus at the reading position.');
+
+    await syntaxReply.evaluate(reply => reply.reset());
+    await open('runner.js');
+    await open('workspace-history.js');
+    await history.waitFor();
+    await page.waitForFunction(reply => reply.status().ready, syntaxReply);
+    await open('runner.js');
+    const runner = source.filter({ hasText: 'const value = 7;' });
+    await runner.waitFor();
+    assert.ok((await syntaxReply.evaluate(reply => reply.status())).terminated);
+    await syntaxReply.evaluate(reply => reply.deliver());
+    await runner.locator('.hljs-keyword').first().waitFor();
+    assert.equal((await runner.textContent()).replaceAll('\r\n', '\n'), script);
+  } finally {
+    await syntaxReply.evaluate(reply => reply.restore());
+    await syntaxReply.dispose();
+  }
+  console.log('Verified readable and selectable source before highlighting, stable reading position, and canceled syntax work.');
+
   await open('runner.js');
   const keyword = preview.locator('.code-file .hljs-keyword').filter({ hasText: /^const$/ });
   await keyword.waitFor();

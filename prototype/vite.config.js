@@ -9,6 +9,8 @@ const excelSource = dirname(fileURLToPath(import.meta.resolve('read-excel-file/p
 export default defineConfig({
   base: './',
   esbuild: { jsx: 'automatic' },
+  // The packaged file:// page starts workers from blobs. Keep grammar imports in that script.
+  worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
   resolve: {
     // Use the pinned parser with entries already expanded and checked by the Office worker.
     alias: {
