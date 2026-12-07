@@ -62,4 +62,4 @@ serveOfficeDocument(async files => {
   // The bundled reader's first argument is an unused worker factory. This code already runs off the UI thread.
   const sheets = await parseSpreadsheetContents(undefined, parseXml, files);
   return { sheets, cacheable: isSmallWorkbook(sheets) };
-}, path => path.endsWith('.xml') || path.endsWith('.xml.rels'));
+}, { includeEntry: path => path.endsWith('.xml') || path.endsWith('.xml.rels') });

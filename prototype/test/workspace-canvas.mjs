@@ -371,10 +371,21 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     surface.width = 360;
     surface.height = 520;
     const context = surface.getContext('2d');
-    context.fillStyle = '#324c41';
-    context.fillRect(0, 0, surface.width, surface.height);
+    const pixels = context.createImageData(surface.width, surface.height);
+    let seed = 917;
+    for (let offset = 0; offset < pixels.data.length; offset += 4) {
+      // Compressible dimensions alone do not exercise the image transfer size.
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      pixels.data[offset] = 40 + (seed >>> 27);
+      pixels.data[offset + 1] = 65 + ((seed >>> 22) & 31);
+      pixels.data[offset + 2] = 56 + ((seed >>> 17) & 31);
+      pixels.data[offset + 3] = 255;
+    }
+    context.putImageData(pixels, 0, 0);
     return surface.toDataURL('image/png').split(',')[1];
   });
+  const diagramBytes = Buffer.from(diagram, 'base64');
+  assert.ok(diagramBytes.length > 128 * 1024);
   const illustratedWordFile = officeFile('word/document.xml', {
     '[Content_Types].xml': `<Types xmlns="${types}"><Default Extension="xml" ContentType="application/xml"/>
       <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -395,7 +406,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     'word/_rels/document.xml.rels': `<Relationships xmlns="${packageRels}">
       <Relationship Id="diagram" Type="${documentRels}/image" Target="media/diagram.png"/>
     </Relationships>`,
-    'word/media/diagram.png': Buffer.from(diagram, 'base64'),
+    'word/media/diagram.png': diagramBytes,
   });
   const resultRows = Array.from({ length: 53 }, (_, index) => {
     const row = index + 2;
@@ -1184,9 +1195,37 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await grip.dblclick();
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
 
-  await open(illustratedWordName);
   const wordDiagram = wordReader.getByRole('img', { name: '验收流程图', exact: true });
-  await wordDiagram.evaluate(image => image.decode());
+  const wordReply = await page.evaluateHandle(() => {
+    const NativeWorker = window.Worker;
+    let packet;
+    window.Worker = class extends NativeWorker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message', ({ data }) => {
+          if (typeof data?.html !== 'string') return;
+          packet = { htmlLength: data.html.length, embedsBase64: data.html.includes(';base64,'),
+            images: data.images?.map(image => ({ type: image.type, length: image.bytes.byteLength,
+              binary: image.bytes instanceof ArrayBuffer })) };
+        }, { once: true });
+      }
+    };
+    return () => {
+      window.Worker = NativeWorker;
+      return packet;
+    };
+  });
+  let illustratedPacket;
+  try {
+    await open(illustratedWordName);
+    await wordDiagram.evaluate(image => image.decode());
+  } finally {
+    illustratedPacket = await wordReply.evaluate(finish => finish());
+    await wordReply.dispose();
+  }
+  assert.deepEqual(illustratedPacket?.images, [{ type: 'image/png', length: diagramBytes.length, binary: true }]);
+  assert.ok(illustratedPacket.htmlLength < diagramBytes.length && !illustratedPacket.embedsBase64,
+    'The Word worker sends the image bytes separately from the document markup.');
   await pin.press('Enter');
   await scrollToPreviewBlock(wordParagraphAtBookmark);
   const beforeIllustratedSwitch = await wordParagraphAtBookmark.evaluate(wordReadingPosition);
