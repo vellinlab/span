@@ -525,10 +525,10 @@ function App() {
     const request = { scope, root, path, pinned, attachment, trigger, focus };
     pendingPreview.current = request;
     if (keepPane) showLoading(request);
-    if (root && tab === 'files') {
+    if (root && (pinned || tab === 'files')) {
       request.feedbackTimer = setTimeout(() => {
         request.showingFeedback = true;
-        setOpeningFile({ root, path });
+        setOpeningFile({ root, path, pinned });
       }, filePreviewFeedbackDelay);
     }
     try {
@@ -574,10 +574,14 @@ function App() {
       path, { root: cwd, focus, pinned: tab?.id, keepPane });
   }, [lookupCanvas, showCanvas, loadPreview]);
   const selectCanvasTab = useCallback(tab => {
-    if (tab.id === previewTabId && !preview?.parked) return;
+    if (tab.id === previewTabId && !preview?.parked) {
+      const pending = pendingPreview.current;
+      if (pending && pending.pinned !== tab.id) nextPreviewScope();
+      return;
+    }
     if (tab.readOnly) readPreview(tab.root, tab.path, true);
     else showCanvas(tab);
-  }, [previewTabId, preview?.parked, readPreview, showCanvas]);
+  }, [nextPreviewScope, previewTabId, preview?.parked, readPreview, showCanvas]);
 
   const previewCwd = session?.cwd || config?.cwd;
   const localArtifactCwd = config?.ssh ? undefined : previewCwd;
@@ -1600,7 +1604,8 @@ function App() {
           {!preview.parked && <PreviewGrip hidden={previewOverlay} />}
           <header className={workspaceCanvases.length ? 'preview-tab-header' : undefined}>
             {workspaceCanvases.length ? <CanvasTabs tabs={workspaceCanvases} active={previewTabId}
-              previewName={previewName} previewPath={previewPath} previewRoot={preview.root} select={selectCanvasTab} /> : <>
+              previewName={previewName} previewPath={previewPath} previewRoot={preview.root} select={selectCanvasTab}
+              openingTab={preview.kind !== 'loading' ? openingFile?.pinned : undefined} /> : <>
               <WorkspaceFileIcon path={previewPath ?? ''} kind={preview.kind} size={16} />
               <div className="preview-location">
                 <strong><FileReferenceName name={previewName || '未命名画布'} path={previewPath ?? ''} preserveExtension="short" /></strong>
