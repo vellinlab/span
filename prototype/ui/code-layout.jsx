@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 import { syntaxHighlights } from './code-syntax-ranges.js';
+import { previewScrollViewport } from './preview-scroll.js';
 
 const tabSize = 4;
 const maxContinuationColumns = 12;
@@ -134,19 +135,20 @@ function paintWrappedRanges(pre, code, ranges, text) {
   let first = -1;
   let last = -1;
   let frame = 0;
+  let scrollEvent;
   let clear;
 
-  function paint() {
+  function paint(event) {
     if (!reader.clientHeight) {
       clear?.();
       clear = undefined;
       first = last = -1;
       return;
     }
-    const viewport = reader.getBoundingClientRect();
-    const start = firstAfter(rows.length, index => rows[index].getBoundingClientRect().bottom <= viewport.top - margin);
-    const end = firstAfter(rows.length, index => rows[index].getBoundingClientRect().top < viewport.bottom + margin);
-    if (start >= first && end <= last) return;
+    const viewport = event ? previewScrollViewport(event) : reader.getBoundingClientRect();
+    if (first >= 0 &&
+      (first === 0 || rows[first - 1].getBoundingClientRect().bottom <= viewport.top - margin) &&
+      (last === rows.length || rows[last].getBoundingClientRect().top >= viewport.bottom + margin)) return;
     first = firstAfter(rows.length, index => rows[index].getBoundingClientRect().bottom <= viewport.top - overscan);
     last = firstAfter(rows.length, index => rows[index].getBoundingClientRect().top < viewport.bottom + overscan);
     clear?.();
@@ -168,15 +170,18 @@ function paintWrappedRanges(pre, code, ranges, text) {
     });
   }
 
-  const schedule = () => {
+  const schedule = event => {
+    scrollEvent = event;
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      paint();
+      const pending = scrollEvent;
+      scrollEvent = undefined;
+      paint(pending);
     });
   };
   paint();
-  const resize = new ResizeObserver(paint);
+  const resize = new ResizeObserver(() => paint());
   resize.observe(reader);
   reader.addEventListener('scroll', schedule, { passive: true });
   return () => {

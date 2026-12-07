@@ -264,7 +264,7 @@ async function verifyWrappedCodeReuse(page, show, resume) {
   }
 }
 
-async function verifyCanvasScrollMeasurement(reader) {
+async function verifyReaderScrollMeasurement(reader) {
   const samples = await reader.evaluate(async element => {
     const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
     await nextFrame();
@@ -291,10 +291,10 @@ async function verifyCanvasScrollMeasurement(reader) {
     }
   });
   for (const { offset, actual, measured } of samples) {
-    assert.ok(Math.abs(actual - offset) <= 1, 'The Canvas reader reaches the requested scroll position.');
-    assert.equal(measured, 1, 'The resize and Canvas handlers share one viewport measurement per scroll.');
+    assert.ok(Math.abs(actual - offset) <= 1, 'The reader reaches the requested scroll position.');
+    assert.equal(measured, 1, 'The reader shares one viewport measurement per scroll.');
   }
-  console.log(`Canvas scroll reading measurements: ${JSON.stringify(samples)}`);
+  console.log(`Preview scroll reading measurements: ${JSON.stringify(samples)}`);
 }
 
 export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspace, screenshot) {
@@ -2762,6 +2762,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     }
   }
   const readOnlyOffset = await codeReadingOffset();
+  await verifyReaderScrollMeasurement(preview.locator('.preview-content'));
   await narrowCodePane(readOnlyOffset);
   const bounds = await grip.boundingBox();
   const dividerX = bounds.x + bounds.width / 2;
@@ -2825,7 +2826,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await narrowCodePane(canvasOffset);
   await grip.dblclick();
   await expectCodeReadingPosition(canvasOffset);
-  await verifyCanvasScrollMeasurement(canvasReader);
+  await verifyReaderScrollMeasurement(canvasReader);
   await measureNativeResize('canvas-code', sourceLine, 240);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
 
@@ -2905,7 +2906,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await firstVisibleBlock(canvasReader), historyHeading);
   await verifyFootnotes(canvasReader);
   await scrollToPreviewBlock(heading);
-  await verifyCanvasScrollMeasurement(canvasReader);
+  await verifyReaderScrollMeasurement(canvasReader);
   await measureNativeResize('canvas-markdown', heading, historyHeading);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   await open('说明.docx');
