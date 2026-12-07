@@ -140,6 +140,23 @@ const shellQuote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 const remoteBin = `/home/span-preview-ci/.${backend}/bin`;
 const remoteWrapper = join(remoteBin, backend);
 const remoteLog = join(state, 'acp-stderr.log');
+// Read only socket-state counts for the exact port. Leave stdout and the ACP input untouched.
+const kiloListenerProbe = `
+if [ "$1" = acp ] && [ "$4" = --port ] && [ -n "$5" ]; then
+  port_hex=$(printf '%04X' "$5")
+  awk -v port="$5" -v suffix=":$port_hex" '
+    FNR > 1 && substr($2, length($2) - 4) == suffix {
+      count[$4]++
+    }
+    END {
+      printf "Kilo SSH before exec: port=%s", port
+      for (state in count) printf " state_%s=%d", state, count[state]
+      if (length(count) == 0) printf " no_matching_socket"
+      printf "\\n"
+    }
+  ' /proc/net/tcp /proc/net/tcp6
+fi
+`;
 let app;
 let page;
 try {
@@ -164,8 +181,9 @@ try {
   if (ssh) {
     await mkdir(remoteBin, { recursive: true });
     const exports = Object.entries(env).map(([key, value]) => key + '=' + shellQuote(value)).join(' ');
+    const probe = backend === 'kilo' ? `(${kiloListenerProbe}) >>${shellQuote(remoteLog)} 2>&1\n` : '';
     await writeFile(remoteWrapper,
-      `#!/bin/sh\nexec env ${exports} ${shellQuote(resolve(executable))} "$@" 2>>${shellQuote(remoteLog)}\n`,
+      `#!/bin/sh\n${probe}exec env ${exports} ${shellQuote(resolve(executable))} "$@" 2>>${shellQuote(remoteLog)}\n`,
       { mode: 0o755 });
     execFileSync('chmod', ['0711', profile]);
     execFileSync('chown', ['-R', 'span-preview-ci:span-preview-ci', state]);
@@ -397,6 +415,12 @@ try {
   await showTrace();
   if (screenshot) await page.screenshot({ path: screenshot.replace(/\.png$/, '-subagent.png') });
   assert.equal(gatewayError, undefined);
+  if (ssh && backend === 'kilo') {
+    const stderr = await readFile(remoteLog, 'utf8');
+    const observations = stderr.match(/^Kilo SSH before exec: port=\d+[^\n]*/gm);
+    assert.ok(observations?.length, 'The Kilo SSH fixture observed the requested listener port.');
+    console.log(observations.join('\n'));
+  }
   console.log(`Verified ${label} ACP reasoning, permission, usage, continuation and native child history on ${ssh ?? process.platform}`);
 } catch (error) {
   if (page) {
