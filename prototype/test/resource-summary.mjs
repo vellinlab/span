@@ -84,10 +84,11 @@ if (platform === 'startup') {
         'captureFinishedAfterReadyMs'].map(field => tree?.[field]?.toFixed(1) ?? '—'),
     ]));
   }
-} else if (platform === 'el8' || platform === 'el8-terminal-renderers') {
-  const comparingTerminals = platform === 'el8-terminal-renderers';
-  const title = comparingTerminals ? 'EL8 DOM and WebGL terminal comparison' : 'EL8 scroll and resize with terminal output';
-  const comparison = comparingTerminals ? `. ${report.comparison}` : `, compared with ${report.baseline}`;
+} else if (['el8', 'el8-terminal-renderers', 'el8-terminal-compositors'].includes(platform)) {
+  const compositor = platform === 'el8-terminal-compositors';
+  const title = compositor ? 'EL8 compositing with DOM terminal output' : platform === 'el8-terminal-renderers'
+    ? 'EL8 DOM and WebGL terminal comparison' : 'EL8 scroll and resize with terminal output';
+  const comparison = report.comparison ? `. ${report.comparison}` : `, compared with ${report.baseline}`;
   console.log(`## ${title}\n\n${report.runner}\n`);
   console.log(`Preview commit \`${report.candidate_commit}\`${comparison}.\n`);
   printTable(['Trial', 'Build', 'RSS P50 (MiB)', 'RSS P95 (MiB)', 'End PSS (MiB)', 'CPU (ms)',
@@ -99,6 +100,17 @@ if (platform === 'startup') {
       run.scroll.p95_ms, run.resize_visible.p95_ms];
   }));
   console.log('RSS sums per-process resident pages, counting shared pages for each process. Scroll and resize timing ends at the first observed pixel change. See the EL8 verification reports for raw samples.');
+  if (compositor) {
+    console.log('\n### Calibrated resize frames\n');
+    printTable(['Trial', 'Launch mode', 'Reported GPU compositing', 'Exact frames', 'Exact resize P95 (ms)', 'Desktop captures',
+      'Terminal markers', 'Xvfb CPU (ms)'], report.runs.map((run, index) => {
+      const graphics = run.terminal_memory_kib?.open_idle?.graphics;
+      return [index + 1, run.app, graphics?.featureStatus?.gpu_compositing ?? '—', `${run.resize_exact?.samples ?? 0}/24`,
+        run.resize_exact?.p95_ms ?? '—', run.resize_exact_captures, `${run.resize_terminal_markers.filter(pixels => pixels > 100).length}/28`,
+        run.display_cpu_ms.toFixed(1)];
+    }));
+    console.log(`Conversation frame hashes ${report.matching_composition_frames ? 'match' : 'differ'} across the two compositing modes.`);
+  }
   const phases = report.runs.flatMap((run, index) =>
     Object.entries(run.resource_usage.scroll_resize_with_terminal.phases ?? {}).map(([name, phase]) => {
       const rss = phase.rss_kib;
