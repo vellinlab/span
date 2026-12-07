@@ -1345,6 +1345,22 @@ try {
   })), [['jump-dot', '0s'], ['jump-dot', '0.12s'], ['jump-dot', '0.24s']]);
   const runningJumpBounds = await reasoningJump.boundingBox();
   await captureZoomedWindow(page, '-jump-running-100');
+  const historyTop = await transcript.evaluate(timeline => timeline.scrollTop);
+  const waitForJumpMotion = state => page.waitForFunction(expected => {
+    const dots = [...document.querySelectorAll('.transcript-jump .jump-dots i')];
+    return dots.length === 3 && dots.every(dot => getComputedStyle(dot).animationPlayState === expected);
+  }, state, { polling: 50 });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize());
+  try {
+    await waitForJumpMotion('paused');
+    assert.ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized()));
+  } finally {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].restore());
+  }
+  await waitForJumpMotion('running');
+  await jumpDots.waitFor();
+  assert.equal(await transcript.evaluate(timeline => timeline.scrollTop), historyTop);
+  assert.deepEqual(await reasoningJump.boundingBox(), runningJumpBounds);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   try {
     await jumpDots.waitFor();
