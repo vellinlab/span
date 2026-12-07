@@ -1,64 +1,7 @@
-import { memo, use, useMemo } from 'react';
+import { memo, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime';
-import { createLowlight } from 'lowlight';
-
-const syntax = createLowlight();
-const grammars = {
-  bash: () => import('highlight.js/lib/languages/bash'),
-  c: () => import('highlight.js/lib/languages/c'),
-  cmake: () => import('highlight.js/lib/languages/cmake'),
-  cpp: () => import('highlight.js/lib/languages/cpp'),
-  csharp: () => import('highlight.js/lib/languages/csharp'),
-  css: () => import('highlight.js/lib/languages/css'),
-  diff: () => import('highlight.js/lib/languages/diff'),
-  dockerfile: () => import('highlight.js/lib/languages/dockerfile'),
-  go: () => import('highlight.js/lib/languages/go'),
-  graphql: () => import('highlight.js/lib/languages/graphql'),
-  ini: () => import('highlight.js/lib/languages/ini'),
-  java: () => import('highlight.js/lib/languages/java'),
-  javascript: () => import('highlight.js/lib/languages/javascript'),
-  json: () => import('highlight.js/lib/languages/json'),
-  kotlin: () => import('highlight.js/lib/languages/kotlin'),
-  lua: () => import('highlight.js/lib/languages/lua'),
-  makefile: () => import('highlight.js/lib/languages/makefile'),
-  php: () => import('highlight.js/lib/languages/php'),
-  powershell: () => import('highlight.js/lib/languages/powershell'),
-  python: () => import('highlight.js/lib/languages/python'),
-  r: () => import('highlight.js/lib/languages/r'),
-  ruby: () => import('highlight.js/lib/languages/ruby'),
-  rust: () => import('highlight.js/lib/languages/rust'),
-  scss: () => import('highlight.js/lib/languages/scss'),
-  sql: () => import('highlight.js/lib/languages/sql'),
-  swift: () => import('highlight.js/lib/languages/swift'),
-  typescript: () => import('highlight.js/lib/languages/typescript'),
-  xml: () => import('highlight.js/lib/languages/xml'),
-  yaml: () => import('highlight.js/lib/languages/yaml'),
-};
-const webGrammars = ['javascript', 'xml', 'css', 'graphql'];
-const relatedGrammars = {
-  dockerfile: ['dockerfile', 'bash'],
-  javascript: webGrammars,
-  toml: ['ini'],
-  typescript: ['typescript', ...webGrammars],
-  xml: webGrammars,
-  yaml: ['yaml', 'ruby'],
-};
-const grammarRequests = new Map();
-
-function loadSyntax(language) {
-  if (!grammarRequests.has(language)) {
-    const names = relatedGrammars[language] ?? [language];
-    const request = Promise.all(names.map(async name => {
-      if (syntax.registered(name)) return;
-      const { default: grammar } = await grammars[name]();
-      // Another preview can finish loading the same embedded language first.
-      if (!syntax.registered(name)) syntax.register(name, grammar);
-    })).then(() => syntax.registered(language), () => false);
-    grammarRequests.set(language, request);
-  }
-  return grammarRequests.get(language);
-}
+import { highlightCode, loadSyntax } from './code-syntax.js';
 
 const tabSize = 4;
 const maxContinuationColumns = 12;
@@ -138,10 +81,79 @@ function layoutCode(tree, text, wrap) {
   };
 }
 
-export default memo(function CodeFile({ language, text, wrap, onReady }) {
-  const ready = use(loadSyntax(language));
-  const tree = useMemo(() => ready && syntax.highlight(language, text), [language, text, ready]);
+function CodeLayout({ tree, text, wrap, onReady }) {
   // The reading callback can change when the same code is parked or restored.
   const { content, style } = useMemo(() => layoutCode(tree, text, wrap), [tree, text, wrap]);
   return <pre ref={onReady} className="code-file" data-wrap={wrap ? '' : undefined} style={style}>{content}</pre>;
+}
+
+function InlineCode({ language, text, ...view }) {
+  const ready = use(loadSyntax(language));
+  const tree = useMemo(() => ready && highlightCode(language, text), [language, text, ready]);
+  return <CodeLayout {...view} text={text} tree={tree} />;
+}
+
+function selectedCode(code, selection) {
+  if (!selection || selection.isCollapsed) return false;
+  for (let index = 0; index < selection.rangeCount; index++) {
+    if (selection.getRangeAt(index).intersectsNode(code)) return true;
+  }
+  return false;
+}
+
+function BackgroundCode({ language, text, wrap, onReady }) {
+  const element = useRef(null);
+  const [result, setResult] = useState(null);
+  const tree = result?.language === language && result.text === text ? result.tree : null;
+  const mount = useCallback(node => {
+    element.current = node;
+    onReady?.(node);
+  }, [onReady]);
+  useEffect(() => {
+    const code = element.current;
+    const document = code.ownerDocument;
+    let worker;
+    let closed = false;
+    let timer;
+    let highlighted;
+    function stopWorker() {
+      clearTimeout(timer);
+      if (!worker) return;
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.terminate();
+      worker = undefined;
+    }
+    function apply() {
+      if (closed || element.current !== code || selectedCode(code, document.getSelection())) return;
+      document.removeEventListener('selectionchange', apply);
+      setResult({ language, text, tree: highlighted });
+    }
+    void import('./code-syntax-worker.js?worker&inline').then(({ default: SyntaxWorker }) => {
+      if (closed) return;
+      worker = new SyntaxWorker();
+      worker.onmessage = ({ data }) => {
+        stopWorker();
+        if (closed || !data) return;
+        highlighted = data;
+        // Replacing the token spans would clear a selection made while the worker ran.
+        document.addEventListener('selectionchange', apply);
+        apply();
+      };
+      worker.onerror = stopWorker;
+      timer = setTimeout(stopWorker, 10_000);
+      worker.postMessage({ language, text });
+    }).catch(stopWorker);
+    return () => {
+      closed = true;
+      stopWorker();
+      document.removeEventListener('selectionchange', apply);
+    };
+  }, [language, text]);
+  return <CodeLayout tree={tree} text={text} wrap={wrap} onReady={mount} />;
+}
+
+export default memo(function CodeFile(props) {
+  const View = props.text.length >= 24 * 1024 ? BackgroundCode : InlineCode;
+  return <View {...props} />;
 });
