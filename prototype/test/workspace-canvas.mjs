@@ -292,6 +292,7 @@ async function verifyCanvasScrollMeasurement(reader) {
 
 export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspace, screenshot) {
   await verifyBinaryPreviewTransfer(app, page, workspace);
+  const sidebarTools = sidebar.getByRole('navigation', { name: '工作台面板' });
   const captureZoomed = async suffix => {
     if (!screenshot) return;
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -2280,7 +2281,6 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await platformHeading('Windows').waitFor();
   const paneWidths = () => preview.evaluate(pane => [pane.clientWidth, pane.previousElementSibling.clientWidth]);
   const widthsBeforeClose = await paneWidths();
-  const sidebarTools = sidebar.getByRole('navigation', { name: '工作台面板' });
   await app.evaluate(({ BrowserWindow, ipcMain }, { cwd, path }) => {
     const { ipc } = BrowserWindow.getAllWindows()[0].webContents;
     const channel = 'span:request';
