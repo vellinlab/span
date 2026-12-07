@@ -1,6 +1,6 @@
 import { unzipSync } from 'fflate';
 
-function boundedArchive(data) {
+function boundedArchive(data, includeEntry) {
   let expanded = 0;
   let count = 0;
   return unzipSync(data, { filter({ name, originalSize }) {
@@ -11,14 +11,14 @@ function boundedArchive(data) {
     if (name.split('/').some(part => ['__proto__', 'constructor', 'prototype', '..'].includes(part))) {
       throw new Error('文档包含无效的内部路径。');
     }
-    return true;
+    return includeEntry(name);
   } });
 }
 
-export function serveOfficeDocument(parse) {
+export function serveOfficeDocument(parse, includeEntry = () => true) {
   self.onmessage = async ({ data: bytes }) => {
     try {
-      const files = boundedArchive(bytes);
+      const files = boundedArchive(bytes, includeEntry);
       postMessage(await parse(files));
     } catch (error) {
       postMessage({ error: String(error.message || error) });
