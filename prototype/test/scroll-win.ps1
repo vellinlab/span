@@ -314,7 +314,7 @@ public sealed class SpanScroll : IDisposable {
     public object WaitForFrame(string target, string previous, int timeoutMs, int? targetWidth) {
         var clock = Stopwatch.StartNew();
         int captures = 0, changes = 0;
-        long? geometryAt = null, previousCaptureStartedAt = null;
+        long? geometryAt = null, previousCaptureStartedAt = null, previousCaptureFinishedAt = null;
         while (clock.ElapsedMilliseconds < timeoutMs) {
             if (targetWidth.HasValue && !geometryAt.HasValue && ClientWidth() == targetWidth.Value)
                 geometryAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -324,9 +324,11 @@ public sealed class SpanScroll : IDisposable {
             captures++;
             if (frame != previous) changes++;
             if (frame == target && (!targetWidth.HasValue || geometryAt.HasValue))
-                return new { frame, captures, changes, geometryAt, previousCaptureStartedAt, captureStartedAt, shownAt = (long?)sampledAt };
+                return new { frame, captures, changes, geometryAt, previousCaptureStartedAt,
+                    previousCaptureFinishedAt, captureStartedAt, shownAt = (long?)sampledAt };
             previous = frame;
             previousCaptureStartedAt = captureStartedAt;
+            previousCaptureFinishedAt = sampledAt;
             Thread.Sleep(5);
         }
         return new { frame = previous, captures, changes, geometryAt, shownAt = (long?)null };
