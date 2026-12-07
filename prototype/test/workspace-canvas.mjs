@@ -349,8 +349,9 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   });
   const resultRows = Array.from({ length: 53 }, (_, index) => {
     const row = index + 2;
-    const cells = Array.from({ length: 18 }, (_, column) =>
-      `<c r="${String.fromCharCode(65 + column)}${row}"><v>${1000 * row + column}</v></c>`).join('');
+    const cells = Array.from({ length: 18 }, (_, column) => row === 51 && column === 0
+      ? '<c r="A51" t="inlineStr"><is><t>第二组行的首列带有更长的安装验收说明</t></is></c>'
+      : `<c r="${String.fromCharCode(65 + column)}${row}"><v>${1000 * row + column}</v></c>`).join('');
     return `<row r="${row}">${cells}</row>`;
   }).join('');
   const sheetData = (text, rows = '') => `<worksheet xmlns="${spreadsheet}"><sheetData><row r="1">
@@ -893,9 +894,35 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const nextRows = preview.getByRole('button', { name: '下一组行', exact: true });
   const previousColumns = preview.getByRole('button', { name: '上一组列', exact: true });
   const nextColumns = preview.getByRole('button', { name: '下一组列', exact: true });
+  const worksheetPosition = () => grid.evaluate(element => {
+    const [corner, ...headers] = element.querySelector('thead tr').cells;
+    const { right, bottom } = corner.getBoundingClientRect();
+    const header = headers.find(cell => cell.getBoundingClientRect().right > right + 0.5);
+    const row = [...element.querySelector('tbody').rows].find(line => line.getBoundingClientRect().bottom > bottom + 0.5);
+    return {
+      column: header.textContent,
+      inset: right - header.getBoundingClientRect().left,
+      row: row.cells[0].textContent,
+      left: element.scrollLeft,
+      top: element.scrollTop,
+    };
+  });
+  await grid.evaluate(element => {
+    const [corner, , , , target] = element.querySelector('thead tr').cells;
+    element.scrollLeft += target.getBoundingClientRect().left - corner.getBoundingClientRect().right + 9;
+    element.scrollTop = 220;
+  });
+  const beforeRows = await worksheetPosition();
+  assert.equal(beforeRows.column, 'D');
+  assert.ok(beforeRows.inset >= 8 && beforeRows.top > 0, JSON.stringify(beforeRows));
   await nextRows.press('Enter');
   await grid.getByRole('rowheader', { name: '51', exact: true }).waitFor();
-  assert.deepEqual(await grid.evaluate(element => [element.scrollLeft, element.scrollTop]), [0, 0]);
+  const afterRows = await worksheetPosition();
+  assert.equal(afterRows.row, '51');
+  assert.equal(afterRows.top, 0);
+  assert.equal(afterRows.column, beforeRows.column);
+  assert.ok(Math.abs(afterRows.inset - beforeRows.inset) <= 1 && afterRows.left > beforeRows.left + 40,
+    `Row paging keeps the same column in view even when earlier cells become wider: ${JSON.stringify({ beforeRows, afterRows })}`);
   await verifyPagerFocus(nextRows, false);
   await captureZoomed('-excel-keyboard-last-row-125');
   await page.keyboard.press('Enter');
@@ -904,16 +931,24 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await verifyPagerFocus(previousRows, true);
   await page.keyboard.press('Enter');
   await grid.getByRole('rowheader', { name: '1', exact: true }).waitFor();
+  const restoredRows = await worksheetPosition();
+  assert.equal(restoredRows.column, beforeRows.column);
+  assert.ok(Math.abs(restoredRows.inset - beforeRows.inset) <= 1);
   await verifyPagerFocus(previousRows, false);
   await page.keyboard.press('Tab');
   await verifyPagerFocus(nextRows, true);
+  await grid.evaluate(element => { element.scrollTop = 220; });
+  const beforeColumns = await worksheetPosition();
+  assert.ok(beforeColumns.top > 0);
   await nextColumns.press('Enter');
   await grid.getByRole('columnheader', { name: 'Q', exact: true }).waitFor();
+  assert.deepEqual(await worksheetPosition(), { ...beforeColumns, column: 'Q', left: 0, inset: 0 });
   await verifyPagerFocus(nextColumns, false);
   await page.keyboard.press('Shift+Tab');
   await verifyPagerFocus(previousColumns, true);
   await page.keyboard.press('Enter');
   await grid.getByRole('columnheader', { name: 'A', exact: true }).waitFor();
+  assert.deepEqual(await worksheetPosition(), { ...beforeColumns, column: 'A', left: 0, inset: 0 });
   await verifyPagerFocus(previousColumns, false);
   await grip.dblclick();
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, sheetPaneWidth);
