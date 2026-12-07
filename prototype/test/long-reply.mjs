@@ -18,6 +18,7 @@ const processHistory = process.argv.includes('--process-history');
 const sameProcessHistoryLayout = processHistory && process.argv.includes('--same-process-history-layout');
 const compareHistoryObservers = processHistory && process.argv.includes('--compare-history-observers');
 const compareFollowingObservers = following && process.argv.includes('--compare-following-observers');
+const compareWindowsService = process.argv.includes('--compare-windows-service');
 const compareObservers = compareHistoryObservers || compareFollowingObservers;
 const grouped = processHistory || process.argv.includes('--grouped-history');
 const toolOutput = process.argv.includes('--tool-output');
@@ -34,6 +35,7 @@ if (candidateCommit && baseline && !baselineCommit) {
 }
 const linux = process.platform === 'linux';
 const windows = process.platform === 'win32';
+if (compareWindowsService) assert.ok(windows && following && baseline, 'Provide both Windows packages for the followed reply comparison.');
 const compareFullWindowDrag = process.argv.includes('--compare-full-window-drag');
 const deviceScaleFactor = Number(process.env.SPAN_TEST_DEVICE_SCALE ?? 1);
 const lastFragment = `追加记录 ${following ? '160' : '040'}。继续核对正在生成的结果。`;
@@ -469,7 +471,7 @@ async function observeWindowsDraft(app, area) {
   };
 }
 
-async function prepareInputSampling(app, page, composer, area, desktop, measureElectronFrames = true) {
+async function prepareInputSampling(app, page, composer, area, desktop, measureElectronFrames = true, inputOffsetMs = 0) {
   assert.ok(measureElectronFrames || desktop, 'Desktop pixels must be verified outside Electron.');
   await composer.evaluate(element => { element.style.caretColor = 'transparent'; });
   const pixels = async value => {
@@ -551,7 +553,7 @@ async function prepareInputSampling(app, page, composer, area, desktop, measureE
     await composer.evaluate(element => { element.spanInputStages.length = 0; });
     if (continuousDesktop) await desktop.request('observe');
     const samples = [];
-    let scheduled = performance.now();
+    let scheduled = performance.now() + inputOffsetMs;
     for (let index = 0; index < 14; index++) {
       const interval = index % 2 ? 139 : 73;
       scheduled += interval;
@@ -1275,7 +1277,8 @@ async function check(binary, label, trial) {
       if (linux && (following || grouped)) desktop = await observeDesktopDraft(app, area);
       if (windows && (following || processHistory)) desktop = await observeWindowsDraft(app, area);
       const measureElectronFrames = !(processHistory || following) || (compareObservers && label === 'baseline');
-      sampleInput = await prepareInputSampling(app, page, composer, area, desktop, measureElectronFrames);
+      sampleInput = await prepareInputSampling(app, page, composer, area, desktop, measureElectronFrames,
+        compareWindowsService ? trial * 11 : 0);
     }
     await settleFrame(page);
     const headingOffset = () => heading.evaluate(element =>
@@ -1425,7 +1428,8 @@ async function check(binary, label, trial) {
       await settleFrame(page);
       afterGcMemory = { ...await rendererMemory(app, rendererPid), usedHeapBytes: (await metrics()).JSHeapUsedSize };
     }
-    return { label, following, grouped, mutationBatches, maxBatchGapMs, typing, windowResize, processTree,
+    return { label, following, grouped, inputOffsetMs: compareWindowsService ? trial * 11 : undefined,
+      mutationBatches, maxBatchGapMs, typing, windowResize, processTree,
       startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
       startMemory: { ...startMemory, usedHeapBytes: start.JSHeapUsedSize },
       endMemory: { ...endMemory, usedHeapBytes: end.JSHeapUsedSize },
@@ -1451,10 +1455,11 @@ async function checkBaseline(trial) {
 }
 if (compareReasoningRefresh) assert.ok(baseline, 'Provide the renderer baseline for the refresh comparison.');
 const compare = Boolean(baseline || compareObservers);
-for (let trial = 0; trial < (compare ? 2 : 1); trial++) {
-  if (compare && (!alternate || trial === 0)) trials.push(await checkBaseline(trial));
+const pairCount = compareWindowsService ? 4 : 2;
+for (let trial = 0; trial < (compare ? pairCount : 1); trial++) {
+  if (compare && (!alternate || trial % 2 === 0)) trials.push(await checkBaseline(trial));
   trials.push(await check(candidate, 'candidate', trial));
-  if (compare && alternate && trial === 1) trials.push(await checkBaseline(trial));
+  if (compare && alternate && trial % 2 === 1) trials.push(await checkBaseline(trial));
 }
 const scenario = toolOutput ? 'tool-output' : reasoningFollowing ? 'reasoning-following' :
   compareReasoningRefresh ? 'reasoning-refresh' : reasoningIndex ? 'reasoning-index' :

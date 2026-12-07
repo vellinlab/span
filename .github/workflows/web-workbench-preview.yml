@@ -1,246 +1,20 @@
-name: Span web workbench experiment
+name: Windows workbench service input comparison
 
 on:
   push:
-    branches: [prototype/web-workbench]
-    paths:
-      - 'prototype/**'
-      - 'packaging/test-responses-gateway.py'
-      - '.github/workflows/web-workbench-preview.yml'
-  pull_request:
-    branches: [prototype/web-workbench]
-    paths:
-      - 'prototype/**'
-      - 'packaging/test-responses-gateway.py'
-      - '.github/workflows/web-workbench-preview.yml'
-  workflow_dispatch:
-    inputs:
-      compare_resize_order:
-        description: Run both EL8 scroll and resize orders
-        type: boolean
-        default: false
-      wrapped_code:
-        description: Include the wrapped code resize comparison
-        type: boolean
-        default: false
-      wrapped_code_only:
-        description: Compare packaged wrapped code without running the full preview suite
-        type: boolean
-        default: false
-      wrapped_code_baseline:
-        description: Optional full SHA of the reference renderer
-        type: string
+    branches: [codex/recheck-windows-service-input]
 
 permissions:
   contents: read
 
 env:
-  FOLLOWING_REPLY_BASELINE: 28b8963cefc13f084686e0d29127ee4232f4f824
-  REASONING_BASELINE: c265e68c8f3435cc8e7ef2c1e8f2ea8723fbe8f9
-  STREAMING_OUTPUT_BASELINE: 13b84174e13c50c9f17abb3ac50bd353e8115305
-  PROCESS_HISTORY_BASELINE: 5626dc2111788dcc02a76f4e82d9ebbe1eaab1e5
-  STARTUP_LOADING_BASELINE: 1e852ca2cd02b03ca57003a0a49bf5b9dfbf3a8c
-  MARKDOWN_SCROLL_BASELINE: f42deab50d621d2c8a9f9bd48965aa218e23e64b
-  TERMINAL_REFLOW_BASELINE: 465237544508957d7b634bce14338777ab3b2ccc
-  TERMINAL_RENDERER_BASELINE: b4d95f68481e073da9fa4df344629a5b9d07f1b5
-  TERMINAL_COVER_BASELINE: 6d3fe55dd6c192b162eec43c4f7bdb62c3db9b20
-  TERMINAL_WINDOW_BASELINE: 127feffb69fbd7a752c49b7666f3198a3c0e8cb6
-  TERMINAL_COLLAPSE_BASELINE: 074cc7a5a1324fbf3840cddfd05c3d4fff1bff46
-  SPAN_WRAPPED_CODE_BASELINE: ${{ inputs.wrapped_code_baseline || '8516c83f710755953243066760f33bd0dc34e041' }}
-
-concurrency:
-  group: span-web-workbench-${{ github.ref }}
-  # Let an in-progress preview finish packaging as new commits queue behind it.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/prototype/web-workbench' }}
+  CORE_BASELINE: 2a292479162547c47376199d42e267ad7ee729b9
+  CORE_CANDIDATE: 0afa930d694887ee701122ffac5dc1a09335752d
 
 jobs:
-  el8:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Check protocol and desktop test syntax
-        working-directory: prototype
-        run: |
-          shopt -s nullglob
-          for script in test/*.{js,mjs,cjs}; do node --check "$script"; done
-          npm run check
-      - name: Build renderer
-        working-directory: prototype
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-      - name: Build EL8 service and unpack the runtime
-        run: |
-          mkdir -p /tmp/span-workbench-artifacts "$RUNNER_TEMP/span-workbench-dnf"
-          cp "$(command -v node)" /tmp/span-workbench-artifacts/node
-          baseline=801c589f9bf5b4ae64e67c9a055eb627461a173e
-          git fetch --no-tags --depth=1 origin "$baseline"
-          mkdir /tmp/span-workbench-artifacts/baseline-source
-          git archive "$baseline" prototype/core | tar -x -C /tmp/span-workbench-artifacts/baseline-source
-          printf '%s\n' "$baseline" > /tmp/span-workbench-artifacts/pty-baseline-commit.txt
-          docker run --rm -v "$PWD:/work" -v /tmp/span-workbench-artifacts:/artifacts \
-            -v "$RUNNER_TEMP/span-workbench-dnf:/var/cache/dnf" -w /work almalinux:8 bash -eu -c '
-            dnf -y --setopt=minrate=64k --setopt=max_parallel_downloads=6 install gcc binutils curl ca-certificates
-            curl -fsSL --retry 3 https://sh.rustup.rs -o /tmp/rustup.sh
-            bash /tmp/rustup.sh -y --profile minimal --default-toolchain 1.98.1 --component rustfmt
-            export PATH="$HOME/.cargo/bin:$PATH"
-            cargo fmt --manifest-path prototype/core/Cargo.toml -- --check
-            binary=prototype/core/target/release/span-workbench-core
-            cargo build --locked --release --target-dir /tmp/span-pty-baseline-target \
-              --manifest-path /artifacts/baseline-source/prototype/core/Cargo.toml
-            cp /tmp/span-pty-baseline-target/release/span-workbench-core /artifacts/span-workbench-pty-baseline
-            cargo build --locked --release --manifest-path prototype/core/Cargo.toml
-            cargo test --locked --release --manifest-path prototype/core/Cargo.toml agent::pi::transcript::tests
-            readelf --version-info "$binary" | grep -oE "GLIBC_[0-9]+(\.[0-9]+)+" | sort -Vu > /artifacts/glibc-service.txt
-            test "$(tail -1 /artifacts/glibc-service.txt | cat - <(echo GLIBC_2.28) | sort -V | tail -1)" = GLIBC_2.28
-          '
-          bash prototype/test/package.sh linux prototype/core/target/release/span-workbench-core /tmp/span-workbench-artifacts/linux
-      - name: Prepare the baseline for wrapped code resizing
-        if: inputs.wrapped_code || inputs.wrapped_code_only
-        run: bash prototype/test/build-wrapped-code-baseline.sh /tmp/span-workbench-artifacts/linux /tmp/span-workbench-artifacts/wrapped-code-baseline
-      - name: Prepare the EL8 baseline renderers for desktop comparisons
-        if: ${{ !inputs.wrapped_code_only }}
-        run: |
-          artifacts=/tmp/span-workbench-artifacts
-          source_root=$(mktemp -d)
-          trap 'rm -rf -- "$source_root"' EXIT
-          source prototype/test/renderer-baseline-dependencies.sh
-          seed_baseline_dependencies "$PWD/prototype"
-          for spec in \
-            catalog:6832bd32033f165eaeeff83cd42af1a670527227 \
-            covered:e92b0193424d6a29de9a23a23a58a34ae6d91bef \
-            output:a60db7ad82b8c970d75b1e60ef31d44c89c996a7 \
-            long-reply:3b8abac80eb31c73f4360a0721bb5c8823ab575e \
-            following-reply:"$FOLLOWING_REPLY_BASELINE" \
-            hidden-timeline:6de67d5933a3c733bfad6c2988de39e29719c60c \
-            startup-loading:"$STARTUP_LOADING_BASELINE" \
-            markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
-            terminal-reflow:"$TERMINAL_REFLOW_BASELINE" \
-            sidebar-drag:e6001b4ff1acc901cca13292f974884b48f5c56a \
-            streaming-output:"$STREAMING_OUTPUT_BASELINE" \
-            process-history:"$PROCESS_HISTORY_BASELINE" \
-            reasoning:"$REASONING_BASELINE" \
-            reasoning-details:4bbac893fab99dc4af1947521f0d27eb05c2b26a \
-            reasoning-following:fec399648c3366d3b5d0c54ff8bb988b94edab96 \
-            reasoning-index:21265c804bf11dc827c957c83e0717568e432a89 \
-            reasoning-refresh:18d61e43868b6fb7a55941ef9d4933ad7c53a799 \
-            grouped-history:61fd4ff8aa9a25663864f9191c40c60090533e96 \
-            terminal:"$TERMINAL_RENDERER_BASELINE" \
-            terminal-cover:"$TERMINAL_COVER_BASELINE" \
-            terminal-window:"$TERMINAL_WINDOW_BASELINE" \
-            terminal-collapse:"$TERMINAL_COLLAPSE_BASELINE"
-          do
-            target="${spec%%:*}-baseline"
-            baseline="${spec#*:}"
-            source_dir="$source_root/$target"
-            mkdir "$source_dir"
-            git fetch --no-tags --depth=1 origin "$baseline"
-            git archive "$baseline" prototype | tar -x -C "$source_dir"
-            project="$source_dir/prototype"
-            prepare_baseline_dependencies "$project" "$target"
-            npm --prefix "$project" run build
-            cp -al "$artifacts/linux" "$artifacts/$target"
-            rm -r "$artifacts/$target/resources/app/dist"
-            cp -a "$source_dir/prototype/dist" "$artifacts/$target/resources/app/"
-            if [[ "$target" == reasoning-baseline ]]; then
-              rm "$artifacts/$target/resources/app/desktop/preload.cjs"
-              cp "$source_dir/prototype/desktop/preload.cjs" "$artifacts/$target/resources/app/desktop/"
-            fi
-            printf '%s\n' "$baseline" > "$artifacts/$target-commit.txt"
-          done
-      - name: Verify on AlmaLinux 8 and compare with Span 0.1.0
-        env:
-          SPAN_COMPARE_RESIZE_ORDER: ${{ inputs.compare_resize_order && '1' || '0' }}
-          SPAN_WRAPPED_CODE_ONLY: ${{ inputs.wrapped_code_only || false }}
-        run: |
-          if [[ "$SPAN_WRAPPED_CODE_ONLY" != true ]]; then
-            bash prototype/test/install-pi.sh /tmp/span-workbench-artifacts/pi-test
-          fi
-          baseline=span-0.1.0-1.el8.x86_64.rpm
-          curl -fLsS --retry 3 "https://github.com/${GITHUB_REPOSITORY}/releases/download/v0.1.0/$baseline"             -o "/tmp/span-workbench-artifacts/$baseline"
-          printf 'f395c1d3f4679173cc314574d902311ea82ced8b736883e2f5ed44556c220148  %s\n'             "/tmp/span-workbench-artifacts/$baseline" | sha256sum --check -
-          docker run --rm --shm-size=1g --cap-add SYS_ADMIN \
-            --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
-            -e SPAN_BENCHMARK_COMMIT="$(git rev-parse HEAD)" \
-            -e SPAN_COMPARE_RESIZE_ORDER \
-            -e SPAN_WRAPPED_CODE_BASELINE -e SPAN_WRAPPED_CODE_ONLY \
-            -v "$PWD:/work:ro" -v /tmp/span-workbench-artifacts:/artifacts -w /work \
-            -v "$RUNNER_TEMP/span-workbench-dnf:/var/cache/dnf" \
-            almalinux:8 bash prototype/test/el8.sh
-      - name: Summarize EL8 resource measurements
-        if: ${{ !cancelled() && !inputs.wrapped_code_only }}
-        continue-on-error: true
-        run: |
-          reports=/tmp/span-workbench-artifacts
-          summary_result=0
-          summarize_report() {
-            local format=$1 file="$reports/$2"
-            if [[ -s "$file" ]]; then
-              node prototype/test/resource-summary.mjs "$format" "$file" >> "$GITHUB_STEP_SUMMARY" || summary_result=$?
-            fi
-          }
-          summarize_report startup startup-loading.json
-          summarize_report el8 benchmark.json
-          summarize_report el8-scroll scroll-trace.json
-          summarize_report el8-sidebar-drag sidebar-drag.json
-          summarize_report el8-process-history process-history.json
-          summarize_report el8-process-history following-reply.json
-          summarize_report markdown-revisit resource-isolation.json
-          exit "$summary_result"
-      - name: Upload the install-tested EL8 preview RPM
-        if: ${{ always() && !inputs.wrapped_code_only }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          path: /tmp/span-workbench-artifacts/span-web-preview-*.rpm
-          archive: false
-          if-no-files-found: warn
-      - name: Upload the EL8 portable preview
-        if: ${{ always() && !inputs.wrapped_code_only }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          path: /tmp/span-workbench-artifacts/span-web-el8-x86_64.tar.gz
-          archive: false
-          if-no-files-found: ignore
-      - name: Upload EL8 desktop screenshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: span-web-el8-screenshots
-          path: /tmp/span-workbench-artifacts/*.png
-          if-no-files-found: warn
-      - name: Upload EL8 verification reports
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: span-web-el8-reports
-          path: |
-            /tmp/span-workbench-artifacts/*.json
-            /tmp/span-workbench-artifacts/glibc-service.txt
-            /tmp/span-workbench-artifacts/pty-baseline-commit.txt
-            /tmp/span-workbench-artifacts/covered-baseline-commit.txt
-            /tmp/span-workbench-artifacts/hidden-timeline-baseline-commit.txt
-            /tmp/span-workbench-artifacts/output-baseline-commit.txt
-            /tmp/span-workbench-artifacts/long-reply-baseline-commit.txt
-            /tmp/span-workbench-artifacts/following-reply-baseline-commit.txt
-            /tmp/span-workbench-artifacts/startup-loading-baseline-commit.txt
-            /tmp/span-workbench-artifacts/grouped-history-baseline-commit.txt
-            /tmp/span-workbench-artifacts/terminal-window-baseline-commit.txt
-            /tmp/span-workbench-artifacts/terminal-collapse-baseline-commit.txt
-            /tmp/span-workbench-artifacts/streaming-output-baseline-commit.txt
-            /tmp/span-workbench-artifacts/process-history-baseline-commit.txt
-            /tmp/span-workbench-artifacts/reasoning-baseline-commit.txt
-            /tmp/span-workbench-artifacts/reasoning-details-baseline-commit.txt
-            /tmp/span-workbench-artifacts/reasoning-following-baseline-commit.txt
-            /tmp/span-workbench-artifacts/reasoning-index-baseline-commit.txt
-            /tmp/span-workbench-artifacts/reasoning-refresh-baseline-commit.txt
-          if-no-files-found: warn
-
-  windows:
+  windows-service:
     runs-on: windows-2025
-    timeout-minutes: ${{ inputs.wrapped_code && 32 || 25 }}
+    timeout-minutes: 18
     defaults:
       run:
         shell: bash
@@ -248,222 +22,69 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Check protocol and desktop test syntax
-        working-directory: prototype
-        run: |
-          shopt -s nullglob
-          for script in test/*.{js,mjs,cjs}; do node --check "$script"; done
-          npm run check
-      - name: Verify Windows resource sampler process lineage
+      - name: Verify the resource sampler
         shell: powershell
         run: ./prototype/test/scroll-win.ps1 -VerifyResourceLineage
-      - name: Build renderer and Windows service
+      - name: Check the agent protocol
+        run: npm --prefix prototype run check
+      - name: Build both service binaries and one renderer
         run: |
           rustup toolchain install 1.98.1 --profile minimal
+          git fetch --no-tags --depth=1 origin "$CORE_BASELINE" "$CORE_CANDIDATE"
+          source=prototype/core/src/main.rs
+          test "$(git diff --name-only "$CORE_BASELINE" "$CORE_CANDIDATE" -- prototype/core)" = "$source"
+          git diff --exit-code "$CORE_CANDIDATE" -- prototype/core prototype/ui prototype/desktop
+          saved="$(mktemp)"
+          cp "$source" "$saved"
+          trap 'cp "$saved" "$source"; rm -f "$saved"' EXIT
+          git show "$CORE_BASELINE:$source" > "$source"
+          diff -u "$source" <(git show "$CORE_CANDIDATE:$source" | tail -n +3)
           cargo +1.98.1 build --locked --release --manifest-path prototype/core/Cargo.toml
-          cargo +1.98.1 test --locked --release --manifest-path prototype/core/Cargo.toml agent::pi::transcript::tests
-          cd prototype
-          npm ci --no-audit --no-fund
-          npm run build
-      - name: Package and extract the Windows preview
-        id: package_preview
+          cp prototype/core/target/release/span-workbench-core.exe "$(cygpath -u "$RUNNER_TEMP")/span-core-console.exe"
+          cp "$saved" "$source"
+          rm -f "$saved"
+          trap - EXIT
+          cargo +1.98.1 build --locked --release --manifest-path prototype/core/Cargo.toml
+          npm --prefix prototype ci --no-audit --no-fund
+          npm --prefix prototype run build
+      - name: Verify both packages use the same application files
         run: |
           bash prototype/test/package.sh win32 prototype/core/target/release/span-workbench-core.exe preview
-          powershell.exe -NoProfile -Command '
-            $ErrorActionPreference = "Stop"
-            Compress-Archive -Path preview -DestinationPath preview-under-test.zip
-            Expand-Archive -LiteralPath preview-under-test.zip -DestinationPath verified-preview
-          '
-          cmp preview/span-preview.exe verified-preview/preview/span-preview.exe
-          diff -qr preview/resources/app verified-preview/preview/resources/app
-      - name: Compare wrapped code while resizing the Windows preview
-        id: wrapped_code
-        if: inputs.wrapped_code || inputs.wrapped_code_only
-        timeout-minutes: 6
+          cp -R preview preview-console
+          cp "$(cygpath -u "$RUNNER_TEMP")/span-core-console.exe" preview-console/resources/app/bin/span-workbench-core.exe
+          diff -qr --exclude=span-workbench-core.exe preview preview-console
+          node --input-type=commonjs - preview-console preview <<'NODE'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const [baseline, candidate] = process.argv.slice(2);
+          function subsystem(root) {
+            const image = fs.readFileSync(root + '/resources/app/bin/span-workbench-core.exe');
+            const peHeader = image.readUInt32LE(0x3c);
+            assert.equal(image.readUInt32LE(peHeader), 0x4550);
+            return image.readUInt16LE(peHeader + 24 + 68);
+          }
+          assert.deepEqual([subsystem(baseline), subsystem(candidate)], [3, 2], 'Compare console and Windows PE subsystems.');
+          NODE
+      - name: Compare startup and four offset pairs while following a reply
+        env:
+          SPAN_BENCHMARK_COMMIT: ${{ env.CORE_CANDIDATE }}
+          SPAN_BENCHMARK_BASELINE: ${{ env.CORE_BASELINE }}
         run: |
-          bash prototype/test/build-wrapped-code-baseline.sh "$PWD/verified-preview/preview" "$PWD/wrapped-code-baseline"
-          node prototype/test/wrapped-code-layout.mjs "$PWD/verified-preview/preview/span-preview.exe" \
-            "$PWD/wrapped-code-baseline/span-preview.exe" "$PWD/windows-workbench-wrapped-code" \
-            > windows-workbench-wrapped-code.json
-      - name: Upload Windows wrapped-code diagnostics
-        if: ${{ !cancelled() && (steps.wrapped_code.outcome == 'success' || steps.wrapped_code.outcome == 'failure') }}
+          node prototype/test/startup-loading.mjs "$PWD/preview/span-preview.exe" "$PWD/preview-console/span-preview.exe" \
+            > windows-workbench-startup-core-subsystem.json
+          node prototype/test/long-reply.mjs "$PWD/preview/span-preview.exe" "$PWD/preview-console/span-preview.exe" \
+            --following --compare-windows-service > windows-workbench-following-core-subsystem.json
+      - name: Summarize the matched comparison
+        if: success()
+        run: |
+          node prototype/test/resource-summary.mjs startup windows-workbench-startup-core-subsystem.json >> "$GITHUB_STEP_SUMMARY"
+          node prototype/test/resource-summary.mjs windows-process-history windows-workbench-following-core-subsystem.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Windows service measurements
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: span-web-windows-wrapped-code
+          name: span-web-windows-service-comparison
           path: |
-            windows-workbench-wrapped-code.json
-            windows-workbench-wrapped-code-*.png
-          if-no-files-found: warn
-      - name: Verify native Codex on Windows
-        id: native_codex
-        if: ${{ !cancelled() && !inputs.wrapped_code_only && steps.package_preview.outcome == 'success' }}
-        run: node prototype/test/backend-windows.mjs "$PWD/verified-preview/preview/span-preview.exe"
-      - name: Verify native OpenCode on Windows
-        id: native_opencode
-        if: ${{ !cancelled() && !inputs.wrapped_code_only && steps.package_preview.outcome == 'success' }}
-        run: |
-          bash prototype/test/install-acp.sh opencode windows "$PWD/opencode-test"
-          node prototype/test/real-acp.mjs opencode "$PWD/verified-preview/preview/span-preview.exe" \
-            "$PWD/opencode-test/opencode.exe" "$PWD/windows-workbench-opencode.png"
-      - name: Verify native Kilo on Windows
-        id: native_kilo
-        if: ${{ !cancelled() && !inputs.wrapped_code_only && steps.package_preview.outcome == 'success' }}
-        run: |
-          bash prototype/test/install-acp.sh kilo windows "$PWD/kilo-test"
-          node prototype/test/real-acp.mjs kilo "$PWD/verified-preview/preview/span-preview.exe" \
-            "$PWD/kilo-test/kilo.exe" "$PWD/windows-workbench-kilo.png"
-      - name: Verify native Claude Code on Windows
-        id: native_claude
-        if: ${{ !cancelled() && !inputs.wrapped_code_only && steps.package_preview.outcome == 'success' }}
-        run: |
-          bash prototype/test/install-acp.sh claude-agent-acp windows "$PWD/claude-test"
-          node prototype/test/real-claude.mjs "$PWD/verified-preview/preview/span-preview.exe" \
-            "$PWD/claude-test/claude-agent-acp.exe" "$PWD/windows-workbench-claude.png"
-      - name: Verify native Pi on Windows
-        id: native_pi
-        if: ${{ !cancelled() && !inputs.wrapped_code_only && steps.package_preview.outcome == 'success' }}
-        run: |
-          bash prototype/test/install-pi.sh "$PWD/pi-test"
-          SPAN_TEST_PI_TEAMS="$PWD/pi-test/team-state-fixture" node prototype/test/real-pi.mjs \
-            "$PWD/verified-preview/preview/span-preview.exe" "$PWD/pi-test/node_modules/.bin/pi.cmd" "$PWD/windows-workbench-pi.png"
-      - name: Prepare the baseline renderers for startup, terminal and conversation
-        id: baseline_renderers
-        if: ${{ !cancelled() && !inputs.wrapped_code_only && steps.package_preview.outcome == 'success' }}
-        run: |
-          source_root=$(mktemp -d "$PWD/prototype/.ci-renderers.XXXXXX")
-          source prototype/test/renderer-baseline-dependencies.sh
-          seed_baseline_dependencies "$PWD/prototype"
-          for spec in terminal:"$TERMINAL_RENDERER_BASELINE" terminal-cover:"$TERMINAL_COVER_BASELINE" \
-            terminal-window:"$TERMINAL_WINDOW_BASELINE" terminal-collapse:"$TERMINAL_COLLAPSE_BASELINE" \
-            following-reply:"$FOLLOWING_REPLY_BASELINE" \
-            streaming-output:"$STREAMING_OUTPUT_BASELINE" reasoning:"$REASONING_BASELINE" \
-            process-history:"$PROCESS_HISTORY_BASELINE" \
-            startup-loading:"$STARTUP_LOADING_BASELINE" markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
-            terminal-reflow:"$TERMINAL_REFLOW_BASELINE"; do
-            target="${spec%%:*}-baseline"
-            baseline="${spec#*:}"
-            source_dir="$source_root/$target"
-            mkdir "$source_dir"
-            git fetch --no-tags --depth=1 origin "$baseline"
-            git archive "$baseline" prototype | tar -x -C "$source_dir"
-            project="$source_dir/prototype"
-            prepare_baseline_dependencies "$project" "$target"
-            npm --prefix "$project" run build
-            cp -R verified-preview/preview "$target"
-            rm -r "$target/resources/app/dist"
-            cp -R "$source_dir/prototype/dist" "$target/resources/app/"
-            if [[ "$target" == reasoning-baseline ]]; then
-              cp "$source_dir/prototype/desktop/preload.cjs" "$target/resources/app/desktop/"
-            fi
-            if [[ "$target" == startup-loading-baseline ]]; then
-              printf '%s\n' "$baseline" > windows-workbench-startup-baseline-commit.txt
-            fi
-          done
-      - name: Verify the extracted Windows preview and native ConPTY
-        id: desktop_checks
-        if: ${{ !cancelled() && steps.baseline_renderers.outcome == 'success' }}
-        run: |
-          node prototype/test/terminal-pressure.mjs prototype/core/target/release/span-workbench-core.exe
-          binary="$PWD/verified-preview/preview/span-preview.exe"
-          SPAN_BENCHMARK_BASELINE="$(cat windows-workbench-startup-baseline-commit.txt)" \
-          node prototype/test/startup-loading.mjs "$binary" "$PWD/startup-loading-baseline/span-preview.exe" \
-            "$PWD/windows-workbench-startup.png" | tee windows-workbench-startup.json
-          transcript_result=0
-          node prototype/test/smoke.mjs "$binary" "$PWD/windows-workbench.png" || transcript_result=$?
-          resource_result=0
-          node prototype/test/resource-isolation.mjs "$binary" "$PWD/windows-workbench-resource-isolation.json" \
-            "$PWD/terminal-baseline/span-preview.exe" "$TERMINAL_RENDERER_BASELINE" \
-            "$PWD/terminal-cover-baseline/span-preview.exe" "$TERMINAL_COVER_BASELINE" \
-            "$PWD/terminal-window-baseline/span-preview.exe" "$TERMINAL_WINDOW_BASELINE" \
-            "$PWD/terminal-collapse-baseline/span-preview.exe" "$TERMINAL_COLLAPSE_BASELINE" \
-            "$PWD/markdown-scroll-baseline/span-preview.exe" "$MARKDOWN_SCROLL_BASELINE" \
-            "$PWD/terminal-reflow-baseline/span-preview.exe" "$TERMINAL_REFLOW_BASELINE" || resource_result=$?
-          node prototype/test/catalog.mjs "$binary" "$PWD/windows-workbench-catalog.png"
-          node prototype/test/covered-transcript.mjs "$binary" "" "" "$PWD/windows-workbench-preview-switch"
-          node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-long-reply" | tee windows-workbench-long-reply.json
-          SPAN_BENCHMARK_BASELINE="$FOLLOWING_REPLY_BASELINE" node prototype/test/long-reply.mjs \
-            "$binary" "$PWD/following-reply-baseline/span-preview.exe" --following | tee windows-workbench-following-reply.json
-          node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-grouped-history" --grouped-history
-          SPAN_BENCHMARK_BASELINE="$STREAMING_OUTPUT_BASELINE" node prototype/test/long-reply.mjs \
-            "$binary" "$PWD/streaming-output-baseline/span-preview.exe" --tool-output | tee windows-workbench-streaming-output.json
-          SPAN_TEST_DEVICE_SCALE=1.25 SPAN_BENCHMARK_BASELINE="$REASONING_BASELINE" node prototype/test/long-reply.mjs \
-            "$binary" "$PWD/reasoning-baseline/span-preview.exe" "$PWD/windows-workbench-reasoning-stream-125" --reasoning \
-            | tee windows-workbench-reasoning-stream-125.json || transcript_result=$?
-          node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-reasoning-details" --reasoning-details \
-            | tee windows-workbench-reasoning-details.json || transcript_result=$?
-          node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-reasoning-following" --reasoning-following \
-            | tee windows-workbench-reasoning-following.json || transcript_result=$?
-          node prototype/test/long-reply.mjs "$binary" "" "$PWD/windows-workbench-reasoning-index" --reasoning-index \
-            | tee windows-workbench-reasoning-index.json || transcript_result=$?
-          SPAN_BENCHMARK_BASELINE="$PROCESS_HISTORY_BASELINE" node prototype/test/long-reply.mjs \
-            "$binary" "$PWD/process-history-baseline/span-preview.exe" \
-            "$PWD/windows-workbench-process-history" --process-history --same-process-history-layout \
-            | tee windows-workbench-process-history.json || transcript_result=$?
-          node prototype/test/patch-view.mjs "$binary" "$PWD/windows-workbench-patch.png"
-          node prototype/test/output-view.mjs "$binary" "$PWD/windows-workbench-output.png"
-          if ((transcript_result != 0)); then exit "$transcript_result"; fi
-          if ((resource_result != 0)); then exit "$resource_result"; fi
-          mv preview-under-test.zip span-web-windows-x86_64.zip
-      - name: Compare native Windows wheel rendering with and without animation
-        id: wheel_comparison
-        if: ${{ !cancelled() && (steps.desktop_checks.outcome == 'success' || steps.desktop_checks.outcome == 'failure') }}
-        timeout-minutes: 3
-        run: node prototype/test/scroll-windows.mjs "$PWD/verified-preview/preview/span-preview.exe" "$PWD/windows-workbench-scroll.json"
-      - name: Summarize Windows resource measurements
-        if: ${{ !cancelled() && steps.wheel_comparison.outcome == 'success' }}
-        continue-on-error: true
-        run: node prototype/test/resource-summary.mjs windows "$PWD/windows-workbench-scroll.json" >> "$GITHUB_STEP_SUMMARY"
-      - name: Summarize Windows native resize and long conversation input
-        if: ${{ !cancelled() && steps.desktop_checks.outcome == 'success' }}
-        continue-on-error: true
-        run: |
-          node prototype/test/resource-summary.mjs startup "$PWD/windows-workbench-startup.json" >> "$GITHUB_STEP_SUMMARY"
-          node prototype/test/resource-summary.mjs windows-resize "$PWD/windows-workbench-long-reply.json" >> "$GITHUB_STEP_SUMMARY"
-          node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-process-history.json" >> "$GITHUB_STEP_SUMMARY"
-          node prototype/test/resource-summary.mjs windows-process-history "$PWD/windows-workbench-following-reply.json" >> "$GITHUB_STEP_SUMMARY"
-          node prototype/test/resource-summary.mjs markdown-revisit "$PWD/windows-workbench-resource-isolation.json" >> "$GITHUB_STEP_SUMMARY"
-      - name: Compare Electron and Windows desktop paint during long replies
-        if: ${{ !cancelled() && steps.desktop_checks.outcome == 'success' }}
-        timeout-minutes: 3
-        run: |
-          node prototype/test/long-reply.mjs "$PWD/verified-preview/preview/span-preview.exe" \
-            --following --compare-following-observers > windows-workbench-following-reply-observers.json
-          node prototype/test/resource-summary.mjs windows-process-history \
-            "$PWD/windows-workbench-following-reply-observers.json" >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload the Windows portable preview
-        if: >-
-          ${{ !cancelled() && steps.desktop_checks.outcome == 'success' &&
-              steps.native_codex.outcome == 'success' && steps.native_opencode.outcome == 'success' &&
-              steps.native_kilo.outcome == 'success' && steps.native_claude.outcome == 'success' &&
-              steps.native_pi.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          path: span-web-windows-x86_64.zip
-          archive: false
-          if-no-files-found: error
-      - name: Upload Windows desktop screenshots
-        if: ${{ always() && !inputs.wrapped_code_only }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: span-web-windows-screenshots
-          path: |
-            windows-workbench*.png
-            !windows-workbench-wrapped-code-*.png
-          if-no-files-found: warn
-      - name: Upload Windows verification reports
-        if: ${{ always() && !inputs.wrapped_code_only }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: span-web-windows-reports
-          path: |
-            windows-workbench-startup.json
-            windows-workbench-startup-baseline-commit.txt
-            windows-workbench-reasoning-*.json
-            windows-workbench-process-history.json
-            windows-workbench-resource-isolation.json
-            windows-workbench-long-reply.json
-            windows-workbench-following-reply.json
-            windows-workbench-following-reply-observers.json
-            windows-workbench-streaming-output.json
-            windows-workbench-scroll.json
+            windows-workbench-startup-core-subsystem.json
+            windows-workbench-following-core-subsystem.json
           if-no-files-found: warn
