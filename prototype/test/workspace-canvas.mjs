@@ -854,13 +854,30 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   if (screenshot) {
     const previousToolbar = await page.addStyleTag({ content: `
       .excel-toolbar { flex-wrap: wrap; gap: 4px; }
-      .excel-toolbar > select { min-inline-size: 0; max-inline-size: 100%; text-overflow: clip; }
+      .excel-toolbar > select { flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; text-overflow: clip; }
       .excel-pagination { display: contents; }
       .excel-pagination .document-pagination + .document-pagination { border: 0; padding-inline-start: 0; }
       .excel-pagination .document-pagination > span { font-variant-numeric: normal; white-space: normal; }
     ` });
     try { await captureZoomed('-excel-preview-scrolled-before-125'); }
     finally { await previousToolbar.evaluate(element => element.remove()); }
+  }
+  // Exercise the width just outside the compact layout with longer ranges and larger text.
+  const denseToolbarStyle = await page.addStyleTag({ content: `
+    #file-preview { --preview-width: 354px !important; }
+    .excel-pagination .document-pagination > span { font-size: 0; }
+    .excel-pagination .document-pagination > span::before { font-size: 15px; }
+    .excel-pagination .document-pagination:first-child > span::before { content: "1901–1950 行"; }
+    .excel-pagination .document-pagination:last-child > span::before { content: "ALC–ALR 列"; }
+  ` });
+  try {
+    const denseWidth = await preview.evaluate(element => element.offsetWidth);
+    assert.ok(denseWidth >= 352 && denseWidth <= 355, `Expected a pane just outside the compact layout, got ${denseWidth}`);
+    const denseToolbar = await toolbarLayout();
+    assert.ok(denseToolbar.twoRows && denseToolbar.pagingAligned && denseToolbar.fits,
+      `Longer ranges should keep all paging controls in view together: ${JSON.stringify(denseToolbar)}`);
+  } finally {
+    await denseToolbarStyle.evaluate(element => element.remove());
   }
   const sheetPaneWidth = await preview.evaluate(element => element.offsetWidth);
   await grip.press('Home');
