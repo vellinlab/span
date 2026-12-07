@@ -59,9 +59,7 @@ function isSmallWorkbook(sheets) {
 
 serveOfficeDocument(async files => {
   checkSpreadsheet(files);
-  const workbook = Object.fromEntries(Object.entries(files)
-    .filter(([path]) => path.endsWith('.xml') || path.endsWith('.xml.rels')));
   // The bundled reader's first argument is an unused worker factory. This code already runs off the UI thread.
-  const sheets = await parseSpreadsheetContents(undefined, parseXml, workbook);
+  const sheets = await parseSpreadsheetContents(undefined, parseXml, files);
   return { sheets, cacheable: isSmallWorkbook(sheets) };
-});
+}, path => path.endsWith('.xml') || path.endsWith('.xml.rels'));

@@ -2763,6 +2763,16 @@ summary.extension-heading { cursor: pointer; }
   & > .canvas-tabs { align-items: start; }
   & :is(.canvas-tab-switch, .preview-actions) { margin-block-start: var(--tab-inset); }
 }
+@container file-preview (max-width: 280px) {
+  .preview > .preview-tab-header:has(> .preview-actions > :nth-child(5)) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding-block-end: var(--tab-inset);
+    & > .canvas-tabs { flex: none; }
+    & > .preview-actions { justify-content: flex-end; margin: 0; }
+  }
+}
 .canvas-tab-list {
   display: flex;
   align-items: center;

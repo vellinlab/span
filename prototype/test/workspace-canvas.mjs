@@ -331,7 +331,15 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     wordParagraph(index === 7 ? wordBookmark :
       `第 ${index + 1} 段。请核对工作区文件和安装输出，记录有效的验证步骤、完整结果和当前阅读位置，再与上一版交付情况对照。`.repeat(3))).join('');
   const wordFile = officeFile('word/document.xml', {
-    'word/document.xml': `<w:document xmlns:w="${word}" xmlns:r="${documentRels}"><w:body>
+    '[Content_Types].xml': `<Types xmlns="${types}"><Default Extension="xml" ContentType="application/xml"/>
+      <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+      <Default Extension="png" ContentType="image/png"/>
+      <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+    </Types>`,
+    'word/document.xml': `<w:document xmlns:w="${word}" xmlns:r="${documentRels}"
+      xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+      xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>
       <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>画布文档验收</w:t></w:r></w:p>
       <w:p><w:hyperlink r:id="external"><w:r><w:t>外部链接</w:t></w:r></w:hyperlink></w:p>
       <w:tbl>${wordRow(['Word 表格', '发布验收'])}</w:tbl>
@@ -343,10 +351,18 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       </w:tbl>
       <w:p><w:r><w:t>结论：两个安装包均可启动。</w:t></w:r></w:p>
       ${wordReading}
+      <w:p><w:r><w:drawing><wp:inline><wp:extent cx="28575" cy="19050"/>
+        <wp:docPr id="1" name="Preview" descr="交付说明插图"/>
+        <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+          <pic:pic><pic:blipFill><a:blip r:embed="preview-image"/></pic:blipFill></pic:pic>
+        </a:graphicData></a:graphic>
+      </wp:inline></w:drawing></w:r></w:p>
     </w:body></w:document>`,
     'word/_rels/document.xml.rels': `<Relationships xmlns="${packageRels}">
       <Relationship Id="external" Type="${documentRels}/hyperlink" Target="https://example.com/preview" TargetMode="External"/>
+      <Relationship Id="preview-image" Type="${documentRels}/image" Target="media/preview.png"/>
     </Relationships>`,
+    'word/media/preview.png': samplePng,
   });
   const illustratedWordName = '带插图的验收说明.docx';
   const diagram = await page.evaluate(() => {
@@ -742,6 +758,12 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.waitForFunction(width => innerWidth === width, windowWidth);
   await preview.locator('.word-preview strong').filter({ hasText: /^画布文档验收$/ }).waitFor();
   await preview.getByRole('cell', { name: 'Word 表格', exact: true }).waitFor();
+  const wordImage = preview.getByRole('img', { name: '交付说明插图', exact: true });
+  await wordImage.waitFor({ state: 'attached' });
+  assert.deepEqual(await wordImage.evaluate(async image => {
+    await image.decode();
+    return [image.naturalWidth, image.naturalHeight];
+  }), [3, 2], 'The Word preview decodes the embedded PNG.');
   const wordAssets = [...officeAssets.keys()];
   assert.ok(wordAssets.some(file => file.startsWith('word-preview-')));
   assert.ok(wordAssets.every(file => !file.startsWith('excel-preview-')),
@@ -1127,7 +1149,6 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await open('说明.docx');
   const wordParagraphAtBookmark = wordReader.getByText(wordBookmark, { exact: true });
   await wordParagraphAtBookmark.waitFor();
-  await pin.press('Enter');
   const wordReadingPosition = marker => {
     const article = marker.closest('.word-preview');
     const reader = article.parentElement;
@@ -1139,7 +1160,13 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     };
   };
   await scrollToPreviewBlock(wordParagraphAtBookmark);
+  const beforePin = await wordParagraphAtBookmark.evaluate(wordReadingPosition);
+  await pin.press('Enter');
+  const selectedWordTab = canvasTabs.getByRole('button', { name: '说明.docx', exact: true, pressed: true });
+  assert.ok(await selectedWordTab.evaluate(tab => tab === document.activeElement),
+    'Keyboard focus follows the preview into its pinned tab.');
   const beforeWordTabSwitch = await wordParagraphAtBookmark.evaluate(wordReadingPosition);
+  assert.deepEqual(beforeWordTabSwitch, beforePin, 'Pinning the Word preview keeps its reading position.');
   assert.equal(beforeWordTabSwitch.first, wordBookmark);
   await open('数据.xlsx');
   await preview.getByRole('cell', { name: '表格验收', exact: true }).waitFor();
@@ -2113,7 +2140,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const external = '// externally changed\r\n';
   await writeFile(join(workspace, 'runner.js'), external);
   await editor.press('Control+s');
-  await preview.getByRole('alert').filter({ hasText: '文件已被外部修改' }).waitFor();
+  const saveAlert = preview.getByRole('alert');
+  await saveAlert.filter({ hasText: /^文件已被外部修改。请保留画布草稿并另存副本。$/ }).waitFor();
   assert.equal(await readFile(join(workspace, 'runner.js'), 'utf8'), external);
   await grip.press('Home');
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
@@ -2141,6 +2169,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
   await preview.getByRole('button', { name: '另存副本', exact: true }).click();
   assert.ok(await narrowNamingToolbar(130, false), 'The narrow copy prompt fits the filename and both labeled rows.');
+  await canvasFilename.fill('release-check.js');
+  await canvasFilename.press('Enter');
+  await saveAlert.filter({ hasText: /^同名文件已存在，请换一个文件名。$/ }).waitFor();
+  assert.equal(await readFile(join(workspace, 'release-check.js'), 'utf8'), longCode.replaceAll('\n', '\r\n'));
+  assert.equal(await canvasFilename.inputValue(), 'release-check.js');
   await canvasFilename.fill('runner-copy.js');
   await canvasFilename.press('Enter');
   await preview.getByRole('status').getByText('已保存', { exact: true }).waitFor();
@@ -2180,9 +2213,37 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await open(sharedName);
   await platformHeading('EL8').waitFor();
   assert.equal(await canvasTabs.locator('[aria-current="true"] .canvas-tab-directory').textContent(), 'EL8');
-  await pin.press('Enter');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
   await page.waitForFunction(width => Math.abs(innerWidth * 1.25 - width) <= 2, windowWidth);
+  await grip.press('Home');
+  await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
+  const transientTab = canvasTabs.locator('[aria-current="true"]');
+  await page.waitForFunction(tab => {
+    const bounds = tab.getBoundingClientRect();
+    const strip = tab.parentElement.getBoundingClientRect();
+    return bounds.left >= strip.left - 1 && bounds.right <= strip.right + 1;
+  }, await transientTab.elementHandle());
+  const crowdedHeader = await transientTab.evaluate(tab => {
+    const header = tab.closest('.preview-tab-header');
+    const name = tab.querySelector('.file-reference-name');
+    const directory = tab.querySelector('.canvas-tab-directory');
+    const filenameFits = [...name.children].every(part => part.scrollWidth <= part.clientWidth + 1);
+    const tabBottom = tab.getBoundingClientRect().bottom;
+    const actions = [...header.querySelectorAll('.preview-actions > button')];
+    return {
+      label: name.textContent,
+      complete: filenameFits && directory.scrollWidth === directory.clientWidth,
+      count: actions.length,
+      lower: actions.every(action => action.getBoundingClientRect().top >= tabBottom),
+      reachable: actions.every(action => {
+        const { x, y, width, height } = action.getBoundingClientRect();
+        return width >= 24 && height >= 24 && action.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }),
+    };
+  });
+  assert.deepEqual(crowdedHeader, { label: sharedName, complete: true, count: 5, lower: true, reachable: true });
+  await captureZoomed('-matching-preview-pending-pin-125');
+  await pin.press('Enter');
   const matchingTab = (container, platform) => container.getByRole('button', {
     name: `${sharedName} · ${deliveryFolder}/${platform}`, exact: true,
   });
