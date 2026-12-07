@@ -485,11 +485,20 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     outline: getComputedStyle(element).outlineStyle,
     divider: getComputedStyle(element.previousElementSibling).boxShadow !== 'none',
   }));
+  async function verifyDocumentScrollbar(reader) {
+    const style = await reader.evaluate(element => {
+      const bar = getComputedStyle(element, '::-webkit-scrollbar');
+      return [getComputedStyle(element).scrollbarWidth, bar.width, bar.height,
+        getComputedStyle(element, '::-webkit-scrollbar-button').display];
+    });
+    assert.deepEqual(style, ['auto', '8px', '8px', 'none'], 'Document previews share the workbench scrollbar.');
+  }
   const normalReadingFocus = { focused: true, outline: 'none', divider: true };
   const pager = await nextPage.boundingBox();
   assert.equal(await fit.inputValue(), 'width');
   await pdfReader.press('PageDown');
   await page.waitForFunction(() => document.querySelector('.pdf-page')?.scrollTop > 0);
+  await verifyDocumentScrollbar(pdfReader);
   assert.deepEqual(await readingFocus(pdfReader), normalReadingFocus);
   assert.deepEqual(await nextPage.boundingBox(), pager, 'The page controls stay in place while reading the PDF.');
   await captureZoomed('-pdf-width-scrolled-125');
@@ -501,6 +510,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.emulateMedia({ forcedColors: 'active' });
   try {
     assert.deepEqual(await readingFocus(pdfReader), { focused: true, outline: 'solid', divider: false });
+    assert.equal(await pdfReader.evaluate(element => getComputedStyle(element).scrollbarWidth), 'thin');
   } finally {
     await page.emulateMedia({ forcedColors: null });
   }
@@ -834,6 +844,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const scrolled = await scrollSheet();
   assert.ok(scrolled.top > 0 && scrolled.left > 0 && scrolled.rowAligned && scrolled.cornerVisible);
   assert.deepEqual(scrolled.pinned, scrolled.before, 'Worksheet navigation and grid headers stay visible at 125% zoom.');
+  await verifyDocumentScrollbar(grid);
   const toolbarLayout = () => sheetPicker.evaluate(picker => {
     const toolbar = picker.closest('.document-toolbar');
     const controls = [...toolbar.querySelectorAll('.document-pagination')];
@@ -873,6 +884,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(narrowToolbar.twoRows && narrowToolbar.pagingAligned && narrowToolbar.fits && narrowToolbar.pickerWidth >= 190,
     `The long sheet name and both pagers should fit in two aligned rows: ${JSON.stringify(narrowToolbar)}`);
   await captureZoomed('-excel-compact-toolbar-125');
+  if (screenshot) {
+    const nativeScrollbar = await page.addStyleTag({ content: '.excel-scroll { scrollbar-width: thin; }' });
+    try { await captureZoomed('-excel-native-scrollbar-125'); }
+    finally { await nativeScrollbar.evaluate(element => element.remove()); }
+  }
   const visibleNumericColumns = () => grid.evaluate(async element => {
     const rect = cell => cell.getBoundingClientRect();
     const [corner, ...headers] = element.querySelector('thead tr').cells;
