@@ -419,6 +419,21 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     'xl/worksheets/sheet2.xml': sheetData('第二张工作表', rows),
   });
   const longCell = '交付记录'.repeat(4500);
+  const largeJpegName = '大幅竖向照片.jpeg';
+  const largeJpeg = Buffer.from(await page.evaluate(() => {
+    const surface = document.createElement('canvas');
+    surface.width = 4096;
+    surface.height = 3072;
+    const context = surface.getContext('2d');
+    context.fillStyle = '#b6d3a3';
+    context.fillRect(0, 0, 2048, 3072);
+    context.fillStyle = '#507d9a';
+    context.fillRect(2048, 0, 2048, 3072);
+    const jpeg = surface.toDataURL('image/jpeg').split(',')[1];
+    surface.width = 0;
+    return jpeg;
+  }), 'base64');
+  const rotateJpeg = Buffer.from('ffe100224578696600004d4d002a00000008000101120003000000010006000000000000', 'hex');
   const textWorkbook = makeWorkbook([2, 3].map(row =>
     `<row r="${row}"><c r="A${row}" t="inlineStr"><is><t>${longCell}</t></is></c></row>`).join(''));
   assert.ok(textWorkbook.byteLength < 64 * 1024, 'The long-text workbook is small on disk.');
@@ -446,6 +461,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     writeFile(join(workspace, '数据.xlsx'), makeWorkbook()),
     writeFile(join(workspace, '长文本数据.xlsx'), textWorkbook),
     writeFile(join(workspace, '截图.PNG'), samplePng),
+    writeFile(join(workspace, largeJpegName), Buffer.concat([largeJpeg.subarray(0, 2), rotateJpeg, largeJpeg.subarray(2)])),
     writeFile(join(workspace, 'workspace-history.js'), Array.from({ length: 550 }, (_, index) => {
       // Vary the line widths so even the smaller Windows desktop rewraps part of the file.
       const note = 'field'.repeat(index % 13);
@@ -486,6 +502,31 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     snapshot: () => image.evaluate(node => [node.src, node.naturalWidth, node.naturalHeight,
       node.style.zoom, node.parentElement.scrollTop, node.parentElement.scrollLeft]),
   });
+  await open(largeJpegName);
+  const jpegImage = preview.getByRole('img', { name: largeJpegName, exact: true });
+  const jpegDimensions = preview.getByText('3072 × 4096 px', { exact: true });
+  await jpegDimensions.waitFor();
+  const fitted = await jpegImage.elementHandle();
+  const jpegRaster = await fitted.evaluate(canvas => {
+    const top = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 4, 1, 1).data;
+    const bottom = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height * 3 / 4, 1, 1).data;
+    return { width: canvas.width, height: canvas.height, rotated: top[0] > 150 && bottom[0] < 110 };
+  });
+  assert.ok(jpegRaster.width < 3072 && jpegRaster.height < 4096 && jpegRaster.rotated, JSON.stringify(jpegRaster));
+  const zoom = preview.getByRole('combobox', { name: '图片缩放', exact: true });
+  await zoom.selectOption('100');
+  await page.waitForFunction(name => {
+    const image = document.querySelector('#file-preview img');
+    return image?.alt === name && image.naturalWidth === 3072 && image.naturalHeight === 4096 &&
+      image.parentElement.scrollTop > 500 && image.parentElement.scrollLeft > 500;
+  }, largeJpegName);
+  assert.equal(await fitted.evaluate(canvas => canvas.width), 0, 'Switching to original size releases the fit raster.');
+  await fitted.dispose();
+  await zoom.selectOption('');
+  await jpegDimensions.waitFor();
+  const restoredFit = preview.locator('canvas[data-preview-image]');
+  await restoredFit.waitFor();
+  console.log(`Large JPEG fitted raster and original-size transition: ${JSON.stringify(jpegRaster)}`);
   const firstPage = preview.locator('canvas[aria-label="PDF 第 1 页"]');
   await verifyPreviewComposerIsolation(page, async () => {
     await open('报告.pdf');
