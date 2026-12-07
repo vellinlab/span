@@ -354,7 +354,7 @@ function App() {
     const saved = tabPosition(reader?.dataset.pinnedReadingTab);
     if (!saved) return;
     // Capture the reading position before replacing the reader, including a scroll in this same frame.
-    if (!previewRegion.current?.hidden && (reader.matches('.pdf-page:not([aria-busy="true"])') ||
+    if (!previewRegion.current?.hidden && (reader.matches('.excel-scroll, .pdf-page:not([aria-busy="true"])') ||
       reader.firstElementChild?.matches('pre, .prose:not(.markdown-pending, :empty)'))) {
       saved.reading = previewPosition(reader);
     }
@@ -405,7 +405,7 @@ function App() {
     if (documentScroll) {
       const saved = tabPosition(documentTab);
       if (saved) saved.reading = undefined;
-      if (previewKind !== 'pdf' || patch.page === undefined) previewReader.current?.scrollTo(0, 0);
+      if (previewKind === 'pdf' && patch.page === undefined) previewReader.current?.scrollTo(0, 0);
     }
     setPreview(current => current?.scope === documentScope
       ? { ...current, view: { ...current.view, ...patch }, position: documentScroll ? undefined : current.position }
@@ -1646,7 +1646,7 @@ function App() {
                   scroll={previewReader} pinnedTab={documentTab} onReady={restoreDocumentPosition} />
                   : preview.kind === 'docx' ? <WordPreview data={preview.data} onReady={restoreDocumentPosition} />
                   : <ExcelPreview data={preview.data} view={preview.view ?? initialDocumentView} update={updateDocumentView}
-                    onReady={restoreDocumentPosition} scroll={previewReader} onScroll={rememberPreviewScroll} />}
+                    onReady={restoreDocumentPosition} scroll={previewReader} pinnedTab={documentTab} onScroll={rememberPreviewScroll} />}
               </Suspense> : <TextFile path={preview.path} text={preview.data} wrap={wrapCode} onReady={restorePreviewBodyPosition} />}
           </div>
           {preview.kind === 'image' && preview.blob && <footer className="image-preview-tools">

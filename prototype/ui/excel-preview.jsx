@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import ExcelWorker from './excel-worker.js?worker&inline';
 import { OfficeStatus, useOfficeDocument } from './office-preview.jsx';
@@ -44,17 +44,51 @@ function GridNavigation({ label, range, offset, length, step, change }) {
   </div>;
 }
 
-function ExcelWorkbook({ sheets, view, update, scroll, onScroll, onReady }) {
-  useLayoutEffect(() => { onReady?.(); }, [onReady]);
+function columnAtReadingEdge(reader) {
+  const [corner, ...headers] = reader.querySelector('thead tr').cells;
+  const edge = corner.getBoundingClientRect().right;
+  const index = headers.findIndex(header => header.getBoundingClientRect().right > edge + 0.5);
+  if (index < 0) return null;
+  return { index, inset: Math.max(0, edge - headers[index].getBoundingClientRect().left) };
+}
+
+function ExcelWorkbook({ sheets, view, update, scroll, pinnedTab, onScroll, onReady }) {
+  const nextScroll = useRef(null);
   const index = Math.min(view.sheet ?? 0, sheets.length - 1);
   const workbook = sheets[index];
-  if (!workbook) return <p role="status">工作簿没有可显示的工作表。</p>;
-  const { data: rows } = workbook;
+  const rows = workbook?.data ?? [];
   const columns = rows[0]?.length ?? 0;
   const row = (view.row ?? 0) < rows.length ? view.row ?? 0 : 0;
   const column = (view.column ?? 0) < columns ? view.column ?? 0 : 0;
+  useLayoutEffect(() => { onReady?.(); }, [onReady]);
+  useLayoutEffect(() => {
+    const position = nextScroll.current;
+    nextScroll.current = null;
+    const reader = scroll.current;
+    if (!position || !reader) return;
+    if (position.column) {
+      const headers = reader.querySelector('thead tr').cells;
+      const edge = headers[0].getBoundingClientRect().right;
+      const bounds = headers[position.column.index + 1].getBoundingClientRect();
+      // Column widths can change when the next group of rows contains different text.
+      reader.scrollLeft += bounds.left + Math.min(position.column.inset, bounds.width - 1) - edge;
+    } else {
+      reader.scrollTop = position.top;
+    }
+  }, [index, row, column, scroll]);
+  if (!workbook) return <p role="status">工作簿没有可显示的工作表。</p>;
   const width = Math.min(visibleColumns, columns - column);
   const visible = Array.from({ length: width }, (_, index) => column + index);
+  function changeRows(nextRow) {
+    const reader = scroll.current;
+    const anchor = reader && columnAtReadingEdge(reader);
+    nextScroll.current = anchor ? { column: anchor } : null;
+    update({ row: nextRow });
+  }
+  function changeColumns(nextColumn) {
+    nextScroll.current = { top: scroll.current?.scrollTop ?? 0 };
+    update({ column: nextColumn });
+  }
   return <div className="excel-preview">
     <div className="document-toolbar excel-toolbar">
       <select aria-label="工作表" title={workbook.sheet} value={index}
@@ -63,12 +97,12 @@ function ExcelWorkbook({ sheets, view, update, scroll, onScroll, onReady }) {
       </select>
       {(rows.length > visibleRows || columns > visibleColumns) && <div className="excel-pagination">
         {rows.length > visibleRows && <GridNavigation label="行" range={`${row + 1}–${Math.min(row + visibleRows, rows.length)} 行`}
-          offset={row} length={rows.length} step={visibleRows} change={row => update({ row })} />}
+          offset={row} length={rows.length} step={visibleRows} change={changeRows} />}
         {columns > visibleColumns && <GridNavigation label="列" range={`${columnName(column)}–${columnName(visible.at(-1))} 列`}
-          offset={column} length={columns} step={visibleColumns} change={column => update({ column })} />}
+          offset={column} length={columns} step={visibleColumns} change={changeColumns} />}
       </div>}
     </div>
-    {width > 0 ? <div className="excel-scroll" ref={scroll} onScroll={onScroll}
+    {width > 0 ? <div className="excel-scroll" ref={scroll} data-pinned-reading-tab={pinnedTab} onScroll={onScroll}
       tabIndex={0} role="region" aria-label="工作表单元格" key={`${index}:${row}:${column}`}>
       <table aria-label={workbook.sheet}>
         <thead><tr><td />{visible.map(index => <th key={index} scope="col">{columnName(index)}</th>)}</tr></thead>
@@ -84,8 +118,9 @@ function ExcelWorkbook({ sheets, view, update, scroll, onScroll, onReady }) {
   </div>;
 }
 
-export default memo(function ExcelPreview({ data, view, update, scroll, onScroll, onReady }) {
+export default memo(function ExcelPreview({ data, view, update, scroll, pinnedTab, onScroll, onReady }) {
   const result = useOfficeDocument(ExcelWorker, data, smallWorkbooks);
   if (!result || result.error) return <OfficeStatus result={result} />;
-  return <ExcelWorkbook sheets={result.sheets} view={view} update={update} scroll={scroll} onScroll={onScroll} onReady={onReady} />;
+  return <ExcelWorkbook sheets={result.sheets} view={view} update={update} scroll={scroll} pinnedTab={pinnedTab}
+    onScroll={onScroll} onReady={onReady} />;
 });
