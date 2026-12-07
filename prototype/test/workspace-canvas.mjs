@@ -1116,7 +1116,6 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await open('说明.docx');
   const wordParagraphAtBookmark = wordReader.getByText(wordBookmark, { exact: true });
   await wordParagraphAtBookmark.waitFor();
-  await pin.press('Enter');
   const wordReadingPosition = marker => {
     const article = marker.closest('.word-preview');
     const reader = article.parentElement;
@@ -1128,7 +1127,13 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     };
   };
   await scrollToPreviewBlock(wordParagraphAtBookmark);
+  const beforePin = await wordParagraphAtBookmark.evaluate(wordReadingPosition);
+  await pin.press('Enter');
+  const selectedWordTab = canvasTabs.getByRole('button', { name: '说明.docx', exact: true, pressed: true });
+  assert.ok(await selectedWordTab.evaluate(tab => tab === document.activeElement),
+    'Keyboard focus follows the preview into its pinned tab.');
   const beforeWordTabSwitch = await wordParagraphAtBookmark.evaluate(wordReadingPosition);
+  assert.deepEqual(beforeWordTabSwitch, beforePin, 'Pinning the Word preview keeps its reading position.');
   assert.equal(beforeWordTabSwitch.first, wordBookmark);
   await open('数据.xlsx');
   await preview.getByRole('cell', { name: '表格验收', exact: true }).waitFor();
