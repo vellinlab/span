@@ -86,31 +86,12 @@ export function CodeLayout({ tokens, text, wrap, onReady }) {
   return <pre ref={onReady} className="code-file" data-wrap={wrap ? '' : undefined} style={style}>{content}</pre>;
 }
 
-function paintRanges(pre, ranges) {
-  const document = pre.ownerDocument;
-  const { CSS, Highlight, NodeFilter, StaticRange } = document.defaultView;
-  const walker = document.createTreeWalker(pre.querySelector(':scope > code'), NodeFilter.SHOW_TEXT);
-  let node = walker.nextNode();
-  let offset = 0;
-  function reach(position) {
-    while (node && position > offset + node.length) {
-      offset += node.length;
-      node = walker.nextNode();
-    }
-  }
+function registerRanges(view, append) {
+  const { CSS, Highlight, StaticRange } = view;
   const grouped = syntaxHighlights.map(() => []);
-  for (let index = 0; index < ranges.length; index += 3) {
-    const start = ranges[index];
-    const end = ranges[index + 1];
-    reach(start);
-    const startContainer = node;
-    const startOffset = start - offset;
-    reach(end);
-    if (!node) return;
-    grouped[ranges[index + 2]].push(new StaticRange({
-      startContainer, startOffset, endContainer: node, endOffset: end - offset,
-    }));
-  }
+  append((color, node, start, end) => grouped[color].push(new StaticRange({
+    startContainer: node, endContainer: node, startOffset: start, endOffset: end,
+  })));
   const installed = [];
   grouped.forEach((batch, color) => {
     if (!batch.length) return;
@@ -123,13 +104,103 @@ function paintRanges(pre, ranges) {
     for (const range of batch) highlight.add(range);
     installed.push({ name, highlight, batch });
   });
-  pre.setAttribute('data-syntax-highlighted', '');
   return () => {
-    pre.removeAttribute('data-syntax-highlighted');
     for (const { name, highlight, batch } of installed) {
       for (const range of batch) highlight.delete(range);
       if (!highlight.size && CSS.highlights.get(name) === highlight) CSS.highlights.delete(name);
     }
+  };
+}
+
+function firstAfter(length, before) {
+  let first = 0;
+  let last = length;
+  while (first < last) {
+    const middle = Math.floor((first + last) / 2);
+    if (before(middle)) first = middle + 1;
+    else last = middle;
+  }
+  return first;
+}
+
+function paintWrappedRanges(pre, code, ranges, text) {
+  const view = pre.ownerDocument.defaultView;
+  const reader = pre.parentElement;
+  const rows = code.children;
+  const position = [0];
+  for (const ending of text.matchAll(/\r\n?|\n/g)) position.push(ending.index + ending[0].length);
+  const overscan = 240;
+  const margin = 48;
+  let first = -1;
+  let last = -1;
+  let frame = 0;
+  let clear;
+
+  function paint() {
+    if (!reader.clientHeight) {
+      clear?.();
+      clear = undefined;
+      first = last = -1;
+      return;
+    }
+    const viewport = reader.getBoundingClientRect();
+    const start = firstAfter(rows.length, index => rows[index].getBoundingClientRect().bottom <= viewport.top - margin);
+    const end = firstAfter(rows.length, index => rows[index].getBoundingClientRect().top < viewport.bottom + margin);
+    if (start >= first && end <= last) return;
+    first = firstAfter(rows.length, index => rows[index].getBoundingClientRect().bottom <= viewport.top - overscan);
+    last = firstAfter(rows.length, index => rows[index].getBoundingClientRect().top < viewport.bottom + overscan);
+    clear?.();
+    clear = registerRanges(view, add => {
+      let token = firstAfter(ranges.length / 3, index => ranges[index * 3 + 1] <= position[first]) * 3;
+      for (let index = first; index < last && token < ranges.length; index++) {
+        const node = rows[index].firstElementChild.firstChild;
+        if (!node?.length) continue;
+        const startOffset = position[index];
+        const endOffset = startOffset + node.length;
+        while (token < ranges.length && ranges[token] < endOffset) {
+          const start = Math.max(0, ranges[token] - startOffset);
+          const end = Math.min(node.length, ranges[token + 1] - startOffset);
+          if (end > start) add(ranges[token + 2], node, start, end);
+          if (ranges[token + 1] > endOffset) break;
+          token += 3;
+        }
+      }
+    });
+  }
+
+  const schedule = () => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      paint();
+    });
+  };
+  paint();
+  const resize = new ResizeObserver(paint);
+  resize.observe(reader);
+  reader.addEventListener('scroll', schedule, { passive: true });
+  return () => {
+    resize.disconnect();
+    reader.removeEventListener('scroll', schedule);
+    cancelAnimationFrame(frame);
+    clear?.();
+  };
+}
+
+function paintRanges(pre, ranges, text, wrap) {
+  const code = pre.querySelector(':scope > code');
+  const view = pre.ownerDocument.defaultView;
+  const clear = wrap ? paintWrappedRanges(pre, code, ranges, text) :
+    registerRanges(view, add => {
+      const node = code.firstChild;
+      for (let index = 0; index < ranges.length; index += 3) {
+        add(ranges[index + 2], node, ranges[index], ranges[index + 1]);
+      }
+    });
+  pre.setAttribute('data-syntax-highlighted', '');
+  return () => {
+    pre.removeAttribute('data-syntax-highlighted');
+    clear();
   };
 }
 
@@ -142,8 +213,8 @@ export function BackgroundCodeFile({ language, text, wrap, onReady }) {
     onReady?.(node);
   }, [onReady]);
   useLayoutEffect(() => {
-    if (ranges) return paintRanges(element.current, ranges);
-  }, [ranges, wrap]);
+    if (ranges) return paintRanges(element.current, ranges, text, wrap);
+  }, [ranges, text, wrap]);
   useEffect(() => {
     let worker;
     let closed = false;

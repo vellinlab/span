@@ -2510,6 +2510,13 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await highlightedSource.waitFor();
   const positionSourceLine = () => scrollToPreviewBlock(sourceLine);
   await positionSourceLine();
+  await page.waitForFunction(() => {
+    const band = CSS.highlights.get('span-code-keyword');
+    const line = document.querySelector('#file-preview [data-line="240"] span');
+    if (!line || !band || band.size >= 300) return false;
+    return [...band].some(range => range.startContainer === line.firstChild) &&
+      [...band].every(range => Number(range.startContainer.parentElement.parentElement.dataset.line) > 1);
+  });
   const parkedWidth = await codeReader.evaluate(reader => reader.clientWidth);
   const elements = await source.evaluate(code => code.querySelectorAll('*').length);
   assert.equal(elements, 1100, 'Wrapped syntax retains one row and one text wrapper per line.');
@@ -2518,6 +2525,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   try {
     await page.getByRole('button', { name: '返回会话', exact: true }).press('Enter');
     await page.locator('#file-preview[hidden] .preview-content > .code-file').waitFor({ state: 'attached' });
+    await page.waitForFunction(() => !CSS.highlights.has('span-code-keyword'));
     await delay(5500);
     assert.ok(await originalLine.evaluate(element => element.isConnected));
     await app.evaluate(({ BrowserWindow }, size) => {
@@ -2528,6 +2536,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     await page.locator('.workspace-area:not([data-preview-overlay])').waitFor();
     await page.getByRole('button', { name: '继续预览', exact: true }).press('Enter');
     assert.ok(await sourceLine.evaluate((element, prior) => element === prior, originalLine));
+    await page.waitForFunction(() => {
+      const line = document.querySelector('#file-preview [data-line="240"] span');
+      return line && [...(CSS.highlights.get('span-code-keyword') ?? [])]
+        .some(range => range.startContainer === line.firstChild);
+    });
   } finally {
     await originalLine.dispose();
   }
