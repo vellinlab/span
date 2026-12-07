@@ -8,6 +8,7 @@ const smallDocuments = {
   results: new WeakMap(),
   accepts: result => typeof result.html === 'string' && result.html.length <= 128 * 1024,
 };
+
 function WordDocument({ html, restoreThrough, onReady }) {
   const article = useRef(null);
   useEffect(() => {
@@ -27,6 +28,8 @@ function WordDocument({ html, restoreThrough, onReady }) {
       table.before(scroll);
       scroll.append(table);
     }
+    // DOMPurify's detached document cannot load the images we wait for during restoration.
+    if (restoreThrough >= 0) target.ownerDocument.adoptNode(fragment);
     const urls = [];
     const pendingImages = [];
     const followingBlock = fragment.children[restoreThrough + 1];
