@@ -73,7 +73,8 @@ export function useCanvas(refreshDirectory) {
       update(tab.id, { path, name: path, original: data, dirty, saved: !dirty, copy: false });
       if (!same) refreshDirectory();
     } catch (error) {
-      update(tab.id, { error: error.message });
+      const message = error.message.replace(/^Error invoking remote method 'span:request': Error: /, '');
+      update(tab.id, { error: message });
     } finally {
       pending.current.delete(tab.id);
       update(tab.id, { saving: false });

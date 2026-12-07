@@ -2057,7 +2057,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const external = '// externally changed\r\n';
   await writeFile(join(workspace, 'runner.js'), external);
   await editor.press('Control+s');
-  await preview.getByRole('alert').filter({ hasText: '文件已被外部修改' }).waitFor();
+  const saveAlert = preview.getByRole('alert');
+  await saveAlert.filter({ hasText: /^文件已被外部修改。请保留画布草稿并另存副本。$/ }).waitFor();
   assert.equal(await readFile(join(workspace, 'runner.js'), 'utf8'), external);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   await preview.getByRole('button', { name: '继续编辑', exact: true }).click();
@@ -2065,6 +2066,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.waitForFunction(() => document.querySelector('#file-preview').offsetWidth === 252);
   await preview.getByRole('button', { name: '另存副本', exact: true }).click();
   assert.ok(await narrowNamingToolbar(130, false), 'The narrow copy prompt fits the filename and both labeled rows.');
+  await canvasFilename.fill('release-check.js');
+  await canvasFilename.press('Enter');
+  await saveAlert.filter({ hasText: /^同名文件已存在，请换一个文件名。$/ }).waitFor();
+  assert.equal(await readFile(join(workspace, 'release-check.js'), 'utf8'), longCode.replaceAll('\n', '\r\n'));
+  assert.equal(await canvasFilename.inputValue(), 'release-check.js');
   await canvasFilename.fill('runner-copy.js');
   await canvasFilename.press('Enter');
   await preview.getByRole('status').getByText('已保存', { exact: true }).waitFor();
