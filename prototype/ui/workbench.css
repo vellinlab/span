@@ -3061,9 +3061,11 @@ summary.extension-heading { cursor: pointer; }
 .pdf-page canvas { display: block; max-inline-size: 100%; block-size: auto; margin-inline: auto; background: white; }
 .pdf-page[aria-busy="true"] canvas { opacity: .65; }
 .excel-scroll { flex: 0 1 auto; }
-.excel-toolbar { flex-wrap: nowrap; gap: 8px; }
+.excel-toolbar { gap: 3px 8px; }
 .excel-toolbar > select {
+  flex: 1 1 64px;
   min-inline-size: 64px;
+  max-inline-size: max-content;
   text-overflow: ellipsis;
 }
 .excel-pagination { display: flex; flex: none; align-items: center; gap: 5px; }
@@ -3073,11 +3075,7 @@ summary.extension-heading { cursor: pointer; }
 }
 .excel-pagination .document-pagination > span { white-space: nowrap; font-variant-numeric: tabular-nums; }
 @container file-preview (max-width: 350px) {
-  .excel-toolbar:has(.document-pagination + .document-pagination) {
-    flex-wrap: wrap;
-    row-gap: 3px;
-    & > .excel-pagination { flex-basis: 100%; }
-  }
+  .excel-toolbar:has(.document-pagination + .document-pagination) > .excel-pagination { flex-basis: 100%; }
   .excel-pagination { max-inline-size: 100%; flex-wrap: wrap; }
   .excel-pagination .document-pagination { gap: 2px; font-size: var(--text-meta); }
   .excel-pagination .icon-button { width: 22px; }
