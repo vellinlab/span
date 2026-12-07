@@ -521,6 +521,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(first[0] > first[1] + 80, `Expected the first PDF page's red fill, got ${first}`);
   const fit = preview.getByRole('combobox', { name: 'PDF 页面适配', exact: true });
   const previousPage = preview.getByRole('button', { name: 'PDF 上一页', exact: true });
+  const pageNumber = preview.getByRole('textbox', { name: 'PDF 页码', exact: true });
   const nextPage = preview.getByRole('button', { name: 'PDF 下一页', exact: true });
   const verifyPagerFocus = async (pager, available) => {
     const state = await pager.evaluate(button => ({
@@ -713,16 +714,42 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.keyboard.press('Enter');
   await verifyPagerFocus(nextPage, false);
   await page.keyboard.press('Shift+Tab');
+  assert.ok(await pageNumber.evaluate(input => input === document.activeElement && input.matches(':focus-visible')));
+  await page.keyboard.press('Shift+Tab');
   await verifyPagerFocus(previousPage, true);
   await page.keyboard.press('Enter');
   await firstPage.waitFor();
   await verifyPagerFocus(previousPage, false);
+  await page.keyboard.press('Tab');
+  assert.ok(await pageNumber.evaluate(input => input === document.activeElement && input.matches(':focus-visible')));
   await page.keyboard.press('Tab');
   await verifyPagerFocus(nextPage, true);
   await page.keyboard.press('Enter');
   await secondPage.waitFor();
   const second = await readPdfPixel(2);
   assert.ok(second[1] > second[0] + 80, `Expected the second PDF page's green fill, got ${second}`);
+  await pageNumber.fill('9');
+  await pageNumber.press('Enter');
+  assert.equal(await pageNumber.inputValue(), '2');
+  await secondPage.waitFor();
+  await pageNumber.fill('1');
+  await pageNumber.press('Escape');
+  assert.equal(await pageNumber.inputValue(), '2');
+  await secondPage.waitFor();
+  await pageNumber.fill('１');
+  await pageNumber.press('Enter');
+  await firstPage.waitFor();
+  assert.equal(await pageNumber.inputValue(), '1');
+  assert.equal(await pdfReader.evaluate(reader => reader.scrollTop), 0);
+  assert.ok(await pageNumber.evaluate(input => {
+    const fit = input.closest('.pdf-toolbar').querySelector('select');
+    const pageTop = input.getBoundingClientRect().top;
+    return input === document.activeElement && Math.abs(pageTop - fit.getBoundingClientRect().top) <= 2;
+  }), 'The page field remains focused in the single-row toolbar at 125% zoom.');
+  await captureZoomed('-pdf-page-field-125');
+  await pageNumber.fill('2');
+  await pageNumber.press('Enter');
+  await secondPage.waitFor();
   await page.waitForFunction(() => {
     const reader = document.querySelector('.pdf-page');
     return reader.scrollHeight - reader.clientHeight > 140;

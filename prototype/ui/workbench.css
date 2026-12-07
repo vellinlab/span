@@ -3070,6 +3070,18 @@ summary.extension-heading { cursor: pointer; }
   .document-toolbar + :is(.excel-scroll, .pdf-page):focus-visible { outline: none; }
 }
 .pdf-toolbar { justify-content: space-between; font-variant-numeric: tabular-nums; }
+.pdf-page-number {
+  inline-size: max(22px, calc(var(--pdf-page-digits) + 10px));
+  block-size: 24px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--foreground);
+  text-align: center;
+}
+.pdf-page-number:is(:hover, :focus) { border-color: var(--line); background: var(--panel); }
+.pdf-page-number:focus-visible { outline-width: 1px; outline-offset: 0; }
 .pdf-page {
   /* A PDF scales its text with the page width. Reduce the gutter smoothly in narrow panes. */
   padding: 14px clamp(6px, calc(20cqi - 48px), var(--preview-gutter));

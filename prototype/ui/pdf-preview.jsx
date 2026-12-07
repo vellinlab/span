@@ -17,6 +17,7 @@ export default memo(function PdfPreview({ data, view, update, scroll, pinnedTab,
   const [error, setError] = useState('');
   const [paintedPage, setPaintedPage] = useState(0);
   const [size, setSize] = useState(null);
+  const [pageEntry, setPageEntry] = useState(null);
   const paper = useRef(null);
   const paintedRaster = useRef(null);
   const reading = useRef(null);
@@ -207,8 +208,27 @@ export default memo(function PdfPreview({ data, view, update, scroll, pinnedTab,
         <button type="button" className="icon-button" aria-label="PDF 上一页" aria-disabled={!canBack}
           tabIndex={canBack ? undefined : -1}
           onClick={() => { if (canBack) update({ page: pageNumber - 1 }); }}><ChevronLeft size={16} /></button>
-        <span role="status" aria-label={rendering ? `正在渲染第 ${pageNumber} 页` : undefined}>
-          {pageNumber} / {pdf.numPages}
+        <input className="pdf-page-number" type="text" inputMode="numeric" autoComplete="off"
+          aria-label="PDF 页码" title="输入页码后按 Enter"
+          style={{ '--pdf-page-digits': `${String(pdf.numPages).length}ch` }}
+          value={pageEntry ?? String(pageNumber)} onChange={event => setPageEntry(event.target.value)}
+          onFocus={event => event.currentTarget.select()} onBlur={() => setPageEntry(null)}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === 'Escape' && pageEntry !== null) {
+              event.preventDefault();
+              event.stopPropagation();
+              setPageEntry(null);
+            } else if (event.key === 'Enter') {
+              event.preventDefault();
+              const value = event.currentTarget.value.normalize('NFKC').trim();
+              const target = /^\d+$/.test(value) ? Number(value) : NaN;
+              setPageEntry(null);
+              if (target >= 1 && target <= pdf.numPages && target !== pageNumber) update({ page: target });
+            }
+          }} />
+        <span role="status" aria-label={`${rendering ? '正在渲染' : ''}第 ${pageNumber} 页，共 ${pdf.numPages} 页`}>
+          / {pdf.numPages}
         </span>
         <button type="button" className="icon-button" aria-label="PDF 下一页" aria-disabled={!canForward}
           tabIndex={canForward ? undefined : -1}
