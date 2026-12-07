@@ -15,6 +15,7 @@ assert.match(candidateCommit ?? '', /^[0-9a-f]{40}$/);
 
 const rowCount = 800;
 const sourceName = 'workspace-validation.js';
+const placeholderName = 'workspace-readme.txt';
 const source = Array.from({ length: rowCount }, (_, index) => {
   if (index === 240) return '';
   const indent = index % 3 === 0 ? '\t  ' : '  ';
@@ -25,6 +26,133 @@ const widths = [280, 480];
 const intervalMs = process.platform === 'win32' ? 650 : 380;
 const settle = page => page.evaluate(() => new Promise(resolve =>
   requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const epoch = () => performance.timeOrigin + performance.now();
+
+async function observeDraftFrames(app, page, composer, keys) {
+  const area = await composer.evaluate(element => {
+    const { x, y } = element.getBoundingClientRect();
+    return { x: Math.ceil(x), y: Math.ceil(y), width: 72, height: 23 };
+  });
+  const references = [];
+  for (let length = 0; length <= keys.length; length++) {
+    await composer.fill(keys.slice(0, length));
+    await settle(page);
+    references.push(await app.evaluate(async ({ BrowserWindow }, area) => {
+      const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
+      return image.crop(area).toBitmap().toString('base64');
+    }, area));
+  }
+  assert.equal(new Set(references).size, keys.length + 1, 'Each draft prefix paints distinct reference pixels.');
+  await composer.fill('');
+  await settle(page);
+  await app.evaluate(({ BrowserWindow }, { area, references }) => {
+    const expected = references.slice(1).map(value => Buffer.from(value, 'base64'));
+    const frames = { notifications: 0, first: expected.map(() => null) };
+    globalThis.spanCodeOpenFrames = frames;
+    BrowserWindow.getAllWindows()[0].webContents.beginFrameSubscription(false, image => {
+      frames.notifications++;
+      const pixels = image.crop(area).toBitmap();
+      const match = expected.findIndex((reference, index) => frames.first[index] === null && reference.equals(pixels));
+      if (match !== -1) frames.first[match] = performance.timeOrigin + performance.now();
+    });
+  }, { area, references });
+  return () => app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].webContents.endFrameSubscription();
+    const frames = globalThis.spanCodeOpenFrames;
+    delete globalThis.spanCodeOpenFrames;
+    return frames;
+  });
+}
+
+async function measureCodeOpen(app, page, file, preview, resources, performanceSnapshot) {
+  const composer = page.getByRole('textbox', { name: '消息', exact: true });
+  const keys = 'qwmvex';
+  const samplingMs = 2500;
+  const inputPacingMs = 64;
+  const caret = await page.addStyleTag({ content: '.composer textarea { caret-color: transparent !important }' });
+  const composerNode = await composer.elementHandle();
+  const progress = await file.evaluateHandle((trigger, { draft, previewId }) => {
+    const region = document.getElementById(previewId);
+    const times = { enter: null, text: null, textFrame: null, color: null, colorFrame: null, input: [] };
+    const clock = () => performance.timeOrigin + performance.now();
+    const events = new AbortController();
+    trigger.addEventListener('keydown', event => {
+      if (event.key === 'Enter') times.enter = clock();
+    }, { capture: true, signal: events.signal });
+    draft.addEventListener('input', () => {
+      if (times.enter !== null) times.input.push({ at: clock(), value: draft.value });
+    }, { signal: events.signal });
+    const nextFrame = record => requestAnimationFrame(() => requestAnimationFrame(() => { times[record] = clock(); }));
+    const changes = new MutationObserver(() => {
+      if (!times.enter) return;
+      if (!times.text) {
+        const source = region.querySelector('.code-file > code, .plain-text');
+        if (source?.textContent.includes('const record1 =')) {
+          times.text = clock();
+          nextFrame('textFrame');
+        }
+      }
+      if (!times.color && region.querySelector('.code-file .hljs-keyword')) {
+        times.color = clock();
+        nextFrame('colorFrame');
+      }
+    });
+    changes.observe(region, { childList: true, subtree: true, characterData: true });
+    return () => {
+      events.abort();
+      changes.disconnect();
+      return times;
+    };
+  }, { draft: composerNode, previewId: await preview.getAttribute('id') });
+
+  let finishFrames;
+  try {
+    finishFrames = await observeDraftFrames(app, page, composer, keys);
+    // Calibration edits precede sampling and are excluded from its input-event sequence.
+    await file.focus();
+    const beforeOpen = await resources.snapshot();
+    const metricsBefore = await performanceSnapshot();
+    await resources.start();
+    const start = epoch();
+    await page.keyboard.press('Enter');
+    const issued = [];
+    for (const [index, key] of [...keys].entries()) {
+      const due = start + 36 + index * inputPacingMs;
+      await delay(Math.max(0, due - epoch()));
+      issued.push({ key, due, dispatched: epoch() });
+      await composer.press(key);
+    }
+    await delay(Math.max(0, start + samplingMs - epoch()));
+    const tree = await resources.stop();
+    const frames = await finishFrames();
+    finishFrames = undefined;
+    const metricsAfter = await performanceSnapshot();
+    const afterOpen = await resources.snapshot();
+    const observed = await progress.evaluate(finish => finish());
+    const inputs = observed.input;
+    const draftMatches = await composer.inputValue() === keys && inputs.length === keys.length &&
+      inputs.every(({ value }, index) => value === keys.slice(0, index + 1));
+    const timing = issued.map(({ key, due, dispatched }, index) => {
+      const painted = frames.first[index];
+      return { key, dispatchedAfterDueMs: dispatched - due, inputMs: inputs[index] ? inputs[index].at - dispatched : null,
+        paintedMs: painted === null ? null : painted - dispatched };
+    });
+    const sinceEnter = time => time === null || observed.enter === null ? null : time - observed.enter;
+    await composer.fill('');
+    const rendererMs = Object.fromEntries(['ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration', 'ThreadTime']
+      .map(key => [key, 1000 * (metricsAfter[key] - metricsBefore[key])]));
+    return { samplingMs, inputPacingMs, beforeOpen, afterOpen, tree, rendererMs, timing, draftMatches,
+      frameNotifications: frames.notifications, matchedDraftFrames: timing.filter(key => key.paintedMs !== null).length,
+      sourceDomMs: sinceEnter(observed.text), sourceAnimationFrameMs: sinceEnter(observed.textFrame),
+      syntaxDomMs: sinceEnter(observed.color), syntaxAnimationFrameMs: sinceEnter(observed.colorFrame) };
+  } finally {
+    if (finishFrames) await finishFrames();
+    await progress.evaluate(finish => finish());
+    await progress.dispose();
+    await composerNode.dispose();
+    await caret.evaluate(node => node.remove());
+  }
+}
 
 async function verifyPreview(app, page, variant, trialNumber) {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1240, 840));
@@ -37,12 +165,14 @@ async function verifyPreview(app, page, variant, trialNumber) {
     await cdp.send('Performance.enable');
     const performanceSnapshot = async () => Object.fromEntries((await cdp.send('Performance.getMetrics'))
       .metrics.map(({ name, value }) => [name, value]));
-    const beforeOpen = await resources.snapshot();
     await page.getByRole('button', { name: '文件', exact: true }).click();
     await page.getByRole('button', { name: '选择本地工作区', exact: true }).click();
-    await page.locator('.sidebar').getByRole('button', { name: sourceName, exact: true }).press('Enter');
+    const file = name => page.locator('.sidebar').getByRole('button', { name, exact: true });
+    await file(placeholderName).press('Enter');
     const preview = page.getByRole('complementary', { name: '文件预览' });
     const reader = preview.locator('.preview-content');
+    await reader.getByText('Span preview reference.', { exact: true }).waitFor();
+    const opening = await measureCodeOpen(app, page, file(sourceName), preview, resources, performanceSnapshot);
     await reader.locator('.code-file:not([data-wrap]) .hljs-keyword').first().waitFor();
     await settle(page);
     const beforeWrap = await resources.snapshot();
@@ -182,7 +312,7 @@ async function verifyPreview(app, page, variant, trialNumber) {
     const sorted = [...resizeTimes].sort((a, b) => a - b);
     return {
       variant, rowStyle, lines: rowCount, textBytes: Buffer.byteLength(source), intervalMs, sourceRowsReadyMs, wrapWork,
-      beforeOpen, beforeWrap, afterOpen,
+      beforeOpen: opening.beforeOpen, opening, beforeWrap, afterOpen,
       beforeResize, afterResize, beforeCopy, afterCopy, clipboardMatches, renderer, tree, frames, readingLines, resizeTimes,
       startLateness,
       resizeToSettledFramesP95Ms: sorted[Math.ceil(.95 * sorted.length) - 1],
@@ -203,6 +333,7 @@ async function run(binary, variant, index) {
     const workspace = join(profile, 'workspace');
     await mkdir(workspace);
     await writeFile(join(workspace, sourceName), source);
+    await writeFile(join(workspace, placeholderName), 'Span preview reference.');
     app = await electron.launch({
       executablePath: binary,
       args: ['--demo', '--force-device-scale-factor=1', '--disable-gpu',
@@ -247,6 +378,17 @@ const report = JSON.stringify({ platform: process.platform, baselineCommit, cand
 await new Promise(resolve => process.stdout.write(report + '\n', resolve));
 for (const [index, trial] of trials.entries()) {
   const label = `${trial.variant} trial ${index + 1}`;
+  const opening = trial.opening;
+  assert.ok(opening.draftMatches, `All typed text must reach the conversation draft in ${label}.`);
+  assert.ok(opening.frameNotifications > 0 && opening.timing.at(-1).paintedMs !== null,
+    `The last draft pixels must match a calibrated frame in ${label}.`);
+  for (const { inputMs, paintedMs } of opening.timing) {
+    assert.ok(Number.isFinite(inputMs) && inputMs >= 0 && (paintedMs === null || paintedMs >= 0),
+      `Observed input and pixels must follow their corresponding key in ${label}.`);
+  }
+  assert.ok(Number.isFinite(opening.sourceDomMs) && opening.sourceDomMs >= 0 && opening.syntaxDomMs !== null &&
+    opening.syntaxDomMs >= opening.sourceDomMs && opening.sourceAnimationFrameMs >= opening.sourceDomMs &&
+    opening.syntaxAnimationFrameMs >= opening.syntaxDomMs, `Observe both code states through animation frames in ${label}.`);
   assert.ok(trial.clipboardMatches, `Copying wrapped text should preserve line breaks and indentation in ${label}.`);
   assert.ok(trial.readingLines.every(line => line === 240), `The reading line moved on ${label}: ${trial.readingLines}.`);
   for (const { width, geometry } of trial.frames) {
