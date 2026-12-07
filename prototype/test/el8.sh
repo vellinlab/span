@@ -51,9 +51,19 @@ elif [[ ${SPAN_WRAPPED_CODE_ONLY:-false} == true ]]; then
     printf 'The wrapped-code baseline executable is missing.\n' >&2
     exit 1
 fi
-if [[ ${SPAN_WRAPPED_CODE_ONLY:-false} == true ]]; then
+jpeg_result=0
+if [[ -n ${SPAN_FITTED_JPEG_BASELINE:-} ]]; then
+    test -x /artifacts/fitted-jpeg-baseline/span-preview
+    jpeg_cpu=$(python3.9 -c 'import os; print(min(os.sched_getaffinity(0)))')
+    SPAN_RESOURCE_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
+        taskset -c "$jpeg_cpu" /artifacts/node prototype/test/fitted-jpeg.mjs \
+        /artifacts/linux/span-preview /artifacts/fitted-jpeg-baseline/span-preview /artifacts/el8-fitted-jpeg \
+        > /artifacts/fitted-jpeg.json || jpeg_result=$?
+fi
+if [[ ${SPAN_PREVIEW_COMPARISON_ONLY:-false} == true ]]; then
     if ((installed_result != 0)); then exit "$installed_result"; fi
-    exit "$wrapped_result"
+    if ((wrapped_result != 0)); then exit "$wrapped_result"; fi
+    exit "$jpeg_result"
 fi
 
 # Collect the packaged desktop comparison before the external Agent acceptance checks.
