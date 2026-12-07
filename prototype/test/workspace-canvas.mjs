@@ -2269,17 +2269,39 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await editor.inputValue(), edited + '// canvas\n');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
-  await preview.getByRole('button', { name: '另存副本', exact: true }).click();
+  const copyDraft = preview.getByRole('button', { name: '另存副本', exact: true });
+  await editor.press('Control+Home');
+  await editor.press('Shift+End');
+  const copySelection = await editor.evaluate(element => [element.selectionStart, element.selectionEnd]);
+  assert.ok(copySelection[1] > copySelection[0], 'Select part of the draft before opening the copy field.');
+  await copyDraft.press('Enter');
+  await canvasFilename.waitFor();
+  assert.ok(await canvasFilename.evaluate(element =>
+    element === document.activeElement && element.selectionStart === 0 && element.selectionEnd === element.value.length),
+  'Opening the copy field focuses it with the proposed name selected.');
+  await captureZoomed('-workspace-canvas-copy-focus');
+  await canvasFilename.press('Escape');
+  await canvasFilename.waitFor({ state: 'detached' });
+  assert.ok(await copyDraft.evaluate(element => element === document.activeElement),
+    'Escape cancels only naming and returns focus to the copy action.');
+  assert.equal(await continuation.count(), 0, 'Canceling the copy never opens the draft discard confirmation.');
+  assert.equal(await editor.inputValue(), edited + '// canvas\n');
+  await copyDraft.press('Enter');
   assert.ok(await narrowNamingToolbar(130, false), 'The narrow copy prompt fits the filename and both labeled rows.');
   await canvasFilename.fill('release-check.js');
   await canvasFilename.press('Enter');
   await saveAlert.filter({ hasText: /^同名文件已存在，请换一个文件名。$/ }).waitFor();
   assert.equal(await readFile(join(workspace, 'release-check.js'), 'utf8'), longCode.replaceAll('\n', '\r\n'));
   assert.equal(await canvasFilename.inputValue(), 'release-check.js');
+  assert.ok(await canvasFilename.evaluate(element => element === document.activeElement),
+    'A name conflict leaves the copy field focused for the next attempt.');
   await canvasFilename.fill('runner-copy.js');
   await canvasFilename.press('Enter');
   await preview.getByRole('status').getByText('已保存', { exact: true }).waitFor();
   assert.equal(await canvasFilename.count(), 0);
+  assert.deepEqual(await editor.evaluate(element =>
+    [element === document.activeElement, element.selectionStart, element.selectionEnd]), [true, ...copySelection],
+  'Finishing the copy by keyboard resumes editing with the previous draft selection.');
   assert.match(await readFile(join(workspace, 'runner-copy.js'), 'utf8'), /\/\/ canvas\r\n$/);
   await grip.dblclick();
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, standardPaneWidth);
