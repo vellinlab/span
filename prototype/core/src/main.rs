@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod agent;
 #[path = "../../../src/clipboard_html.rs"]
 mod clipboard_html;

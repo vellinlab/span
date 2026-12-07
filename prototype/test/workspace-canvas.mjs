@@ -460,11 +460,15 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   }
   assert.equal(iconShapes.size, 5, 'The file types use distinct outlines at 125% zoom.');
   assert.equal(await preview.locator('header > .file-type-icon').getAttribute('data-file-type'), 'pdf');
-  const pixel = el => el.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(2, 2, 1, 1).data));
-  const first = await pixel(firstPage);
+  const pdfReader = preview.getByRole('region', { name: 'PDF 页面', exact: true });
+  // Read from the currently displayed raster. Resizing can release an earlier canvas between Playwright calls.
+  const readPdfPixel = pageNumber => pdfReader.evaluate((reader, pageNumber) => {
+    const canvas = reader.querySelector(`canvas[aria-label="PDF 第 ${pageNumber} 页"]`);
+    return Array.from(canvas.getContext('2d').getImageData(2, 2, 1, 1).data);
+  }, pageNumber);
+  const first = await readPdfPixel(1);
   assert.ok(first[0] > first[1] + 80, `Expected the first PDF page's red fill, got ${first}`);
   const fit = preview.getByRole('combobox', { name: 'PDF 页面适配', exact: true });
-  const pdfReader = preview.getByRole('region', { name: 'PDF 页面', exact: true });
   const previousPage = preview.getByRole('button', { name: 'PDF 上一页', exact: true });
   const nextPage = preview.getByRole('button', { name: 'PDF 下一页', exact: true });
   const verifyPagerFocus = async (pager, available) => {
@@ -481,11 +485,20 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     outline: getComputedStyle(element).outlineStyle,
     divider: getComputedStyle(element.previousElementSibling).boxShadow !== 'none',
   }));
+  async function verifyDocumentScrollbar(reader) {
+    const style = await reader.evaluate(element => {
+      const bar = getComputedStyle(element, '::-webkit-scrollbar');
+      return [getComputedStyle(element).scrollbarWidth, bar.width, bar.height,
+        getComputedStyle(element, '::-webkit-scrollbar-button').display];
+    });
+    assert.deepEqual(style, ['auto', '8px', '8px', 'none'], 'Document previews share the workbench scrollbar.');
+  }
   const normalReadingFocus = { focused: true, outline: 'none', divider: true };
   const pager = await nextPage.boundingBox();
   assert.equal(await fit.inputValue(), 'width');
   await pdfReader.press('PageDown');
   await page.waitForFunction(() => document.querySelector('.pdf-page')?.scrollTop > 0);
+  await verifyDocumentScrollbar(pdfReader);
   assert.deepEqual(await readingFocus(pdfReader), normalReadingFocus);
   assert.deepEqual(await nextPage.boundingBox(), pager, 'The page controls stay in place while reading the PDF.');
   await captureZoomed('-pdf-width-scrolled-125');
@@ -497,6 +510,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await page.emulateMedia({ forcedColors: 'active' });
   try {
     assert.deepEqual(await readingFocus(pdfReader), { focused: true, outline: 'solid', divider: false });
+    assert.equal(await pdfReader.evaluate(element => getComputedStyle(element).scrollbarWidth), 'thin');
   } finally {
     await page.emulateMedia({ forcedColors: null });
   }
@@ -538,7 +552,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     const raster = await firstPage.evaluate(canvas => ({ width: canvas.width, layoutWidth: parseFloat(canvas.style.width) }));
     assert.equal(raster.layoutWidth, layoutWidth, 'A denser display preserves the fitted page width.');
     assert.equal(raster.width, Math.ceil(layoutWidth * 2), 'The PDF is repainted at the new display density.');
-    assert.deepEqual(await pixel(firstPage), first, 'The denser raster still shows the same PDF page.');
+    assert.deepEqual(await readPdfPixel(1), first, 'The denser raster still shows the same PDF page.');
   } finally {
     await display.send('Emulation.clearDeviceMetricsOverride');
     await display.detach();
@@ -656,7 +670,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await verifyPagerFocus(nextPage, true);
   await page.keyboard.press('Enter');
   await secondPage.waitFor();
-  const second = await pixel(secondPage);
+  const second = await readPdfPixel(2);
   assert.ok(second[1] > second[0] + 80, `Expected the second PDF page's green fill, got ${second}`);
   await page.waitForFunction(() => {
     const reader = document.querySelector('.pdf-page');
@@ -830,6 +844,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   const scrolled = await scrollSheet();
   assert.ok(scrolled.top > 0 && scrolled.left > 0 && scrolled.rowAligned && scrolled.cornerVisible);
   assert.deepEqual(scrolled.pinned, scrolled.before, 'Worksheet navigation and grid headers stay visible at 125% zoom.');
+  await verifyDocumentScrollbar(grid);
   const toolbarLayout = () => sheetPicker.evaluate(picker => {
     const toolbar = picker.closest('.document-toolbar');
     const controls = [...toolbar.querySelectorAll('.document-pagination')];
@@ -869,6 +884,11 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(narrowToolbar.twoRows && narrowToolbar.pagingAligned && narrowToolbar.fits && narrowToolbar.pickerWidth >= 190,
     `The long sheet name and both pagers should fit in two aligned rows: ${JSON.stringify(narrowToolbar)}`);
   await captureZoomed('-excel-compact-toolbar-125');
+  if (screenshot) {
+    const nativeScrollbar = await page.addStyleTag({ content: '.excel-scroll { scrollbar-width: thin; }' });
+    try { await captureZoomed('-excel-native-scrollbar-125'); }
+    finally { await nativeScrollbar.evaluate(element => element.remove()); }
+  }
   const visibleNumericColumns = () => grid.evaluate(async element => {
     const rect = cell => cell.getBoundingClientRect();
     const [corner, ...headers] = element.querySelector('thead tr').cells;
@@ -936,7 +956,29 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(Math.abs(afterRows.inset - beforeRows.inset) <= 1 && afterRows.left > beforeRows.left + 40,
     `Row paging keeps the same column in view even when earlier cells become wider: ${JSON.stringify({ beforeRows, afterRows })}`);
   await verifyPagerFocus(nextRows, false);
+  const worksheetViewport = () => grid.evaluate(element => {
+    const table = element.querySelector('table').getBoundingClientRect();
+    const bounds = element.getBoundingClientRect();
+    return { bottomGap: bounds.bottom - table.bottom, horizontalRange: element.scrollWidth - element.clientWidth,
+      verticalRange: element.scrollHeight - element.clientHeight };
+  });
+  const shortWorksheet = await worksheetViewport();
+  assert.ok(shortWorksheet.bottomGap >= -1 && shortWorksheet.bottomGap <= 16 &&
+    shortWorksheet.horizontalRange > 100 && shortWorksheet.verticalRange <= 1,
+    `Keep the horizontal scrollbar below the four visible rows: ${JSON.stringify(shortWorksheet)}`);
   await captureZoomed('-excel-keyboard-last-row-125');
+  if (screenshot) {
+    const previousGrid = await page.addStyleTag({ content: '.excel-scroll { flex: 1 !important; }' });
+    try {
+      const stretched = await worksheetViewport();
+      assert.ok(stretched.bottomGap > shortWorksheet.bottomGap + 100 &&
+        stretched.horizontalRange === shortWorksheet.horizontalRange, JSON.stringify(stretched));
+      await captureZoomed('-excel-short-grid-before-125');
+      console.log(`The horizontal worksheet scrollbar moves ${Math.round(stretched.bottomGap - shortWorksheet.bottomGap)} CSS px closer to the last row.`);
+    } finally {
+      await previousGrid.evaluate(element => element.remove());
+    }
+  }
   await page.keyboard.press('Enter');
   await verifyPagerFocus(nextRows, false);
   await page.keyboard.press('Shift+Tab');
