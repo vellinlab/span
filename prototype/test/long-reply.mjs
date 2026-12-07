@@ -720,6 +720,68 @@ async function sampleLatestAnimation(page, latest, metrics, trial) {
   return samples;
 }
 
+async function sampleMinimizedLatestAnimation(app, page, latest, metrics, rendererPid, trial) {
+  const override = await page.addStyleTag({
+    content: '.transcript-jump[data-window-hidden] .jump-dots i { animation-play-state: running !important; }',
+  });
+  const toggleWindow = minimized => app.evaluate(({ BrowserWindow }, minimized) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    if (minimized) window.minimize();
+    else window.restore();
+  }, minimized);
+  const animations = () => latest.locator('.jump-dots i').evaluateAll(dots => dots.map(dot => ({
+    state: getComputedStyle(dot).animationPlayState,
+    time: dot.getAnimations()[0]?.currentTime ?? null,
+  })));
+  let driver;
+  const samples = [];
+  try {
+    if (windows) {
+      const handle = await app.evaluate(({ BrowserWindow }) =>
+        String(BrowserWindow.getAllWindows()[0].getNativeWindowHandle().readBigUInt64LE()));
+      driver = windowsDesktopDriver(handle, { x: 0, y: 0, width: 1, height: 1 });
+      assert.equal(await driver.request(), 'ready');
+    }
+    await toggleWindow(true);
+    await page.waitForFunction(() => document.querySelector('.transcript-jump[data-window-hidden]'), null, { polling: 50 });
+    const order = trial % 2 === 0 ? [true, false, false, true] : [false, true, true, false];
+    for (const paused of order) {
+      await override.evaluate((style, paused) => { style.sheet.disabled = paused; }, paused);
+      await delay(160);
+      const first = await animations();
+      const expected = Array(3).fill(paused ? 'paused' : 'running');
+      assert.deepEqual(first.map(animation => animation.state), expected);
+      const start = await metrics();
+      const native = linux ? await observeEl8Resources(app, rendererPid) : undefined;
+      let processTree;
+      try {
+        if (driver) assert.equal(await driver.request(`resources-start ${rendererPid}`), 'sampling');
+        await delay(2300);
+        processTree = native ? await native.stop() : summarizeWindowsResources(await driver.request('resources-stop'));
+      } finally {
+        native?.close();
+      }
+      const end = await metrics();
+      const last = await animations();
+      assert.deepEqual(last.map(animation => animation.state), expected);
+      assert.ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized()));
+      const motionTimeMs = last.map(({ time }, index) => {
+        const initial = first[index].time;
+        return time === null || initial === null ? null : time - initial;
+      });
+      samples.push({ paused, processTree, rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
+        rendererElapsedMs: (end.Timestamp - start.Timestamp) * 1000, motionTimeMs });
+    }
+  } finally {
+    driver?.close();
+    await toggleWindow(false);
+    await override.evaluate(style => style.remove());
+  }
+  await page.waitForFunction(() => document.querySelector('.transcript-jump:not([data-window-hidden])'), null, { polling: 50 });
+  await settleFrame(page);
+  return samples;
+}
+
 async function checkReasoning(app, page, composer, transcript, profile, rendererPid, label, trial) {
   const deferredDetails = label === 'candidate' || reasoningIndex;
   const keepsArchive = label === 'candidate' || reasoningIndex;
@@ -877,6 +939,9 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
     // Compare both states of the same indicator with Agent output paused by the fixture.
     const latestAnimation = reasoningIndex && label === 'candidate' && !compareReasoningRefresh
       ? await sampleLatestAnimation(page, latest, metrics, trial) : undefined;
+    const minimizedAnimation = latestAnimation && (linux || windows)
+      ? await sampleMinimizedLatestAnimation(app, page, latest, metrics, rendererPid, trial) : undefined;
+    if (minimizedAnimation) assert.equal(await position(), before, 'Minimizing the window preserves the history offset.');
 
     if (detail) {
       if (reasoningFollowing) {
@@ -1102,7 +1167,7 @@ async function checkReasoning(app, page, composer, transcript, profile, renderer
         element.closest('.timeline').getBoundingClientRect().bottom));
     }
     return { label, updates, bodyUpdates, goalEditorScriptMs, startPssKiB: startMemory.pssKiB, endPssKiB: endMemory.pssKiB,
-      startMemory, endMemory, typing, diagnosticMemory, latestAnimation, progressFrames,
+      startMemory, endMemory, typing, diagnosticMemory, latestAnimation, minimizedAnimation, progressFrames,
       rendererCpuMs: (end.ProcessTime - start.ProcessTime) * 1000,
       mainThreadCpuMs: (end.ThreadTime - start.ThreadTime) * 1000,
       scriptMs: (end.ScriptDuration - start.ScriptDuration) * 1000,
