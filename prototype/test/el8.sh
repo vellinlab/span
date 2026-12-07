@@ -144,6 +144,10 @@ taskset -c "$pressure_cpu" /artifacts/node prototype/test/terminal-pressure.mjs 
 resource_result=0
 SPAN_RESOURCE_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
 taskset -c "$pressure_cpu" /artifacts/node prototype/test/resource-isolation.mjs \
+    /artifacts/linux/span-preview /artifacts/composer-scroll.json \
+    /artifacts/composer-scroll-baseline/span-preview "$(cat /artifacts/composer-scroll-baseline-commit.txt)" \
+    --compare-composer-scroll || resource_result=$?
+taskset -c "$pressure_cpu" /artifacts/node prototype/test/resource-isolation.mjs \
     /artifacts/linux/span-preview /artifacts/resource-isolation.json \
     /artifacts/terminal-baseline/span-preview "$(cat /artifacts/terminal-baseline-commit.txt)" \
     /artifacts/terminal-cover-baseline/span-preview "$(cat /artifacts/terminal-cover-baseline-commit.txt)" \

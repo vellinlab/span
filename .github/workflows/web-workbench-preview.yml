@@ -118,6 +118,7 @@ jobs:
             hidden-timeline:6de67d5933a3c733bfad6c2988de39e29719c60c \
             startup-loading:"$STARTUP_LOADING_BASELINE" \
             markdown-scroll:"$MARKDOWN_SCROLL_BASELINE" \
+            composer-scroll:b12dcbe64d3b43ccb8efeb552e9654185c4619a0 \
             terminal-reflow:"$TERMINAL_REFLOW_BASELINE" \
             sidebar-drag:e6001b4ff1acc901cca13292f974884b48f5c56a \
             streaming-output:"$STREAMING_OUTPUT_BASELINE" \

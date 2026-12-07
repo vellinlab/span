@@ -236,6 +236,8 @@ function App() {
   // Keep links mounted until the layout effect can move focus out of the closing panel.
   const reasoningDetails = reasoningInSession ? turnReasoningRows(rows, panel.turnId) : undefined;
   const reasoningExpanded = keepReasoning && panel.turnId === liveReasoning?.turnId;
+  const goalExpanded = panel?.kind === 'goal';
+  const compactProgress = showReasoning && goal && !reasoningExpanded && !goalExpanded;
   const previewBlocked = previewOverlay && Boolean(interaction);
   const readingOverlay = previewCoversConversation && !interaction;
   const terminalVisible = terminal === 'visible' && !readingOverlay;
@@ -1484,7 +1486,7 @@ function App() {
                   running={running && !interaction && !work.stopping} onJump={returnToLatest} preservePointerFocus={input} />}
               </div>}
             </div>
-            <div className="composer-wrap reading-column">
+            <div className="composer-wrap reading-column" data-compact-progress={compactProgress ? '' : undefined}>
               {!rows.length && !session && !loading && !error && <div className="welcome"><h1>开始新会话</h1></div>}
               {error && <div className="error">
                 <div className="error-message" role="alert">
@@ -1528,7 +1530,7 @@ function App() {
                 expanded={reasoningExpanded} hadFocus={reasoningHadFocus} toggle={onReasoningToggle} />}
               {goal && <GoalStrip ref={returnComposerFocus} objective={goal.objective} status={goal.status}
                 activeWithoutTurn={api?.goal?.activeWithoutTurn}
-                expanded={panel?.kind === 'goal'} toggle={onGoalToggle} />}
+                expanded={goalExpanded} toggle={onGoalToggle} />}
               <form className="composer" onSubmit={event => { event.preventDefault(); submit(); }}>
                 {files.length > 0 && <ul className="composer-files" aria-label="待发送的附件">
                   {files.map(file => <li className="file-reference" key={file.path}>
