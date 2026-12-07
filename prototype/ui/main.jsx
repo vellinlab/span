@@ -602,19 +602,24 @@ function App() {
   }, [previewCwd, loadPreview]);
   const previewImage = config?.ssh || !window.span.previewImage ? undefined : openImage;
 
+  const cancelUnpinnedPreviewRead = useCallback(() => {
+    const pending = pendingPreview.current;
+    if (pending && !pending.pinned) nextPreviewScope();
+  }, [nextPreviewScope]);
+
   const openDirectory = useCallback((path, inset) => {
-    nextPreviewScope();
+    cancelUnpinnedPreviewRead();
     directoryFocus.current = true;
     returnFolder.current = null;
     if (inset === undefined) returnFolder.current = directoryTrail.current.pop() ?? null;
     else directoryTrail.current.push({ name: path.split('/').at(-1), inset });
     setEntries([]);
     setDirectory(path);
-  }, [nextPreviewScope]);
+  }, [cancelUnpinnedPreviewRead]);
 
   function selectSidebarTab(next) {
     if (next === tab) return;
-    nextPreviewScope();
+    cancelUnpinnedPreviewRead();
     setTab(next);
   }
 
