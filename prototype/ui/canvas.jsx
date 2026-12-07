@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Copy, Eye, Pencil, Save, X } from 'lucide-react';
+import { Check, ChevronDown, Copy, Eye, LoaderCircle, Pencil, Save, X } from 'lucide-react';
 import { FileReferenceName, WorkspaceFileIcon } from './file-reference-name.jsx';
 import { FileMarkdown } from './markdown.jsx';
 import { copyWrappedCode, previewPosition, previewScrollPosition, restorePreviewPosition, TextFile, TextWrapButton } from './text-file.jsx';
@@ -131,7 +131,7 @@ function navigateTabButtons(event, previousKey, nextKey) {
   button.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
 }
 
-export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previewName, previewPath, previewRoot }) {
+export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previewName, previewPath, previewRoot, openingTab }) {
   const id = useId();
   const group = useRef(null);
   const list = useRef(null);
@@ -144,7 +144,7 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
   const transient = !active && previewName ? { name: previewName, path: previewPath, root: previewRoot } : null;
   const entries = describeTabLocations([
     ...tabs.map(tab => ({ tab, name: tab.name.split('/').at(-1) || '未命名画布',
-      path: tab.path || tab.name, root: tab.root, selected: tab.id === active, dirty: canvasDirty(tab) })),
+      path: tab.path || tab.name, root: tab.root, selected: tab.id === active, opening: tab.id === openingTab, dirty: canvasDirty(tab) })),
     ...(transient ? [transient] : []),
   ]);
   const hasMatchingNames = entries.some(entry => entry.directory);
@@ -199,14 +199,16 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
   }}>
     <div ref={list} className="canvas-tab-list" role="group" aria-label="右侧标签"
       onKeyDown={event => navigateTabButtons(event, 'ArrowLeft', 'ArrowRight')}>
-      {entries.map(({ tab, name, path, directory, directoryLabel, selected, dirty }) => {
+      {entries.map(({ tab, name, path, directory, directoryLabel, selected, dirty, opening }) => {
         const label = <>
+          {opening && <LoaderCircle className="file-preview-opening" size={12} aria-hidden="true" />}
           {directory && <span className="canvas-tab-directory" dir="auto" title={directory}>{directoryLabel}</span>}
           <FileReferenceName name={name} path={path} preserveExtension />
           {dirty && <i title="未保存" aria-hidden="true" />}
         </>;
         return tab ? <button type="button" key={tab.id} title={path} ref={selected ? current : null}
-          aria-label={directory ? name + ' · ' + directory : name} aria-description={dirty ? '未保存' : undefined}
+          aria-label={directory ? name + ' · ' + directory : name}
+          aria-busy={opening || undefined} aria-description={opening ? '正在打开预览' : dirty ? '未保存' : undefined}
           aria-pressed={selected} onClick={() => select(tab)}>{label}</button>
           : <span key="transient" className="canvas-preview-tab" ref={current} aria-current="true">{label}</span>;
       })}
@@ -221,12 +223,13 @@ export const CanvasTabs = memo(function CanvasTabs({ tabs, active, select, previ
           const panel = event.currentTarget;
           (panel.querySelector('[aria-pressed="true"]') || panel.querySelector('button'))?.focus();
         }}>
-        {entries.filter(entry => entry.tab).map(({ tab, name, path, directory, selected, dirty }) => <button type="button" key={tab.id} title={path}
-          aria-label={directory ? name + ' · ' + directory : name} aria-description={dirty ? '未保存' : undefined} aria-pressed={selected} onClick={() => {
+        {entries.filter(entry => entry.tab).map(({ tab, name, path, directory, selected, dirty, opening }) => <button type="button" key={tab.id} title={path}
+          aria-label={directory ? name + ' · ' + directory : name} aria-busy={opening || undefined}
+          aria-description={opening ? '正在打开预览' : dirty ? '未保存' : undefined} aria-pressed={selected} onClick={() => {
             popover.current.hidePopover();
             select(tab);
           }}>
-          <WorkspaceFileIcon path={path} size={15} />
+          {opening ? <LoaderCircle className="file-preview-opening" size={15} aria-hidden="true" /> : <WorkspaceFileIcon path={path} size={15} />}
           <span className="canvas-picker-label">
             <span className="canvas-tab-name" dir="auto">{name}</span>
             {directory && <span className="canvas-tab-directory" dir="auto">{directory}</span>}

@@ -2335,7 +2335,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await platformHeading('Windows').waitFor();
   const paneWidths = () => preview.evaluate(pane => [pane.clientWidth, pane.previousElementSibling.clientWidth]);
   const widthsBeforeClose = await paneWidths();
-  await app.evaluate(({ BrowserWindow, ipcMain }, { cwd, path }) => {
+  const holdEl8Preview = staleReply => app.evaluate(({ BrowserWindow, ipcMain }, { cwd, path, staleReply }) => {
     const { ipc } = BrowserWindow.getAllWindows()[0].webContents;
     const channel = 'span:request';
     const forward = ipcMain._invokeHandlers.get(channel);
@@ -2343,7 +2343,10 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     let release;
     const gate = new Promise(resolve => { release = resolve; });
     ipc.handle(channel, async (event, method, params) => {
-      if (method === 'files.preview' && params?.cwd === cwd && params.path === path) await gate;
+      if (method === 'files.preview' && params?.cwd === cwd && params.path === path) {
+        await gate;
+        if (staleReply) return { kind: 'text', data: '过时的 EL8 预览' };
+      }
       return forward(event, method, params);
     });
     globalThis.spanReleaseCanvasFile = () => {
@@ -2351,7 +2354,37 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       release();
       delete globalThis.spanReleaseCanvasFile;
     };
-  }, { cwd: workspace, path: `${deliveryFolder}/EL8/${sharedName}` });
+  }, { cwd: workspace, path: `${deliveryFolder}/EL8/${sharedName}`, staleReply });
+  const releaseEl8Preview = () => app.evaluate(() => globalThis.spanReleaseCanvasFile());
+  const waitingTab = matchingTab(canvasTabs, 'EL8');
+  const currentTab = matchingTab(canvasTabs, 'Windows');
+  const currentHeading = await platformHeading('Windows').elementHandle();
+  await holdEl8Preview(true);
+  try {
+    await waitingTab.press('Enter');
+    const pendingIcon = waitingTab.locator('.file-preview-opening');
+    await pendingIcon.waitFor();
+    assert.equal(await waitingTab.getAttribute('aria-busy'), 'true');
+    assert.equal(await currentTab.getAttribute('aria-pressed'), 'true');
+    await captureZoomed('-workspace-canvas-tab-opening-125');
+    await currentTab.press('Enter');
+    await pendingIcon.waitFor({ state: 'detached' });
+    assert.equal(await waitingTab.getAttribute('aria-busy'), null);
+  } finally {
+    await releaseEl8Preview();
+  }
+  await page.evaluate(async cwd => {
+    await window.span.request('files.list', { cwd, path: '' });
+    await new Promise(requestAnimationFrame);
+  }, workspace);
+  assert.ok(await currentHeading.evaluate(heading => heading.isConnected),
+    'A late reply must not replace the existing preview after the current tab is selected again.');
+  await currentHeading.dispose();
+  assert.ok(await currentTab.evaluate(tab => tab === document.activeElement), 'Reselecting the active tab keeps keyboard focus on it.');
+  assert.equal(await currentTab.getAttribute('aria-pressed'), 'true');
+  console.log('Verified a pending tab shows progress and its late reply is ignored when the current tab is reselected.');
+
+  await holdEl8Preview(false);
   try {
     await preview.getByRole('button', { name: '关闭预览', exact: true }).press('Enter');
     await preview.getByText('正在打开文件…', { exact: true }).waitFor();
@@ -2359,7 +2392,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     assert.deepEqual(await paneWidths(), widthsBeforeClose, 'Closing a tab must keep both panes at their current widths while the adjacent file loads.');
     await captureZoomed('-workspace-canvas-close-loading-125');
   } finally {
-    await app.evaluate(() => globalThis.spanReleaseCanvasFile());
+    await releaseEl8Preview();
   }
   await platformHeading('EL8').waitFor();
   assert.deepEqual(await paneWidths(), widthsBeforeClose);
