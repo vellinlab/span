@@ -310,6 +310,14 @@ p { margin-block: 0 12px; }
 }
 .workbench[data-compact-sidebar] .host-form { min-height: 0; overflow-y: auto; }
 .workbench[data-compact-sidebar] .sidebar-footer > .agent-panel { width: 100%; }
+@media (max-height: 224px) {
+  .workbench[data-compact-sidebar] .sidebar-actions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px;
+  }
+  .workbench[data-compact-sidebar] .session-search { min-width: 0; height: 28px; }
+}
 .section-heading {
   container: sidebar-heading / inline-size;
   display: flex;

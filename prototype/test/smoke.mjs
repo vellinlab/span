@@ -1882,6 +1882,13 @@ try {
   const closeSidebar = page.getByRole('button', { name: '收起侧栏' });
   await openSidebar.press('Enter');
   await compactSelection.waitFor();
+  assert.ok(await compactSelection.evaluate(row => {
+    const catalog = row.closest('.workspaces').getBoundingClientRect();
+    const selection = row.getBoundingClientRect();
+    const [create, search] = document.querySelectorAll('.sidebar-actions > button');
+    return selection.top >= catalog.top && selection.bottom <= catalog.bottom + 0.5 &&
+      create.getBoundingClientRect().top === search.getBoundingClientRect().top;
+  }), 'At 250%, the sidebar has room for the current session and keeps search beside the new-session action.');
   assert.equal(await page.locator('.workspace-area').evaluate(element => element.inert), true);
   assert.deepEqual(await highZoomGeometry(), highZoom);
   await captureZoomedWindow(page, '-sidebar-overlay-250');
