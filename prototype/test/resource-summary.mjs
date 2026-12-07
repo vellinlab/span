@@ -102,10 +102,13 @@ if (platform === 'startup') {
   console.log('RSS sums per-process resident pages, counting shared pages for each process. Scroll and resize timing ends at the first observed pixel change. See the EL8 verification reports for raw samples.');
   if (compositor) {
     console.log('\n### Calibrated resize frames\n');
-    printTable(['Trial', 'Compositing mode', 'Exact frames', 'Exact resize P95 (ms)', 'Desktop captures', 'Terminal markers', 'Xvfb CPU (ms)'],
-      report.runs.map((run, index) => [index + 1, run.app, `${run.resize_exact?.samples ?? 0}/24`,
-        run.resize_exact?.p95_ms ?? '—', run.resize_exact_captures,
-        `${run.resize_terminal_markers.filter(pixels => pixels > 100).length}/28`, run.display_cpu_ms.toFixed(1)]));
+    printTable(['Trial', 'Launch mode', 'Reported GPU compositing', 'Exact frames', 'Exact resize P95 (ms)', 'Desktop captures',
+      'Terminal markers', 'Xvfb CPU (ms)'], report.runs.map((run, index) => {
+      const graphics = run.terminal_memory_kib?.open_idle?.graphics;
+      return [index + 1, run.app, graphics?.featureStatus?.gpu_compositing ?? '—', `${run.resize_exact?.samples ?? 0}/24`,
+        run.resize_exact?.p95_ms ?? '—', run.resize_exact_captures, `${run.resize_terminal_markers.filter(pixels => pixels > 100).length}/28`,
+        run.display_cpu_ms.toFixed(1)];
+    }));
     console.log(`Conversation frame hashes ${report.matching_composition_frames ? 'match' : 'differ'} across the two compositing modes.`);
   }
   const phases = report.runs.flatMap((run, index) =>

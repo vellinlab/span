@@ -30,6 +30,7 @@ WIDGET_SOCKET, OUTPUT = sys.argv[1:]
 BASE = ("baseline", "/usr/bin/span")
 NEXT = ("prototype", PREVIEW)
 WHEEL_BURST_INTERVAL_MS = 36
+CONVERSATION_SAMPLE = (365, 105, 450, 220)
 
 
 def xdo(*args):
@@ -105,14 +106,13 @@ def sample(values):
             "samples": len(values), "max_ms": round(max(values), 2)}
 
 
-def require_compositor(graphics, compositor):
-    status = graphics.get("featureStatus", {}).get("gpu_compositing", "")
-    renderer = graphics.get("auxAttributes", {}).get("glRenderer", "")
-    if "SwiftShader" not in renderer:
-        raise RuntimeError(f"{compositor}: Chromium did not report a SwiftShader renderer: {renderer!r}")
-    expected = ("disabled", "unavailable") if compositor == "software-compositing" else ("enabled",)
+def require_compositor(graphics, mode):
+    status = (graphics or {}).get("featureStatus", {}).get("gpu_compositing", "")
+    expected = ("disabled", "unavailable")
+    if mode == "default-compositing":
+        expected += ("enabled",)
     if not status.startswith(expected):
-        raise RuntimeError(f"{compositor}: unexpected Chromium compositing status {status!r}")
+        raise RuntimeError(f"{mode}: unexpected Chromium compositing status {status!r}")
 
 
 def pointer(x, y):
@@ -409,7 +409,7 @@ def measure_scroll(pixels, interaction):
     }
 
 
-def measure_resize(win, origin, pixels, interaction, terminal_pixels=None):
+def measure_resize(win, origin, pixels, interaction, terminal_pixels=None, calibration=None):
     drag = []
     geometry = []
     expected_frames = {}
@@ -463,7 +463,10 @@ def measure_resize(win, origin, pixels, interaction, terminal_pixels=None):
                 if index < 4:
                     # Calibrate with the same native drag and conversation used for the timed samples.
                     time.sleep(.10)
-                    expected_frames[observed_width] = frame_hash()
+                    frame = pixels()
+                    exact_captures += 1
+                    expected_frames[observed_width] = sha256(frame).hexdigest()
+                    calibration[observed_width] = frame
                 elif observed_width in expected_frames:
                     if try_until(lambda: frame_hash() == expected_frames[observed_width], .65):
                         exact.append((time.monotonic() - start) * 1000)
@@ -484,8 +487,9 @@ def measure_resize(win, origin, pixels, interaction, terminal_pixels=None):
 
 
 def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_renderer=None,
-              sidebar_drag=False, resize_first=False, compositor=None):
+              sidebar_drag=False, resize_first=False, compositor_trial=None):
     electron = scroll_trace or sidebar_drag or name == "prototype" or terminal_renderer is not None
+    compositor = compositor_trial is not None
     with tempfile.TemporaryDirectory(prefix="span-desktop-") as tmp:
         workspace = Path(tmp)
         wrapper = workspace / "codex"
@@ -497,14 +501,15 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                    PATH=f"{tmp}:{os.environ['PATH']}")
         args = ["--demo", "--no-sandbox", "--remote-debugging-port=0",
                 f"--user-data-dir={workspace / 'profile'}"] if electron else []
-        if terminal_renderer is not None:
+        if compositor:
+            if name == "software-compositing":
+                args.append("--disable-gpu-compositing")
+        elif terminal_renderer is not None:
             args.extend(["--use-gl=angle", "--use-angle=swiftshader"])
         elif electron:
             args.append("--disable-gpu")
         if electron and terminal_renderer != "webgl":
             args.append("--terminal-renderer=dom")
-        if compositor == "software-compositing":
-            args.append("--disable-gpu-compositing")
         if animate_scroll:
             args.append("--enable-smooth-scrolling")
         output = (r"\033[48;2;190;55;80m                        \033[0m span-bench-%04d\n"
@@ -557,7 +562,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                     open_terminal = f"--open-terminal-{terminal_renderer}" if terminal_renderer else "--open-terminal"
                     chromium_roles, quiet_terminal = terminal_memory(app.pid, browser, open_terminal)
                     if compositor:
-                        require_compositor(quiet_terminal["graphics"], compositor)
+                        require_compositor(quiet_terminal["graphics"], name)
                     subprocess.run([*browser, command], check=True, timeout=28)
                 else:
                     widget("click", "会话页终端面板")
@@ -565,7 +570,8 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
 
                 def pixels():
                     pos = origin()
-                    return root.get_image(pos.x + 365, pos.y + 105, 450, 220,
+                    x, y, width, height = CONVERSATION_SAMPLE
+                    return root.get_image(pos.x + x, pos.y + y, width, height,
                                           X.ZPixmap, 0xffffffff).data
 
                 def terminal_marker(area):
@@ -593,6 +599,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                     xdo("mousemove", "--window", wid, 650, 240)
                 interaction = observers.enter_context(
                     ResourceSampler(app.pid, chromium_roles, cpu_by_role=bool(terminal_renderer)))
+                calibration = {}
                 display_pid = int(os.environ["SPAN_TEST_DISPLAY_PID"]) if compositor else None
                 display_start = process_cpu_ms(display_pid) if compositor else None
                 if resize_first:
@@ -603,7 +610,7 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                 else:
                     scroll_phase, scroll = measure_scroll(pixels, interaction)
                     marker = (lambda: terminal_marker(quiet_terminal["terminal"])) if compositor else None
-                    resize_phase, resize = measure_resize(win, origin, pixels, interaction, marker)
+                    resize_phase, resize = measure_resize(win, origin, pixels, interaction, marker, calibration)
                     phases = (scroll_phase, resize_phase)
 
                 display_cpu = process_cpu_ms(display_pid) - display_start if compositor else None
@@ -618,6 +625,15 @@ def benchmark(name, binary, scroll_trace=False, animate_scroll=False, terminal_r
                           "resource_usage": {"idle": idle.report(), "scroll_resize_with_terminal": interaction.report(phases)}}
                 if compositor:
                     record["display_cpu_ms"] = display_cpu
+                    width, height = CONVERSATION_SAMPLE[2:]
+                    captures = {}
+                    for window_width, frame in calibration.items():
+                        filename = f"compositor-{compositor_trial}-{name}-{window_width}.png"
+                        subprocess.run(["convert", "-size", f"{width}x{height}", "-depth", "8", "bgra:-",
+                                        "-alpha", "off", str(Path(OUTPUT).with_name(filename))],
+                                       input=frame, check=True)
+                        captures[window_width] = filename
+                    record["resize_frame_images"] = captures
                 if electron:
                     record["process_details"] = end["process_details"]
                     _, active_terminal = terminal_memory(app.pid, browser, "--snapshot")
@@ -771,9 +787,9 @@ else:
         report["comparison"] = "Same Electron binary and SwiftShader backend, DOM or xterm WebGL"
         targets = [(renderer, PREVIEW, renderer, False) for renderer in ("dom", "webgl", "webgl", "dom")]
     elif compositor_comparison:
-        report["comparison"] = "Same Electron binary, SwiftShader backend and DOM terminal, with GPU compositing enabled or disabled"
+        report["comparison"] = "Same Electron binary and DOM terminal, default graphics with or without GPU compositing"
         targets = [(mode, PREVIEW, "dom", False) for mode in
-                   ("swiftshader-compositing", "software-compositing", "software-compositing", "swiftshader-compositing")]
+                   ("default-compositing", "software-compositing", "software-compositing", "default-compositing")]
     else:
         report["baseline"] = "Span 0.1.0 EL8 x86_64"
         pairs = [((BASE, NEXT), False), ((NEXT, BASE), False)]
@@ -792,9 +808,9 @@ else:
         report["process_tree_sampling"]["cpu_by_role"] = (
             "Exclusive CPU of the same PID and start tick at both phase endpoints; "
             "CPU outside those processes remains in the tree total")
-    for name, binary, renderer, resize_first in targets:
+    for index, (name, binary, renderer, resize_first) in enumerate(targets, start=1):
         report["runs"].append(benchmark(name, binary, terminal_renderer=renderer, resize_first=resize_first,
-                                        compositor=name if compositor_comparison else None))
+                                        compositor_trial=index if compositor_comparison else None))
         Path(OUTPUT).write_text(json.dumps(report, indent=2) + "\n")
     if any(run["resize_error"] or not run["resize_visible"] or not run["scroll"] for run in report["runs"]):
         raise SystemExit("One or more interactive runs did not reach their expected resize or paint.")
@@ -812,6 +828,7 @@ else:
         for run in report["runs"]:
             markers = run["resize_terminal_markers"]
             if (run["scroll"]["samples"] != 32 or len(run["resize_frame_hashes"]) != 2 or
+                    run["resize_frame_images"].keys() != run["resize_frame_hashes"].keys() or
                     (run["resize_exact"] or {}).get("samples") != 24 or
                     len(markers) != 28 or min(markers) <= 100):
                 raise SystemExit(f"{run['app']} did not paint every calibrated resize width and terminal marker.")
