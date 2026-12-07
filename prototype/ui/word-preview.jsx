@@ -9,7 +9,7 @@ const smallDocuments = {
   accepts: result => typeof result.html === 'string' && result.html.length <= 128 * 1024,
 };
 
-function WordDocument({ html, onReady }) {
+function WordDocument({ html, restoreThrough, onReady }) {
   const article = useRef(null);
   useEffect(() => {
     const target = article.current;
@@ -28,28 +28,49 @@ function WordDocument({ html, onReady }) {
       table.before(scroll);
       scroll.append(table);
     }
+    // DOMPurify's detached document cannot load the images we wait for during restoration.
+    if (restoreThrough >= 0) target.ownerDocument.adoptNode(fragment);
     const urls = [];
+    const pendingImages = [];
+    const followingBlock = fragment.children[restoreThrough + 1];
+    const imageEvents = new AbortController();
     for (const image of fragment.querySelectorAll('img')) {
       const match = /^data:(image\/(?:png|jpeg|gif|webp));base64,([a-z0-9+/=]+)$/i.exec(image.getAttribute('src') ?? '');
-      if (!match) image.remove();
-      else {
-        const url = URL.createObjectURL(new Blob([Uint8Array.fromBase64(match[2])], { type: match[1] }));
-        urls.push(url);
-        image.src = url;
+      if (!match) {
+        image.remove();
+        continue;
       }
+      if (restoreThrough >= 0 && (!fragment.contains(followingBlock ?? null) ||
+        (image.compareDocumentPosition(followingBlock) & Node.DOCUMENT_POSITION_FOLLOWING))) {
+        pendingImages.push(new Promise(resolve => {
+          const options = { once: true, signal: imageEvents.signal };
+          image.addEventListener('load', resolve, options);
+          image.addEventListener('error', resolve, options);
+        }));
+      }
+      const url = URL.createObjectURL(new Blob([Uint8Array.fromBase64(match[2])], { type: match[1] }));
+      urls.push(url);
+      image.src = url;
     }
-    target.replaceChildren(fragment);
-    onReady?.();
+    const show = () => {
+      if (imageEvents.signal.aborted || !target.isConnected) return;
+      target.replaceChildren(fragment);
+      onReady?.();
+    };
+    // Images above the saved paragraph must have their intrinsic size when restoring the scroll offset.
+    if (pendingImages.length) Promise.all(pendingImages).then(show);
+    else show();
     return () => {
+      imageEvents.abort();
       target.replaceChildren();
       for (const url of urls) URL.revokeObjectURL(url);
     };
-  }, [html, onReady]);
+  }, [html, restoreThrough, onReady]);
   return <article className="prose word-preview" aria-label="Word 文档内容" ref={article} />;
 }
 
-export default memo(function WordPreview({ data, onReady }) {
+export default memo(function WordPreview({ data, restoreThrough, onReady }) {
   const result = useOfficeDocument(WordWorker, data, smallDocuments);
   if (!result || result.error) return <OfficeStatus result={result} />;
-  return <WordDocument html={result.html} onReady={onReady} />;
+  return <WordDocument html={result.html} restoreThrough={restoreThrough} onReady={onReady} />;
 });

@@ -364,6 +364,38 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     </Relationships>`,
     'word/media/preview.png': samplePng,
   });
+  const illustratedWordName = '带插图的验收说明.docx';
+  const diagram = await page.evaluate(() => {
+    const surface = document.createElement('canvas');
+    surface.width = 360;
+    surface.height = 520;
+    const context = surface.getContext('2d');
+    context.fillStyle = '#324c41';
+    context.fillRect(0, 0, surface.width, surface.height);
+    return surface.toDataURL('image/png').split(',')[1];
+  });
+  const illustratedWordFile = officeFile('word/document.xml', {
+    '[Content_Types].xml': `<Types xmlns="${types}"><Default Extension="xml" ContentType="application/xml"/>
+      <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+      <Default Extension="png" ContentType="image/png"/>
+    </Types>`,
+    'word/document.xml': `<w:document xmlns:w="${word}" xmlns:r="${documentRels}"
+      xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+      xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>
+      <w:p><w:r><w:drawing><wp:inline><wp:extent cx="3429000" cy="4953000"/>
+        <wp:docPr id="1" name="Instructions" descr="验收流程图"/>
+        <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+          <pic:pic><pic:blipFill><a:blip r:embed="diagram"/></pic:blipFill></pic:pic>
+        </a:graphicData></a:graphic>
+      </wp:inline></w:drawing></w:r></w:p>
+      ${wordReading}
+    </w:body></w:document>`,
+    'word/_rels/document.xml.rels': `<Relationships xmlns="${packageRels}">
+      <Relationship Id="diagram" Type="${documentRels}/image" Target="media/diagram.png"/>
+    </Relationships>`,
+    'word/media/diagram.png': Buffer.from(diagram, 'base64'),
+  });
   const resultRows = Array.from({ length: 53 }, (_, index) => {
     const row = index + 2;
     const cells = Array.from({ length: 18 }, (_, column) => row === 51 && column === 0
@@ -409,6 +441,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     writeFile(join(workspace, '嵌入代码.html'), '<style>body { color: green; }</style>\n<script>const ready = true;</script>\n'),
     writeFile(join(workspace, '报告.pdf'), testPdf()),
     writeFile(join(workspace, '说明.docx'), wordFile),
+    writeFile(join(workspace, illustratedWordName), illustratedWordFile),
     writeFile(join(workspace, '数据.xlsx'), makeWorkbook()),
     writeFile(join(workspace, '长文本数据.xlsx'), textWorkbook),
     writeFile(join(workspace, '截图.PNG'), samplePng),
@@ -1148,6 +1181,28 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.ok(Math.abs(afterWordTabSwitch.offset - beforeWordTabSwitch.offset) <= 1,
     `The Word bookmark retains its pixel offset: ${beforeWordTabSwitch.offset} → ${afterWordTabSwitch.offset}.`);
   await grip.dblclick();
+  await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+
+  await open(illustratedWordName);
+  const wordDiagram = wordReader.getByRole('img', { name: '验收流程图', exact: true });
+  await wordDiagram.evaluate(image => image.decode());
+  await pin.press('Enter');
+  await scrollToPreviewBlock(wordParagraphAtBookmark);
+  const beforeIllustratedSwitch = await wordParagraphAtBookmark.evaluate(wordReadingPosition);
+  assert.equal(beforeIllustratedSwitch.first, wordBookmark);
+  await open('runner.js');
+  await preview.locator('.code-file').waitFor();
+  await canvasTabs.getByRole('button', { name: illustratedWordName, exact: true }).press('Enter');
+  const reopenedIllustratedWord = await wordParagraphAtBookmark.evaluate(wordReadingPosition);
+  await wordDiagram.evaluate(image => image.decode());
+  const loadedIllustratedWord = await wordParagraphAtBookmark.evaluate(wordReadingPosition);
+  console.log(`Word bookmark beneath a large image: ${JSON.stringify({ beforeIllustratedSwitch, reopenedIllustratedWord, loadedIllustratedWord })}`);
+  for (const reading of [reopenedIllustratedWord, loadedIllustratedWord]) {
+    assert.equal(reading.width, beforeIllustratedSwitch.width);
+    assert.equal(reading.first, wordBookmark);
+    assert.ok(Math.abs(reading.offset - beforeIllustratedSwitch.offset) <= 1,
+      'The Word bookmark beneath an embedded image stays in view before and after image paint.');
+  }
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
 
   const debuggerSession = await page.context().newCDPSession(page);

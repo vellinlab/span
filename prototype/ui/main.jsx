@@ -1647,7 +1647,8 @@ function App() {
               : documentKinds.has(preview.kind) ? !preview.parked && <Suspense fallback={<p role="status">正在打开文档…</p>}>
                 {preview.kind === 'pdf' ? <PdfPreview data={preview.data} view={preview.view ?? initialDocumentView} update={updateDocumentView}
                   scroll={previewReader} pinnedTab={documentTab} onReady={restoreDocumentPosition} />
-                  : preview.kind === 'docx' ? <WordPreview data={preview.data} onReady={restoreDocumentPosition} />
+                  : preview.kind === 'docx' ? <WordPreview data={preview.data} onReady={restoreDocumentPosition}
+                    restoreThrough={preview.position?.top ? preview.position.anchor?.index ?? Infinity : -1} />
                   : <ExcelPreview data={preview.data} view={preview.view ?? initialDocumentView} update={updateDocumentView}
                     onReady={restoreDocumentPosition} scroll={previewReader} pinnedTab={documentTab} onScroll={rememberPreviewScroll} />}
               </Suspense> : <TextFile path={preview.path} text={preview.data} wrap={wrapCode} onReady={restorePreviewBodyPosition} />}
