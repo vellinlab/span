@@ -99,16 +99,21 @@ function registerRanges(view, append) {
     const name = syntaxHighlights[color];
     let highlight = CSS.highlights.get(name);
     if (!highlight) {
-      highlight = new Highlight();
+      highlight = new Highlight(...batch);
       CSS.highlights.set(name, highlight);
+    } else {
+      for (const range of batch) highlight.add(range);
     }
-    for (const range of batch) highlight.add(range);
     installed.push({ name, highlight, batch });
   });
   return () => {
     for (const { name, highlight, batch } of installed) {
-      for (const range of batch) highlight.delete(range);
-      if (!highlight.size && CSS.highlights.get(name) === highlight) CSS.highlights.delete(name);
+      if (CSS.highlights.get(name) !== highlight) continue;
+      if (highlight.size === batch.length) {
+        CSS.highlights.delete(name);
+      } else {
+        for (const range of batch) highlight.delete(range);
+      }
     }
   };
 }
