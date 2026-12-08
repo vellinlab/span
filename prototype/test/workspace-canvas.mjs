@@ -393,6 +393,13 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   });
   const diagramBytes = Buffer.from(diagram, 'base64');
   assert.ok(diagramBytes.length > 128 * 1024);
+  const wordImageXml = (id, alt, relationship) => `<w:p><w:r><w:drawing><wp:inline>
+    <wp:extent cx="3429000" cy="4953000"/>
+    <wp:docPr id="${id}" name="Instructions ${id}" descr="${alt}"/>
+    <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+      <pic:pic><pic:blipFill><a:blip r:embed="${relationship}"/></pic:blipFill></pic:pic>
+    </a:graphicData></a:graphic>
+  </wp:inline></w:drawing></w:r></w:p>`;
   const illustratedWordFile = officeFile('word/document.xml', {
     '[Content_Types].xml': `<Types xmlns="${types}"><Default Extension="xml" ContentType="application/xml"/>
       <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -402,18 +409,20 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
       xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
       xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>
-      <w:p><w:r><w:drawing><wp:inline><wp:extent cx="3429000" cy="4953000"/>
-        <wp:docPr id="1" name="Instructions" descr="验收流程图"/>
-        <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-          <pic:pic><pic:blipFill><a:blip r:embed="diagram"/></pic:blipFill></pic:pic>
-        </a:graphicData></a:graphic>
-      </wp:inline></w:drawing></w:r></w:p>
+      ${wordImageXml(1, '验收流程图', 'diagram')}
       ${wordReading}
+      ${wordImageXml(2, '流程图复核', 'diagram')}
+      ${wordImageXml(3, '流程图附录', 'diagram-copy')}
+      ${wordImageXml(4, '独立验收标识', 'preview-icon')}
     </w:body></w:document>`,
     'word/_rels/document.xml.rels': `<Relationships xmlns="${packageRels}">
       <Relationship Id="diagram" Type="${documentRels}/image" Target="media/diagram.png"/>
+      <Relationship Id="diagram-copy" Type="${documentRels}/image" Target="media/diagram-copy.png"/>
+      <Relationship Id="preview-icon" Type="${documentRels}/image" Target="media/icon.png"/>
     </Relationships>`,
     'word/media/diagram.png': diagramBytes,
+    'word/media/diagram-copy.png': diagramBytes,
+    'word/media/icon.png': samplePng,
   });
   const resultRows = Array.from({ length: 53 }, (_, index) => {
     const row = index + 2;
@@ -1298,9 +1307,24 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     illustratedPacket = await wordReply.evaluate(finish => finish());
     await wordReply.dispose();
   }
-  assert.deepEqual(illustratedPacket?.images, [{ type: 'image/png', length: diagramBytes.length, binary: true }]);
+  assert.deepEqual(illustratedPacket?.images, [
+    { type: 'image/png', length: diagramBytes.length, binary: true },
+    { type: 'image/png', length: samplePng.length, binary: true },
+  ]);
   assert.ok(illustratedPacket.htmlLength < diagramBytes.length && !illustratedPacket.embedsBase64,
     'The Word worker sends the image bytes separately from the document markup.');
+  const duplicateDiagram = wordReader.getByRole('img', { name: '流程图复核', exact: true });
+  const appendixDiagram = wordReader.getByRole('img', { name: '流程图附录', exact: true });
+  const icon = wordReader.getByRole('img', { name: '独立验收标识', exact: true });
+  const diagramSource = await wordDiagram.getAttribute('src');
+  for (const image of [duplicateDiagram, appendixDiagram]) {
+    assert.equal(await image.getAttribute('src'), diagramSource);
+    assert.deepEqual(await image.evaluate(async node => {
+      await node.decode();
+      return [node.naturalWidth, node.naturalHeight];
+    }), [360, 520]);
+  }
+  assert.notEqual(await icon.getAttribute('src'), diagramSource);
   await pin.press('Enter');
   await scrollToPreviewBlock(wordParagraphAtBookmark);
   const beforeIllustratedSwitch = await wordParagraphAtBookmark.evaluate(wordReadingPosition);
