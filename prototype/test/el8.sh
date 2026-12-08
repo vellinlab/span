@@ -51,9 +51,19 @@ elif [[ ${SPAN_WRAPPED_CODE_ONLY:-false} == true ]]; then
     printf 'The wrapped-code baseline executable is missing.\n' >&2
     exit 1
 fi
-if [[ ${SPAN_WRAPPED_CODE_ONLY:-false} == true ]]; then
+word_assets_result=0
+if [[ -n ${SPAN_WORD_ASSET_BASELINE:-} ]]; then
+    test -x /artifacts/word-preview-assets-baseline/span-preview
+    word_assets_cpu=$(python3.9 -c 'import os; print(min(os.sched_getaffinity(0)))')
+    SPAN_RESOURCE_OBSERVER_CPU="$(python3.9 -c 'import os; print(max(os.sched_getaffinity(0)))')" \
+        taskset -c "$word_assets_cpu" /artifacts/node prototype/test/word-preview-assets.mjs \
+        /artifacts/linux/span-preview /artifacts/word-preview-assets-baseline/span-preview /artifacts/el8-word-preview-assets \
+        > /artifacts/word-preview-assets.json || word_assets_result=$?
+fi
+if [[ ${SPAN_PREVIEW_COMPARISON_ONLY:-false} == true ]]; then
     if ((installed_result != 0)); then exit "$installed_result"; fi
-    exit "$wrapped_result"
+    if ((wrapped_result != 0)); then exit "$wrapped_result"; fi
+    exit "$word_assets_result"
 fi
 
 # Collect the packaged desktop comparison before the external Agent acceptance checks.
