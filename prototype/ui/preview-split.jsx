@@ -66,12 +66,12 @@ export const PreviewGrip = memo(function PreviewGrip({ hidden }) {
     let width;
     let maximum;
     const readingPositions = new WeakMap();
-    function rememberReading(reader, content, canvasScroll) {
+    function rememberReading(reader, content, scrollEvent) {
       if (!reader.scrollTop) {
         readingPositions.delete(content);
         return;
       }
-      const position = canvasScroll ? previewScrollPosition(canvasScroll) : previewPosition(reader);
+      const position = scrollEvent ? previewScrollPosition(scrollEvent) : previewPosition(reader);
       readingPositions.set(content, position);
     }
     function onScroll(event) {
@@ -80,7 +80,7 @@ export const PreviewGrip = memo(function PreviewGrip({ hidden }) {
       if (!canvas && !reader.classList.contains('preview-content')) return;
       const content = reflowingContent(reader.firstElementChild);
       // A scroll adjustment can arrive after layout but before the resize observer.
-      if (content && pane.offsetWidth === width) rememberReading(reader, content, canvas ? event : undefined);
+      if (content && pane.offsetWidth === width) rememberReading(reader, content, event);
     }
     // Geometry is already committed by CSS. Publish it directly to the separator.
     const measure = () => {
