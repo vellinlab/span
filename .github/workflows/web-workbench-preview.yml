@@ -30,6 +30,9 @@ on:
       wrapped_code_baseline:
         description: Optional full SHA of the reference renderer
         type: string
+      fitted_jpeg_baseline:
+        description: Compare JPEG fit with the renderer at this full commit SHA
+        type: string
 
 permissions:
   contents: read
@@ -46,6 +49,8 @@ env:
   TERMINAL_COVER_BASELINE: 6d3fe55dd6c192b162eec43c4f7bdb62c3db9b20
   TERMINAL_WINDOW_BASELINE: 127feffb69fbd7a752c49b7666f3198a3c0e8cb6
   TERMINAL_COLLAPSE_BASELINE: 074cc7a5a1324fbf3840cddfd05c3d4fff1bff46
+  SPAN_FITTED_JPEG_BASELINE: ${{ inputs.fitted_jpeg_baseline }}
+  SPAN_PREVIEW_COMPARISON_ONLY: ${{ (inputs.wrapped_code_only || inputs.fitted_jpeg_baseline) && 'true' || 'false' }}
   SPAN_WRAPPED_CODE_BASELINE: ${{ inputs.wrapped_code_baseline || '8516c83f710755953243066760f33bd0dc34e041' }}
 
 concurrency:
@@ -101,8 +106,13 @@ jobs:
       - name: Prepare the baseline for wrapped code resizing
         if: inputs.wrapped_code || inputs.wrapped_code_only
         run: bash prototype/test/build-wrapped-code-baseline.sh /tmp/span-workbench-artifacts/linux /tmp/span-workbench-artifacts/wrapped-code-baseline
+      - name: Prepare the EL8 baseline for the JPEG preview comparison
+        if: inputs.fitted_jpeg_baseline
+        env:
+          SPAN_WRAPPED_CODE_BASELINE: ${{ inputs.fitted_jpeg_baseline }}
+        run: bash prototype/test/build-wrapped-code-baseline.sh /tmp/span-workbench-artifacts/linux /tmp/span-workbench-artifacts/fitted-jpeg-baseline
       - name: Prepare the EL8 baseline renderers for desktop comparisons
-        if: ${{ !inputs.wrapped_code_only }}
+        if: ${{ env.SPAN_PREVIEW_COMPARISON_ONLY != 'true' }}
         run: |
           artifacts=/tmp/span-workbench-artifacts
           source_root=$(mktemp -d)
@@ -156,7 +166,7 @@ jobs:
           SPAN_COMPARE_RESIZE_ORDER: ${{ inputs.compare_resize_order && '1' || '0' }}
           SPAN_WRAPPED_CODE_ONLY: ${{ inputs.wrapped_code_only || false }}
         run: |
-          if [[ "$SPAN_WRAPPED_CODE_ONLY" != true ]]; then
+          if [[ "$SPAN_PREVIEW_COMPARISON_ONLY" != true ]]; then
             bash prototype/test/install-pi.sh /tmp/span-workbench-artifacts/pi-test
           fi
           baseline=span-0.1.0-1.el8.x86_64.rpm
@@ -166,12 +176,13 @@ jobs:
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             -e SPAN_BENCHMARK_COMMIT="$(git rev-parse HEAD)" \
             -e SPAN_COMPARE_RESIZE_ORDER \
+            -e SPAN_FITTED_JPEG_BASELINE -e SPAN_PREVIEW_COMPARISON_ONLY \
             -e SPAN_WRAPPED_CODE_BASELINE -e SPAN_WRAPPED_CODE_ONLY \
             -v "$PWD:/work:ro" -v /tmp/span-workbench-artifacts:/artifacts -w /work \
             -v "$RUNNER_TEMP/span-workbench-dnf:/var/cache/dnf" \
             almalinux:8 bash prototype/test/el8.sh
       - name: Summarize EL8 resource measurements
-        if: ${{ !cancelled() && !inputs.wrapped_code_only }}
+        if: ${{ !cancelled() && env.SPAN_PREVIEW_COMPARISON_ONLY != 'true' }}
         continue-on-error: true
         run: |
           reports=/tmp/span-workbench-artifacts
@@ -192,14 +203,14 @@ jobs:
           summarize_report markdown-revisit resource-isolation.json
           exit "$summary_result"
       - name: Upload the install-tested EL8 preview RPM
-        if: ${{ always() && !inputs.wrapped_code_only }}
+        if: ${{ always() && env.SPAN_PREVIEW_COMPARISON_ONLY != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           path: /tmp/span-workbench-artifacts/span-web-preview-*.rpm
           archive: false
           if-no-files-found: warn
       - name: Upload the EL8 portable preview
-        if: ${{ always() && !inputs.wrapped_code_only }}
+        if: ${{ always() && env.SPAN_PREVIEW_COMPARISON_ONLY != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           path: /tmp/span-workbench-artifacts/span-web-el8-x86_64.tar.gz
@@ -295,41 +306,60 @@ jobs:
             windows-workbench-wrapped-code.json
             windows-workbench-wrapped-code-*.png
           if-no-files-found: warn
+      - name: Compare fitted JPEG in the Windows preview
+        if: inputs.fitted_jpeg_baseline
+        id: fitted_jpeg
+        timeout-minutes: 6
+        env:
+          SPAN_WRAPPED_CODE_BASELINE: ${{ inputs.fitted_jpeg_baseline }}
+        run: |
+          bash prototype/test/build-wrapped-code-baseline.sh "$PWD/verified-preview/preview" "$PWD/fitted-jpeg-baseline"
+          node prototype/test/fitted-jpeg.mjs "$PWD/verified-preview/preview/span-preview.exe" \
+            "$PWD/fitted-jpeg-baseline/span-preview.exe" "$PWD/windows-fitted-jpeg" > windows-fitted-jpeg.json
+      - name: Upload Windows JPEG comparison
+        if: ${{ !cancelled() && (steps.fitted_jpeg.outcome == 'success' || steps.fitted_jpeg.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: span-web-windows-fitted-jpeg
+          path: |
+            windows-fitted-jpeg.json
+            windows-fitted-jpeg-*.png
+          if-no-files-found: warn
       - name: Verify native Codex on Windows
         id: native_codex
-        if: ${{ !cancelled() && !inputs.wrapped_code_only && steps.package_preview.outcome == 'success' }}
+        if: ${{ !cancelled() && env.SPAN_PREVIEW_COMPARISON_ONLY != 'true' && steps.package_preview.outcome == 'success' }}
         run: node prototype/test/backend-windows.mjs "$PWD/verified-preview/preview/span-preview.exe"
       - name: Verify native OpenCode on Windows
         id: native_opencode
-        if: ${{ !cancelled() && !inputs.wrapped_code_only && steps.package_preview.outcome == 'success' }}
+        if: ${{ !cancelled() && env.SPAN_PREVIEW_COMPARISON_ONLY != 'true' && steps.package_preview.outcome == 'success' }}
         run: |
           bash prototype/test/install-acp.sh opencode windows "$PWD/opencode-test"
           node prototype/test/real-acp.mjs opencode "$PWD/verified-preview/preview/span-preview.exe" \
             "$PWD/opencode-test/opencode.exe" "$PWD/windows-workbench-opencode.png"
       - name: Verify native Kilo on Windows
         id: native_kilo
-        if: ${{ !cancelled() && !inputs.wrapped_code_only && steps.package_preview.outcome == 'success' }}
+        if: ${{ !cancelled() && env.SPAN_PREVIEW_COMPARISON_ONLY != 'true' && steps.package_preview.outcome == 'success' }}
         run: |
           bash prototype/test/install-acp.sh kilo windows "$PWD/kilo-test"
           node prototype/test/real-acp.mjs kilo "$PWD/verified-preview/preview/span-preview.exe" \
             "$PWD/kilo-test/kilo.exe" "$PWD/windows-workbench-kilo.png"
       - name: Verify native Claude Code on Windows
         id: native_claude
-        if: ${{ !cancelled() && !inputs.wrapped_code_only && steps.package_preview.outcome == 'success' }}
+        if: ${{ !cancelled() && env.SPAN_PREVIEW_COMPARISON_ONLY != 'true' && steps.package_preview.outcome == 'success' }}
         run: |
           bash prototype/test/install-acp.sh claude-agent-acp windows "$PWD/claude-test"
           node prototype/test/real-claude.mjs "$PWD/verified-preview/preview/span-preview.exe" \
             "$PWD/claude-test/claude-agent-acp.exe" "$PWD/windows-workbench-claude.png"
       - name: Verify native Pi on Windows
         id: native_pi
-        if: ${{ !cancelled() && !inputs.wrapped_code_only && steps.package_preview.outcome == 'success' }}
+        if: ${{ !cancelled() && env.SPAN_PREVIEW_COMPARISON_ONLY != 'true' && steps.package_preview.outcome == 'success' }}
         run: |
           bash prototype/test/install-pi.sh "$PWD/pi-test"
           SPAN_TEST_PI_TEAMS="$PWD/pi-test/team-state-fixture" node prototype/test/real-pi.mjs \
             "$PWD/verified-preview/preview/span-preview.exe" "$PWD/pi-test/node_modules/.bin/pi.cmd" "$PWD/windows-workbench-pi.png"
       - name: Prepare the baseline renderers for startup, terminal and conversation
         id: baseline_renderers
-        if: ${{ !cancelled() && !inputs.wrapped_code_only && steps.package_preview.outcome == 'success' }}
+        if: ${{ !cancelled() && env.SPAN_PREVIEW_COMPARISON_ONLY != 'true' && steps.package_preview.outcome == 'success' }}
         run: |
           source_root=$(mktemp -d "$PWD/prototype/.ci-renderers.XXXXXX")
           source prototype/test/renderer-baseline-dependencies.sh
@@ -451,7 +481,7 @@ jobs:
           archive: false
           if-no-files-found: error
       - name: Upload Windows desktop screenshots
-        if: ${{ always() && !inputs.wrapped_code_only }}
+        if: ${{ always() && env.SPAN_PREVIEW_COMPARISON_ONLY != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: span-web-windows-screenshots
@@ -460,7 +490,7 @@ jobs:
             !windows-workbench-wrapped-code-*.png
           if-no-files-found: warn
       - name: Upload Windows verification reports
-        if: ${{ always() && !inputs.wrapped_code_only }}
+        if: ${{ always() && env.SPAN_PREVIEW_COMPARISON_ONLY != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: span-web-windows-reports
