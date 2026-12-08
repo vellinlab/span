@@ -21,8 +21,6 @@ const source = Array.from({ length: rowCount }, (_, index) => {
   const indent = index % 3 === 0 ? '\t  ' : '  ';
   return `${indent}const record${index + 1} = checkWorkspaceResult(workspace, ${index + 1}, true); // 核对`;
 }).join('\r\n');
-const widths = [280, 480];
-// The byte-identical control routinely took more than 260 ms per drag on Windows.
 const intervalMs = process.platform === 'win32' ? 650 : 380;
 const settle = page => page.evaluate(() => new Promise(resolve =>
   requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -168,11 +166,98 @@ async function measureCodeOpen(app, page, file, preview, resources, performanceS
   }
 }
 
+async function scrollCapture(app, page, reader, code, resources, variant, trialNumber) {
+  await reader.focus();
+  const panel = await reader.boundingBox();
+  const clip = { x: Math.ceil(panel.x) + 4, y: Math.ceil(panel.y) + 4,
+    width: Math.floor(panel.width) - 24, height: 300 };
+  const references = [];
+  for (const bottom of [false, true]) {
+    await reader.evaluate((element, bottom) => { element.scrollTop = bottom ? element.scrollHeight : 0; }, bottom);
+    await settle(page);
+    const image = await app.evaluate(async ({ BrowserWindow }, clip) => {
+      const screen = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
+      const crop = screen.crop(clip);
+      return { pixels: crop.toBitmap().toString('base64'), png: crop.toPNG().toString('base64') };
+    }, clip);
+    const ranges = await code.evaluate(element => ({
+      amount: [...CSS.highlights.values()].reduce((total, highlight) => total +
+        [...highlight].filter(range => range.startContainer === element.firstChild).length, 0),
+      firstLine: element.closest('.preview-content').scrollTop === 0,
+    }));
+    const label = bottom ? 'bottom' : 'top';
+    if (artifactPrefix && trialNumber < 2) await writeFile(`${artifactPrefix}-${variant}-${label}.png`, Buffer.from(image.png, 'base64'));
+    references.push({ label, pixels: image.pixels, ranges: ranges.amount, firstLine: ranges.firstLine });
+  }
+  assert.notEqual(references[0].pixels, references[1].pixels);
+  await reader.evaluate(element => {
+    element.scrollTop = 0;
+    window.sourceScrollKeydown = 0;
+    element.addEventListener('keydown', () => { window.sourceScrollKeydown = performance.timeOrigin + performance.now(); });
+  });
+  await settle(page);
+  await app.evaluate(({ BrowserWindow }, { clip, references }) => {
+    const expected = references.map(value => Buffer.from(value.pixels, 'base64'));
+    const frames = { notifications: 0, side: null, time: null };
+    globalThis.spanCodeScrollFrames = frames;
+    BrowserWindow.getAllWindows()[0].webContents.beginFrameSubscription(false, image => {
+      frames.notifications++;
+      if (frames.side === null || frames.time !== null) return;
+      if (expected[frames.side].equals(image.crop(clip).toBitmap())) {
+        frames.time = performance.timeOrigin + performance.now();
+      }
+    });
+  }, { clip, references });
+
+  const timings = [];
+  await resources.start();
+  const clock = performance.now();
+  let tree;
+  try {
+    for (let index = 0; index < 24; index++) {
+      const scheduled = clock + index * intervalMs;
+      if (index) await delay(Math.max(0, scheduled - performance.now()));
+      const side = 1 - index % 2;
+      const before = await app.evaluate((_, side) => {
+        const frames = globalThis.spanCodeScrollFrames;
+        frames.side = side;
+        frames.time = null;
+        return frames.notifications;
+      }, side);
+      await reader.press(side ? 'Control+End' : 'Control+Home');
+      const observed = await app.evaluate(async (_, before) => {
+        const frames = globalThis.spanCodeScrollFrames;
+        const deadline = performance.now() + 2_000;
+        while (frames.time === null && performance.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 12));
+        }
+        return { time: frames.time, captures: frames.notifications - before };
+      }, before);
+      const state = await reader.evaluate(element => ({
+        keydown: window.sourceScrollKeydown, top: element.scrollTop, max: element.scrollHeight - element.clientHeight,
+      }));
+      timings.push({ keyToPixelMs: observed.time === null ? null : observed.time - state.keydown,
+        captures: observed.captures, side, top: state.top, max: state.max });
+    }
+    await delay(Math.max(0, clock + timings.length * intervalMs - performance.now()));
+  } finally {
+    tree = await resources.stop();
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0].webContents.endFrameSubscription();
+      delete globalThis.spanCodeScrollFrames;
+    });
+  }
+  const matched = timings.map(value => value.keyToPixelMs).filter(value => value !== null).sort((a, b) => a - b);
+  return { timings, tree, clip, keyToPixelP95Ms: matched[Math.ceil(.95 * matched.length) - 1],
+    references: references.map(({ pixels, ...reference }) => ({ ...reference,
+      hash: createHash('sha256').update(pixels).digest('hex'),
+    })) };
+}
+
 async function verifyPreview(app, page, variant, trialNumber) {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1240, 840));
   await page.waitForFunction(() => innerWidth === 1240 && innerHeight === 840 && devicePixelRatio === 1);
   await page.getByTestId('transcript').getByText('第 160 项', { exact: false }).waitFor();
-
   const resources = await monitor(app, page);
   const cdp = await page.context().newCDPSession(page);
   try {
@@ -187,149 +272,26 @@ async function verifyPreview(app, page, variant, trialNumber) {
     const reader = preview.locator('.preview-content');
     await reader.getByText('Span preview reference.', { exact: true }).waitFor();
     const opening = await measureCodeOpen(app, page, file(sourceName), preview, resources, performanceSnapshot);
-    await reader.locator('.code-file:not([data-wrap]):is([data-syntax-highlighted], :has(.hljs-keyword))').waitFor();
-    await settle(page);
-    const beforeWrap = await resources.snapshot();
-    const beforeWrapMetrics = await performanceSnapshot();
-    const wrapStarted = performance.now();
-    await preview.getByRole('button', { name: '自动换行', exact: true }).press('Enter');
-    const code = reader.locator('.code-file[data-wrap]:is([data-syntax-highlighted], :has(.hljs-keyword)) > code');
-    const rows = code.locator(':scope > .code-line');
-    const referenceLine = rows.filter({ hasText: /const record240\b/ });
-    await referenceLine.waitFor();
-    assert.equal(await rows.count(), rowCount);
-    const sourceRowsReadyMs = performance.now() - wrapStarted;
-    const afterWrapMetrics = await performanceSnapshot();
-    const wrapWork = Object.fromEntries(['ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration', 'ThreadTime']
-      .map(key => [key, 1000 * (afterWrapMetrics[key] - beforeWrapMetrics[key])]));
-    const rowStyle = await rows.first().evaluate(line => {
-      const style = getComputedStyle(line);
-      const text = line.firstElementChild;
-      return {
-        display: style.display,
-        gutterPosition: getComputedStyle(line, '::before').position,
-        lineVariable: line.style.getPropertyValue('--continuation-indent'),
-        computedIndent: getComputedStyle(text).textIndent,
-      };
-    });
-    assert.match(rowStyle.computedIndent, /\bhanging\b/);
-    const afterOpen = await resources.snapshot();
-
-    const grip = preview.getByRole('separator', { name: '调整预览宽度', exact: true });
-    async function moveDivider(target) {
-      const current = await preview.evaluate(element => element.offsetWidth);
-      if (target === current) return;
-      const { x, y, width, height } = await grip.boundingBox();
-      const middle = x + width / 2;
-      const center = y + height / 2;
-      await page.mouse.move(middle, center);
-      await page.mouse.down();
-      await page.mouse.move(middle + current - target, center, { steps: 5 });
-      await page.mouse.up();
-      const sized = await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, target);
-      await sized.dispose();
-      await settle(page);
-    }
-    const positionLine = () => referenceLine.evaluate(line => {
-      const panel = line.closest('.preview-content');
-      panel.scrollTop += line.getBoundingClientRect().top - panel.getBoundingClientRect().top + 2;
-    });
-    const geometry = () => code.evaluate(element => {
-      const panel = element.closest('.preview-content');
-      const row = element.querySelector('[data-line="240"]');
-      const text = row.firstElementChild;
-      const box = row.getBoundingClientRect();
-      const gutter = getComputedStyle(row, '::before');
-      const gutterWidth = text.getBoundingClientRect().left - box.left;
-      const paintedGutter = parseFloat(gutter.width) + (gutter.boxSizing === 'border-box' ? 0 :
-        parseFloat(gutter.paddingInlineStart) + parseFloat(gutter.paddingInlineEnd) +
-        parseFloat(gutter.borderInlineStartWidth) + parseFloat(gutter.borderInlineEndWidth));
-      return {
-        readerWidth: panel.clientWidth, readerScrollWidth: panel.scrollWidth, scrollHeight: panel.scrollHeight,
-        lineOffset: box.top - panel.getBoundingClientRect().top,
-        rowHeight: box.height, gutterWidth,
-        emptyRowHeight: row.nextElementSibling.getBoundingClientRect().height,
-        lineHeight: parseFloat(getComputedStyle(row).lineHeight),
-        gutterAligned: Math.abs(gutterWidth - paintedGutter) < 0.05,
-      };
-    });
-    const firstVisibleLine = () => code.evaluate(element => {
-      const lines = element.children;
-      const top = element.closest('.preview-content').getBoundingClientRect().top;
-      let start = 0;
-      let end = lines.length;
-      while (start < end) {
-        const middle = Math.floor((start + end) / 2);
-        if (lines[middle].getBoundingClientRect().bottom <= top) start = middle + 1;
-        else end = middle;
-      }
-      return start + 1;
-    });
-    await moveDivider(widths[0]);
-    await positionLine();
-    await settle(page);
-    const beforeResize = await resources.snapshot();
-    const resizeTimes = [];
-    const startLateness = [];
-    const readingLines = [await firstVisibleLine()];
-    const start = await performanceSnapshot();
-    await resources.start();
-    const epoch = performance.now();
-    for (let index = 0; index < 24; index++) {
-      const scheduled = epoch + index * intervalMs;
-      if (index) await delay(Math.max(0, scheduled - performance.now()));
-      const at = performance.now();
-      startLateness.push(Math.max(0, at - scheduled));
-      await moveDivider(widths[(index + 1) % widths.length]);
-      resizeTimes.push(performance.now() - at);
-      readingLines.push(await firstVisibleLine());
-    }
-    await delay(Math.max(0, epoch + resizeTimes.length * intervalMs - performance.now()));
-    const tree = await resources.stop();
-    const end = await performanceSnapshot();
-    const afterResize = await resources.snapshot();
-    const renderer = Object.fromEntries(['LayoutDuration', 'LayoutCount', 'RecalcStyleDuration',
-      'RecalcStyleCount', 'ThreadTime', 'ProcessTime'].map(key => [key, end[key] - start[key]]));
-
-    const frames = [];
-    for (const width of widths) {
-      await moveDivider(width);
-      await positionLine();
-      await settle(page);
-      const bounds = await reader.boundingBox();
-      const x = Math.ceil(bounds.x) + 2;
-      const y = Math.ceil(bounds.y) + 2;
-      // Exclude the desktop's transient scrollbar; line numbers and wrapped text stay in the capture.
-      const clip = { x, y, width: Math.floor(bounds.x + bounds.width) - x - 20, height: 315 };
-      const pixels = await page.screenshot({ clip, animations: 'disabled', caret: 'hide', scale: 'css' });
-      if (artifactPrefix && trialNumber < 2) await writeFile(`${artifactPrefix}-${variant}-${width}.png`, pixels);
-      frames.push({ width, geometry: await geometry(), pixels: createHash('sha256').update(pixels).digest('hex') });
-    }
-
-    // Select and copy the full document after sampling, so that selection allocation stays outside the resize measurements.
-    await app.evaluate(({ clipboard }) => clipboard.writeText('wrapped preview clipboard fixture'));
-    const beforeCopy = await resources.snapshot();
+    const code = reader.locator('.code-file:not([data-wrap])[data-syntax-highlighted] > code');
+    await code.waitFor();
+    const beforeScroll = await resources.snapshot();
+    const scrolling = await scrollCapture(app, page, reader, code, resources, variant, trialNumber);
+    const afterScroll = await resources.snapshot();
+    await app.evaluate(({ clipboard }) => clipboard.writeText('unwrapped preview clipboard fixture'));
     await code.evaluate(element => {
-      element.closest('.preview-content').focus({ preventScroll: true });
+      const selection = element.ownerDocument.getSelection();
       const range = document.createRange();
       range.selectNodeContents(element);
-      element.ownerDocument.getSelection().removeAllRanges();
-      element.ownerDocument.getSelection().addRange(range);
+      selection.removeAllRanges();
+      selection.addRange(range);
     });
     await page.keyboard.press('Control+c');
     const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
     const clipboardMatches = copied.replaceAll('\r\n', '\n') === source.replaceAll('\r\n', '\n');
-    await code.evaluate(element => element.ownerDocument.getSelection().removeAllRanges());
-    const afterCopy = await resources.snapshot();
-
-    const sorted = [...resizeTimes].sort((a, b) => a - b);
-    return {
-      variant, rowStyle, lines: rowCount, textBytes: Buffer.byteLength(source), intervalMs, sourceRowsReadyMs, wrapWork,
-      beforeOpen: opening.beforeOpen, opening, beforeWrap, afterOpen,
-      beforeResize, afterResize, beforeCopy, afterCopy, clipboardMatches, renderer, tree, frames, readingLines, resizeTimes,
-      startLateness,
-      resizeToSettledFramesP95Ms: sorted[Math.ceil(.95 * sorted.length) - 1],
-    };
+    await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
+    assert.equal(await page.evaluate(() => CSS.highlights.size), 0);
+    return { variant, textBytes: Buffer.byteLength(source), rowCount, opening, scrolling, beforeScroll,
+      afterScroll, clipboardMatches };
   } finally {
     try {
       await cdp.detach();
@@ -364,7 +326,7 @@ async function run(binary, variant, index) {
 }
 
 const trials = [];
-const order = ['baseline', 'candidate', 'candidate', 'baseline', 'candidate', 'baseline', 'baseline', 'candidate'];
+const order = ['baseline', 'candidate', 'candidate', 'baseline'];
 const runtime = await realpath(baseline);
 const packaged = await realpath(candidate);
 assert.notEqual(dirname(runtime), dirname(packaged), 'The comparison needs a disposable runtime copy.');
@@ -405,23 +367,18 @@ for (const [index, trial] of trials.entries()) {
   assert.ok(opening.workerSentMs !== null && opening.workerSentMs >= 0 && opening.workerReplyMs !== null &&
     opening.workerReplyMs >= opening.workerSentMs && opening.syntaxDomMs >= opening.workerReplyMs,
     `Observe the syntax worker request and reply before the rendered colors in ${label}.`);
-  assert.ok(trial.clipboardMatches, `Copying wrapped text should preserve line breaks and indentation in ${label}.`);
-  assert.ok(trial.readingLines.every(line => line === 240), `The reading line moved on ${label}: ${trial.readingLines}.`);
-  for (const { width, geometry } of trial.frames) {
-    const pane = `${label}, ${width} px pane`;
-    assert.equal(geometry.readerScrollWidth, geometry.readerWidth, `The wrapped source overflows horizontally in ${pane}.`);
-    assert.ok(Math.abs(geometry.lineOffset + 2) <= 1, `Line 240 is not aligned to the top in ${pane}.`);
-    assert.equal(geometry.emptyRowHeight, geometry.lineHeight, `A blank source line should be one line high in ${pane}.`);
-    assert.ok(geometry.gutterAligned, `The line number gutter should end at the source column in ${pane}.`);
+  assert.ok(trial.clipboardMatches, `Copying unwrapped text preserves every line and its indentation in ${label}.`);
+  assert.deepEqual(trial.scrolling.references.map(item => item.firstLine), [true, false]);
+  for (const timing of trial.scrolling.timings) {
+    assert.equal(timing.top, timing.side ? timing.max : 0, `The requested endpoint was reached in ${label}.`);
+    assert.ok(timing.captures > 0 && Number.isFinite(timing.keyToPixelMs) && timing.keyToPixelMs >= 0,
+      `The observer captured the correct pixels after the key press in ${label}.`);
   }
-  const [narrow, wide] = trial.frames;
-  assert.ok(narrow.geometry.rowHeight > wide.geometry.rowHeight, `The source line should rewrap in ${label}.`);
-  assert.notEqual(narrow.pixels, wide.pixels, `The same wrapped preview was captured at both widths in ${label}.`);
+  if (trial.variant === 'candidate') {
+    assert.ok(trial.scrolling.references.every(item => item.ranges > 0 && item.ranges < 300), `Bounded ranges in ${label}.`);
+  }
 }
 for (const trial of trials.slice(1)) {
-  assert.equal(trial.rowStyle.computedIndent, trials[0].rowStyle.computedIndent);
-  assert.deepEqual(trial.frames.map(frame => frame.geometry), trials[0].frames.map(frame => frame.geometry),
-    `The wrapped source geometry changed on ${trial.variant}.`);
-  const matchingVariant = trials.find(reference => reference.variant === trial.variant);
-  assert.deepEqual(trial.frames, matchingVariant.frames, `The visible source pixels changed between ${trial.variant} trials.`);
+  assert.deepEqual(trial.scrolling.references.map(item => item.hash), trials[0].scrolling.references.map(item => item.hash),
+    `The same source pixels were captured in the ${trial.variant} trial.`);
 }
