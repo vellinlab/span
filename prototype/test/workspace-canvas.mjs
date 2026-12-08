@@ -1729,7 +1729,8 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     await open('runner.js');
     const runner = source.filter({ hasText: 'const value = 7;' });
     await runner.waitFor();
-    assert.ok((await syntaxReply.evaluate(reply => reply.status())).terminated);
+    // The new preview can commit before the old preview's passive cleanup runs.
+    await page.waitForFunction(reply => reply.status().terminated, syntaxReply, { timeout: 2_000 });
     await syntaxReply.evaluate(reply => reply.deliver());
     await runner.locator('.hljs-keyword').first().waitFor();
     assert.equal((await runner.textContent()).replaceAll('\r\n', '\n'), script);
