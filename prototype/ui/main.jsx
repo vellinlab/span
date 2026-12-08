@@ -198,6 +198,7 @@ function App() {
   const imageZoomAnchor = useRef(null);
   const previewTrigger = useRef(null);
   const previewFocus = useRef(null);
+  const workspaceFiles = useRef(null);
   const conversationFocus = useRef(null);
   const directoryLabel = useRef(null);
   const directoryFocus = useRef(false);
@@ -492,7 +493,10 @@ function App() {
     if (focus === 'trigger') {
       const trigger = previewTrigger.current;
       previewTrigger.current = null;
-      (trigger?.isConnected ? trigger : input.current)?.focus({ preventScroll: true });
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      else if (!trigger?.dataset?.filePath || !workspaceFiles.current?.focusFile(trigger.dataset.filePath)) {
+        input.current?.focus({ preventScroll: true });
+      }
     } else if (focus === 'composer') {
       input.current?.focus({ preventScroll: true });
     } else if (focus === 'conversation') {
@@ -1521,7 +1525,7 @@ function App() {
         </form>}
         {tab === 'files' && (config?.ssh
           ? <div className="file-directory file-directory-status" ref={directoryLabel} tabIndex={-1}>仅支持预览本地文件</div>
-          : <WorkspaceFiles key={directoryPath} entries={entries} cwd={cwd} directory={directory} parent={parentDirectory}
+          : <WorkspaceFiles ref={workspaceFiles} key={directoryPath} entries={entries} cwd={cwd} directory={directory} parent={parentDirectory}
             directoryTitle={directoryTitle} directoryPath={directoryPath} parentTitle={parentDirectoryTitle} labelRef={directoryLabel}
             returnFolder={returnFolder} scrollPosition={fileScroll}
             currentPath={currentWorkspaceFile}

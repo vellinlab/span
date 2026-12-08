@@ -2876,9 +2876,12 @@ try {
   const restorePreview = page.getByRole('button', { name: '继续预览', exact: true });
   const canvasAction = page.getByRole('button', { name: '打开画布', exact: true });
   let fileContent;
+  let fileOpener;
   if (!process.env.SPAN_TEST_SSH_ALIAS) {
     await page.getByRole('button', { name: '文件', exact: true }).click();
-    await page.getByRole('button', { name: 'README.md' }).click();
+    const readme = page.getByRole('button', { name: 'README.md' });
+    fileOpener = await readme.elementHandle();
+    await readme.click();
     const content = preview.locator('.preview-content');
     await content.focus();
     fileContent = await content.elementHandle();
@@ -2945,6 +2948,10 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2.5));
   await page.waitForFunction(() => innerWidth === 296 && innerHeight === 208 &&
     document.querySelector('.workbench[data-compact-sidebar]'));
+  if (fileOpener) {
+    assert.equal(await fileOpener.evaluate(element => element.isConnected), false,
+      'The file list unmounts when the docked sidebar switches to the closed overlay.');
+  }
   await approval.focus();
   assert.ok(await approval.evaluate(element => {
     const conversation = element.closest('.conversation');
@@ -3056,7 +3063,9 @@ try {
     await fileContent.press('Escape');
     await preview.waitFor({ state: 'detached' });
     assert.equal(await fileContent.evaluate(element => element.isConnected), false);
-    assert.ok(await page.getByRole('button', { name: 'README.md' }).evaluate(element => element === document.activeElement));
+    assert.ok(await page.getByRole('button', { name: 'README.md' }).evaluate(element => element === document.activeElement),
+      'Closing the preview returns focus to the replacement file row after a zoom transition.');
+    await fileOpener.dispose();
     console.log('Verified the compact preview fills the workspace, yields to approval or terminal, and restores keyboard focus.');
   }
   await page.getByRole('button', { name: '停止', exact: true }).waitFor({ state: 'detached' });
