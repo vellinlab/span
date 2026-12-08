@@ -25,10 +25,11 @@ function applyWidth(sidebar, value) {
   brand?.style.setProperty(preferredWidth, value);
 }
 
-export function Sidebar({ children }) {
+export function Sidebar({ children, overlay }) {
   const drag = useRef(null);
   const grip = useRef(null);
   useLayoutEffect(() => {
+    if (overlay) return;
     const handle = grip.current;
     const sidebar = handle.parentElement;
     const preferred = Number(localStorage.getItem(key));
@@ -61,7 +62,7 @@ export function Sidebar({ children }) {
       cancelDragFrame();
       applyWidth(sidebar, '');
     };
-  }, []);
+  }, [overlay]);
 
   function save(sidebar, value) {
     applyWidth(sidebar, value === null ? '' : `${value}px`);
@@ -77,7 +78,7 @@ export function Sidebar({ children }) {
 
   return <aside className="sidebar" id="workbench-sidebar">
     {children}
-    <div ref={grip} className="sidebar-grip" role="separator" tabIndex={0} aria-label="调整侧栏宽度"
+    {!overlay && <div ref={grip} className="sidebar-grip" role="separator" tabIndex={0} aria-label="调整侧栏宽度"
       aria-controls="workbench-sidebar" aria-orientation="vertical"
       title="拖动调整宽度，双击恢复默认"
       onPointerDown={event => {
@@ -125,6 +126,6 @@ export function Sidebar({ children }) {
         const widths = { ArrowLeft: width - 16, ArrowRight: width + 16, Home: limits.minimum, End: limits.maximum };
         event.preventDefault();
         save(sidebar, clampWidth(widths[event.key], limits));
-      }} />
+      }} />}
   </aside>;
 }

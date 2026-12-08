@@ -38,6 +38,7 @@ const WordPreview = lazy(() => import('./word-preview.jsx'));
 const ExcelPreview = lazy(() => import('./excel-preview.jsx'));
 const filePreviewFeedbackDelay = 180;
 const recentWrappedPreviewLimit = 24;
+const compactSidebarQuery = '(max-width: 336px)';
 const documentKinds = new Set(['pdf', 'docx', 'xlsx']);
 const initialDocumentView = {};
 const imageScales = [25, 50, 75, 100, 125, 150, 200];
@@ -114,7 +115,26 @@ function App() {
   const [tab, setTab] = useState('sessions');
   const [error, setError] = useState('');
   const [composerFeedback, setComposerFeedback] = useState(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [dockedSidebarOpen, setDockedSidebarOpen] = useState(true);
+  const [compactSidebar, setCompactSidebar] = useState(() => matchMedia(compactSidebarQuery).matches);
+  const [compactSidebarOpen, setCompactSidebarOpen] = useState(false);
+  const sidebarToggle = useRef(null);
+  const sidebarOpen = compactSidebar ? compactSidebarOpen : dockedSidebarOpen;
+  const setSidebarOpen = compactSidebar ? setCompactSidebarOpen : setDockedSidebarOpen;
+  const sidebarOverlayOpen = compactSidebar && compactSidebarOpen;
+  useLayoutEffect(() => {
+    const media = matchMedia(compactSidebarQuery);
+    const sync = () => {
+      const focusedInSidebar = Boolean(document.activeElement?.closest('#workbench-sidebar'));
+      if (!media.matches && !dockedSidebarOpen && focusedInSidebar) {
+        sidebarToggle.current?.focus({ preventScroll: true });
+      }
+      setCompactSidebarOpen(media.matches && focusedInSidebar);
+      setCompactSidebar(media.matches);
+    };
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, [dockedSidebarOpen]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [showLatest, setShowLatest] = useState(false);
@@ -178,6 +198,7 @@ function App() {
   const imageZoomAnchor = useRef(null);
   const previewTrigger = useRef(null);
   const previewFocus = useRef(null);
+  const workspaceFiles = useRef(null);
   const conversationFocus = useRef(null);
   const directoryLabel = useRef(null);
   const directoryFocus = useRef(false);
@@ -472,7 +493,10 @@ function App() {
     if (focus === 'trigger') {
       const trigger = previewTrigger.current;
       previewTrigger.current = null;
-      (trigger?.isConnected ? trigger : input.current)?.focus({ preventScroll: true });
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      else if (!trigger?.dataset?.filePath || !workspaceFiles.current?.focusFile(trigger.dataset.filePath)) {
+        input.current?.focus({ preventScroll: true });
+      }
     } else if (focus === 'composer') {
       input.current?.focus({ preventScroll: true });
     } else if (focus === 'conversation') {
@@ -502,7 +526,7 @@ function App() {
         ? '.canvas-editor textarea, .canvas-rendered' : '.preview-content';
       previewRegion.current?.querySelector(target)?.focus({ preventScroll: true });
     }
-  }, [hasSession, parkPreview, preview, previewBlocked, readingOverlay]);
+  }, [hasSession, parkPreview, preview, previewBlocked, readingOverlay, sidebarOverlayOpen]);
 
   const finishPreviewRead = useCallback(request => {
     if (pendingPreview.current !== request) return;
@@ -673,10 +697,24 @@ function App() {
     }
   }
 
+  function closeSidebarOverlay() {
+    if (!sidebarOverlayOpen) return;
+    if (accountPanel) closePanel({ restoreFocus: false });
+    sidebarToggle.current?.focus({ preventScroll: true });
+    setCompactSidebarOpen(false);
+  }
+
+  function openOverlayFile(cwd, path) {
+    closeSidebarOverlay();
+    readPreview(cwd, path, true);
+  }
+
   function applyConfig(next) {
+    closeSidebarOverlay();
     if (tab === 'hosts') setTab('sessions');
     if (connection !== 'offline' && next.backend === config?.backend && next.ssh === config.ssh && next.cwd === config.cwd) {
-      input.current?.focus();
+      if (sidebarOverlayOpen) previewFocus.current = 'composer';
+      else input.current?.focus();
       return;
     }
     dismissPreview();
@@ -715,19 +753,26 @@ function App() {
 
   function newSession() {
     if (!work.reset()) return false;
+    closeSidebarOverlay();
     closePanel({ restoreFocus: false });
     setTab('sessions');
     if (readingOverlay || preview?.attachment) dismissPreview('composer');
     else {
       nextPreviewScope();
-      input.current?.focus();
+      if (sidebarOverlayOpen) previewFocus.current = 'composer';
+      else input.current?.focus();
     }
     return true;
   }
 
   function openSession(entry) {
     const key = sessionKey(entry.ref);
-    if (loading || running || connection !== 'ready' || key === refKey) return;
+    if (key === refKey) {
+      closeSidebarOverlay();
+      return;
+    }
+    if (loading || running || connection !== 'ready') return;
+    closeSidebarOverlay();
     closePanel({ restoreFocus: false });
     if (readingOverlay || preview?.attachment) dismissPreview();
     else nextPreviewScope();
@@ -924,6 +969,7 @@ function App() {
 
   function toggleTerminal(moveFocus = false) {
     if (!config) return;
+    closeSidebarOverlay();
     if (!terminalVisible) {
       const origin = moveFocus ? new WeakRef(document.activeElement ?? document.body) : null;
       terminalReturnFocus.current = origin;
@@ -1364,19 +1410,28 @@ function App() {
   }
 
   return <div className={`workbench${sidebarOpen ? '' : ' sidebar-collapsed'}`}
-    data-side-preview={Boolean(preview && !preview.parked && !previewExpanded) || undefined}>
+    data-side-preview={Boolean(preview && !preview.parked && !previewExpanded) || undefined}
+    data-compact-sidebar={compactSidebar || undefined} onKeyDown={sidebarOverlayOpen ? event => {
+      if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return;
+      event.preventDefault();
+      closeSidebarOverlay();
+    } : undefined}>
     <header className="topbar">
       <div className="brand">
         <img src="./span.svg" alt="" /><strong>Span</strong>
-        <button className="icon-button sidebar-toggle" aria-label={sidebarOpen ? '收起侧栏' : '展开侧栏'}
+        <button ref={sidebarToggle} className="icon-button sidebar-toggle" aria-label={sidebarOpen ? '收起侧栏' : '展开侧栏'}
           aria-expanded={sidebarOpen} aria-controls="workbench-sidebar" onClick={() => {
+            if (sidebarOverlayOpen) {
+              closeSidebarOverlay();
+              return;
+            }
             if (sidebarOpen && accountPanel) closePanel({ restoreFocus: false });
             setSidebarOpen(value => !value);
           }}>
           {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
         </button>
       </div>
-      <div className="titlebar-content">
+      <div className="titlebar-content" inert={sidebarOverlayOpen}>
         <div className="titlebar-location">
           <div className="breadcrumb">
             <span className="breadcrumb-workspace" title={workspaceHint}>
@@ -1408,7 +1463,8 @@ function App() {
       </div>
     </header>
     <div className="layout">
-      {sidebarOpen && <Sidebar>
+      {sidebarOverlayOpen && <div className="sidebar-backdrop" aria-hidden="true" onClick={closeSidebarOverlay} />}
+      {sidebarOpen && <Sidebar overlay={sidebarOverlayOpen}>
         <nav className="sidebar-actions" aria-label="会话操作">
           <button disabled={running || loading} onClick={newSession}><SquarePen size={16} />新会话<kbd>Ctrl+N</kbd></button>
           {tab === 'sessions' && searchOpen ? <div className="session-search" role="search" onKeyDown={event => {
@@ -1469,13 +1525,13 @@ function App() {
         </form>}
         {tab === 'files' && (config?.ssh
           ? <div className="file-directory file-directory-status" ref={directoryLabel} tabIndex={-1}>仅支持预览本地文件</div>
-          : <WorkspaceFiles key={directoryPath} entries={entries} cwd={cwd} directory={directory} parent={parentDirectory}
+          : <WorkspaceFiles ref={workspaceFiles} key={directoryPath} entries={entries} cwd={cwd} directory={directory} parent={parentDirectory}
             directoryTitle={directoryTitle} directoryPath={directoryPath} parentTitle={parentDirectoryTitle} labelRef={directoryLabel}
             returnFolder={returnFolder} scrollPosition={fileScroll}
             currentPath={currentWorkspaceFile}
             chooseWorkspace={running || !config ? undefined : openWorkspacePicker}
             openingFile={openingFile}
-            openDirectory={openDirectory} openFile={readPreview} />)}
+            openDirectory={openDirectory} openFile={sidebarOverlayOpen ? openOverlayFile : readPreview} />)}
         <div className="sidebar-footer">
           <nav className="sidebar-tools" aria-label="工作台面板">
             <button aria-label="会话" title="会话" aria-pressed={tab === 'sessions'} onClick={() => selectSidebarTab('sessions')}>
@@ -1488,7 +1544,8 @@ function App() {
           {accountPanel && <AgentPanel panel={panel} work={work} provider={backendName} onClose={closePanel} report={report} />}
         </div>
       </Sidebar>}
-      <div ref={workspaceArea} className="workspace-area" style={splitLimits} data-preview-overlay={previewOverlay || undefined}>
+      <div ref={workspaceArea} className="workspace-area" style={splitLimits} inert={sidebarOverlayOpen}
+        data-preview-overlay={previewOverlay || undefined}>
         <main className="main" inert={readingOverlay}
           onFocusCapture={event => { conversationFocus.current = new WeakRef(event.target); }}>
           <div className={`conversation${rows.length || session || loading ? '' : ' conversation-empty'}`}>

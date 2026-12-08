@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Folder, FolderOpen, LoaderCircle } from 'lucide-react';
 import { catalogRowHeight, useCatalogViewport } from './catalog-viewport.js';
 import { FileReferenceName, WorkspaceFileIcon } from './file-reference-name.jsx';
@@ -10,7 +10,7 @@ function currentFileIndex(list) {
 
 export const WorkspaceFiles = memo(function WorkspaceFiles({
   entries, cwd, directory, directoryTitle, directoryPath, parent, parentTitle, labelRef, currentPath, openingFile,
-  chooseWorkspace, openDirectory, openFile, returnFolder, scrollPosition,
+  chooseWorkspace, openDirectory, openFile, returnFolder, scrollPosition, ref,
 }) {
   const rows = useMemo(() => entries.map(({ name, directory: folder }) => ({
     key: name, name, folder, path: directory ? `${directory}/${name}` : name,
@@ -26,6 +26,28 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
   // The file preview returns focus to its opener. Keep that native button in the list.
   if (active < band.start) visible.unshift(active);
   else if (active >= end) visible.push(active);
+
+  const focusRow = useCallback(index => {
+    ensureVisible(index);
+    const button = scroll.current.querySelector(`[data-file-index="${index}"]`);
+    if (button) {
+      focusTarget.current = null;
+      button.focus({ preventScroll: true });
+      return;
+    }
+    const key = rows[index].key;
+    focusTarget.current = key;
+    setFocusedKey(key);
+  }, [ensureVisible, rows, scroll]);
+
+  useImperativeHandle(ref, () => ({
+    focusFile(path) {
+      const index = indexes.get(path.slice(path.lastIndexOf('/') + 1));
+      if (rows[index]?.path !== path || rows[index].folder) return false;
+      focusRow(index);
+      return true;
+    },
+  }), [focusRow, indexes, rows]);
 
   useLayoutEffect(() => {
     if (returnFolder.current && rows.length) {
@@ -76,9 +98,7 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
       return;
     }
     if (index === next) return;
-    focusTarget.current = rows[next].key;
-    setFocusedKey(rows[next].key);
-    ensureVisible(next);
+    focusRow(next);
   }
 
   return <>
@@ -100,7 +120,7 @@ export const WorkspaceFiles = memo(function WorkspaceFiles({
           const { key, name, path, folder } = rows[index];
           const current = !folder && currentPath === path;
           const opening = !folder && openingFile?.root === cwd && openingFile?.path === path;
-          return <button type="button" key={key} data-file-index={index}
+          return <button type="button" key={key} data-file-index={index} data-file-path={folder ? undefined : path}
             aria-label={name} aria-current={current || undefined} aria-busy={opening || undefined}
             aria-description={opening ? '正在打开预览' : undefined} title={name}
             tabIndex={index >= band.start && index < end ? undefined : -1}
