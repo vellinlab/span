@@ -31,7 +31,7 @@ function WordDocument({ html, images, restoreThrough, onReady }) {
     }
     // DOMPurify's detached document cannot load the images we wait for during restoration.
     if (restoreThrough >= 0) target.ownerDocument.adoptNode(fragment);
-    const urls = [];
+    const urls = new Map();
     const pendingImages = [];
     const followingBlock = fragment.children[restoreThrough + 1];
     const imageEvents = new AbortController();
@@ -51,8 +51,11 @@ function WordDocument({ html, images, restoreThrough, onReady }) {
           image.addEventListener('error', resolve, options);
         }));
       }
-      const url = URL.createObjectURL(new Blob([media.bytes], { type: media.type }));
-      urls.push(url);
+      let url = urls.get(media);
+      if (!url) {
+        url = URL.createObjectURL(new Blob([media.bytes], { type: media.type }));
+        urls.set(media, url);
+      }
       image.src = url;
     }
     const show = () => {
@@ -66,7 +69,7 @@ function WordDocument({ html, images, restoreThrough, onReady }) {
     return () => {
       imageEvents.abort();
       target.replaceChildren();
-      for (const url of urls) URL.revokeObjectURL(url);
+      for (const url of urls.values()) URL.revokeObjectURL(url);
     };
   }, [html, images, restoreThrough, onReady]);
   return <article className="prose word-preview" aria-label="Word 文档内容" ref={article} />;
