@@ -13,6 +13,7 @@ import { canvasDirty, CanvasEditor, CanvasTabs, useCanvas } from './canvas.jsx';
 import { memberName } from './agent-members.jsx';
 import { AttachmentReference, FileReferenceName, WorkspaceFileIcon } from './file-reference-name.jsx';
 import { imageFileName, maxFileReferences } from './file-references.js';
+import { FittedJpeg } from './fitted-jpeg.jsx';
 import { Interactions } from './interactions.jsx';
 import { FileMarkdown, prepareMarkdown } from './markdown.jsx';
 import { PreviewGrip, splitLimits, splitWorkspaceWidth } from './preview-split.jsx';
@@ -77,18 +78,24 @@ const ComposerInput = memo(function ComposerInput({ input, value, placeholder, s
 });
 
 const PreviewImage = memo(function PreviewImage({ blob, name, scale, onLoad, onError }) {
+  const [original, setOriginal] = useState(null);
   const attach = useCallback(image => {
     if (!image) return;
     const url = URL.createObjectURL(blob);
     image.src = url;
     return () => URL.revokeObjectURL(url);
   }, [blob]);
-  return <img ref={attach} alt={name} style={scale ? { zoom: scale / 100 } : undefined} onLoad={onLoad} onError={onError} />;
+  if (!scale && blob.type === 'image/jpeg' && original !== blob && typeof ImageDecoder === 'function') {
+    return <FittedJpeg blob={blob} name={name} onLoad={onLoad} onFallback={setOriginal} />;
+  }
+  return <img ref={attach} alt={name} style={scale ? { zoom: scale / 100 } : undefined} data-preview-image=""
+    onLoad={event => { const image = event.currentTarget; onLoad(image, image.naturalWidth, image.naturalHeight); }}
+    onError={onError} />;
 });
 
 function imageViewportCenter(reader) {
-  const image = reader?.querySelector('img');
-  if (!image?.naturalWidth) return;
+  const image = reader?.querySelector('[data-preview-image]');
+  if (!image || (image.tagName === 'IMG' && !image.naturalWidth)) return;
   const { left, top } = reader.getBoundingClientRect();
   const bounds = image.getBoundingClientRect();
   if (!bounds.width || !bounds.height) return;
@@ -411,13 +418,26 @@ function App() {
   const documentScroll = previewKind === 'xlsx' || previewKind === 'pdf';
   const wrapCode = previewKind === 'text' && Boolean(preview.view?.wrapCode);
   const imageScale = previewKind === 'image' ? preview.view?.imageScale : undefined;
-  const onPreviewImageLoad = useCallback(event => {
-    const image = event.currentTarget;
+  const restoreImageZoom = useCallback(() => {
+    const anchor = imageZoomAnchor.current;
+    if (!anchor) return;
+    if (anchor.scope !== documentScope) {
+      imageZoomAnchor.current = null;
+      return;
+    }
+    const reader = previewReader.current;
+    const center = imageViewportCenter(reader);
+    if (!center) return;
+    imageZoomAnchor.current = null;
+    reader.scrollBy({ left: anchor.x * center.width - center.x, top: anchor.y * center.height - center.y });
+  }, [documentScope]);
+  const onPreviewImageLoad = useCallback((image, width, height) => {
     restorePreviewBodyPosition(image);
-    const dimensions = `${image.naturalWidth} × ${image.naturalHeight}`;
+    restoreImageZoom();
+    const dimensions = `${width} × ${height}`;
     setPreview(current => current?.scope === documentScope && current.imageDimensions !== dimensions
       ? { ...current, imageDimensions: dimensions } : current);
-  }, [documentScope, restorePreviewBodyPosition]);
+  }, [documentScope, restoreImageZoom, restorePreviewBodyPosition]);
   const onPreviewImageError = useCallback(() => {
     setPreview(current => current?.scope === documentScope ? { ...current, blob: undefined, imageError: true } : current);
   }, [documentScope]);
@@ -457,13 +477,8 @@ function App() {
     updateDocumentView({ imageScale: scale });
   }
   useLayoutEffect(() => {
-    const anchor = imageZoomAnchor.current;
-    imageZoomAnchor.current = null;
-    if (!anchor || anchor.scope !== documentScope) return;
-    const reader = previewReader.current;
-    const center = imageViewportCenter(reader);
-    if (center) reader.scrollBy({ left: anchor.x * center.width - center.x, top: anchor.y * center.height - center.y });
-  }, [documentScope, imageScale]);
+    restoreImageZoom();
+  }, [restoreImageZoom, imageScale]);
 
   useLayoutEffect(() => {
     if (preview?.kind === 'loading') return;

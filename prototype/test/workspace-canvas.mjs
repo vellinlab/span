@@ -237,17 +237,24 @@ async function verifyWrappedCodeReuse(page, show, resume) {
   await session.send('Profiler.startPreciseCoverage', { callCount: true });
   try {
     await show();
-    const chunk = (await collect()).find(script => /\/assets\/code-file-[^/]+\.js$/.test(script.url));
-    assert.ok(chunk, 'Opening the Canvas reader executes the packaged code preview.');
-    const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: chunk.scriptId });
-    const line = /className:\s*["']code-line["']/.exec(scriptSource);
-    assert.ok(line, 'Locate the wrapped line renderer in the packaged code preview.');
-    const [renderLine] = chunk.functions.map(fn => fn.ranges[0])
-      .filter(range => range.count >= 240 && range.startOffset <= line.index && range.endOffset > line.index);
+    let layoutScript;
+    let renderLine;
+    for (const script of await collect()) {
+      if (!/\/assets\/(?:index|code-layout|code-file)-[^/]+\.js$/.test(script.url)) continue;
+      const { scriptSource } = await session.send('Debugger.getScriptSource', { scriptId: script.scriptId });
+      const line = /className:\s*["']code-line["']/.exec(scriptSource);
+      if (!line) continue;
+      renderLine = script.functions.map(fn => fn.ranges[0])
+        .find(range => range.count >= 240 && range.startOffset <= line.index && range.endOffset > line.index);
+      if (renderLine) {
+        layoutScript = script;
+        break;
+      }
+    }
     assert.ok(renderLine, 'The initial render builds the wrapped source lines.');
 
     await resume();
-    const resumed = (await collect()).find(script => script.scriptId === chunk.scriptId);
+    const resumed = (await collect()).find(script => script.scriptId === layoutScript.scriptId);
     const calls = resumed?.functions.find(fn => fn.ranges[0].startOffset === renderLine.startOffset)?.ranges[0].count ?? 0;
     assert.equal(calls, 0, 'Parking and restoring the Canvas keeps the existing wrapped layout.');
     console.log(`Verified Canvas park and restore reuse ${renderLine.count} wrapped lines.`);
@@ -257,7 +264,7 @@ async function verifyWrappedCodeReuse(page, show, resume) {
   }
 }
 
-async function verifyCanvasScrollMeasurement(reader) {
+async function verifyReaderScrollMeasurement(reader) {
   const samples = await reader.evaluate(async element => {
     const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
     await nextFrame();
@@ -284,10 +291,10 @@ async function verifyCanvasScrollMeasurement(reader) {
     }
   });
   for (const { offset, actual, measured } of samples) {
-    assert.ok(Math.abs(actual - offset) <= 1, 'The Canvas reader reaches the requested scroll position.');
-    assert.equal(measured, 1, 'The resize and Canvas handlers share one viewport measurement per scroll.');
+    assert.ok(Math.abs(actual - offset) <= 1, 'The reader reaches the requested scroll position.');
+    assert.equal(measured, 1, 'The reader shares one viewport measurement per scroll.');
   }
-  console.log(`Canvas scroll reading measurements: ${JSON.stringify(samples)}`);
+  console.log(`Preview scroll reading measurements: ${JSON.stringify(samples)}`);
 }
 
 export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspace, screenshot) {
@@ -430,6 +437,21 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     'xl/worksheets/sheet2.xml': sheetData('第二张工作表', rows),
   });
   const longCell = '交付记录'.repeat(4500);
+  const largeJpegName = '大幅竖向照片.jpeg';
+  const largeJpeg = Buffer.from(await page.evaluate(() => {
+    const surface = document.createElement('canvas');
+    surface.width = 4096;
+    surface.height = 3072;
+    const context = surface.getContext('2d');
+    context.fillStyle = '#b6d3a3';
+    context.fillRect(0, 0, 2048, 3072);
+    context.fillStyle = '#507d9a';
+    context.fillRect(2048, 0, 2048, 3072);
+    const jpeg = surface.toDataURL('image/jpeg').split(',')[1];
+    surface.width = 0;
+    return jpeg;
+  }), 'base64');
+  const rotateJpeg = Buffer.from('ffe100224578696600004d4d002a00000008000101120003000000010006000000000000', 'hex');
   const textWorkbook = makeWorkbook([2, 3].map(row =>
     `<row r="${row}"><c r="A${row}" t="inlineStr"><is><t>${longCell}</t></is></c></row>`).join(''));
   assert.ok(textWorkbook.byteLength < 64 * 1024, 'The long-text workbook is small on disk.');
@@ -457,6 +479,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     writeFile(join(workspace, '数据.xlsx'), makeWorkbook()),
     writeFile(join(workspace, '长文本数据.xlsx'), textWorkbook),
     writeFile(join(workspace, '截图.PNG'), samplePng),
+    writeFile(join(workspace, largeJpegName), Buffer.concat([largeJpeg.subarray(0, 2), rotateJpeg, largeJpeg.subarray(2)])),
     writeFile(join(workspace, 'workspace-history.js'), Array.from({ length: 550 }, (_, index) => {
       // Vary the line widths so even the smaller Windows desktop rewraps part of the file.
       const note = 'field'.repeat(index % 13);
@@ -497,6 +520,31 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     snapshot: () => image.evaluate(node => [node.src, node.naturalWidth, node.naturalHeight,
       node.style.zoom, node.parentElement.scrollTop, node.parentElement.scrollLeft]),
   });
+  await open(largeJpegName);
+  const jpegImage = preview.getByRole('img', { name: largeJpegName, exact: true });
+  const jpegDimensions = preview.getByText('3072 × 4096 px', { exact: true });
+  await jpegDimensions.waitFor();
+  const fitted = await jpegImage.elementHandle();
+  const jpegRaster = await fitted.evaluate(canvas => {
+    const top = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 4, 1, 1).data;
+    const bottom = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height * 3 / 4, 1, 1).data;
+    return { width: canvas.width, height: canvas.height, rotated: top[0] > 150 && bottom[0] < 110 };
+  });
+  assert.ok(jpegRaster.width < 3072 && jpegRaster.height < 4096 && jpegRaster.rotated, JSON.stringify(jpegRaster));
+  const zoom = preview.getByRole('combobox', { name: '图片缩放', exact: true });
+  await zoom.selectOption('100');
+  await page.waitForFunction(name => {
+    const image = document.querySelector('#file-preview img');
+    return image?.alt === name && image.naturalWidth === 3072 && image.naturalHeight === 4096 &&
+      image.parentElement.scrollTop > 500 && image.parentElement.scrollLeft > 500;
+  }, largeJpegName);
+  assert.equal(await fitted.evaluate(canvas => canvas.width), 0, 'Switching to original size releases the fit raster.');
+  await fitted.dispose();
+  await zoom.selectOption('');
+  await jpegDimensions.waitFor();
+  const restoredFit = preview.locator('canvas[data-preview-image]');
+  await restoredFit.waitFor();
+  console.log(`Large JPEG fitted raster and original-size transition: ${JSON.stringify(jpegRaster)}`);
   const firstPage = preview.locator('canvas[aria-label="PDF 第 1 页"]');
   await verifyPreviewComposerIsolation(page, async () => {
     await open('报告.pdf');
@@ -1626,7 +1674,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       }
     };
     return {
-      status: () => ({ ready: request?.result?.type === 'root', terminated: request?.terminated }),
+      status: () => ({ ready: request?.result instanceof Uint32Array, terminated: request?.terminated }),
       reset: () => { request = undefined; },
       deliver: () => {
         const { worker, result, receive, terminated } = request;
@@ -1640,6 +1688,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     await open('workspace-history.js');
     const history = source.filter({ hasText: 'const operation550' });
     await history.waitFor();
+    const readableSource = await history.elementHandle();
     await page.waitForFunction(reply => reply.status().ready, syntaxReply);
     await codeReader.press('PageDown');
     await page.waitForFunction(() => document.activeElement.matches('.preview-content') && document.activeElement.scrollTop > 60);
@@ -1657,10 +1706,17 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     });
     await syntaxReply.evaluate(reply => reply.deliver());
     assert.ok((await syntaxReply.evaluate(reply => reply.status())).terminated);
-    assert.equal(await history.locator('.hljs-keyword').count(), 0);
+    await preview.locator('.code-file[data-syntax-highlighted]').waitFor();
+    assert.ok(await history.evaluate(code => {
+      const first = CSS.highlights.get('span-code-keyword')?.values().next().value;
+      return first?.startContainer === code.firstChild && first.endContainer === code.firstChild &&
+        code.firstChild.data.slice(first.startOffset, first.endOffset) === 'const';
+    }), 'The first keyword is colored on the original source text.');
     assert.equal(await page.evaluate(() => document.getSelection().toString()), 'const operation1');
     await history.evaluate(code => code.ownerDocument.getSelection().removeAllRanges());
-    await history.locator('.hljs-keyword').first().waitFor({ state: 'attached' });
+    assert.ok(await history.evaluate((code, original) => code === original, readableSource),
+      'The code layout stays mounted as the first syntax colors arrive.');
+    await readableSource.dispose();
     assert.ok(await codeReader.evaluate((reader, top) =>
       reader === document.activeElement && reader.scrollTop === top, bookmark),
     'Highlighting leaves the visible source and keyboard focus at the reading position.');
@@ -1677,6 +1733,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     await syntaxReply.evaluate(reply => reply.deliver());
     await runner.locator('.hljs-keyword').first().waitFor();
     assert.equal((await runner.textContent()).replaceAll('\r\n', '\n'), script);
+    assert.equal(await runner.evaluate(() => CSS.highlights.has('span-code-keyword')), false);
   } finally {
     await syntaxReply.evaluate(reply => reply.restore());
     await syntaxReply.dispose();
@@ -2308,17 +2365,39 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await editor.inputValue(), edited + '// canvas\n');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await page.waitForFunction(width => Math.abs(innerWidth - width) <= 2, standardWidth);
-  await preview.getByRole('button', { name: '另存副本', exact: true }).click();
+  const copyDraft = preview.getByRole('button', { name: '另存副本', exact: true });
+  await editor.press('Control+Home');
+  await editor.press('Shift+End');
+  const copySelection = await editor.evaluate(element => [element.selectionStart, element.selectionEnd]);
+  assert.ok(copySelection[1] > copySelection[0], 'Select part of the draft before opening the copy field.');
+  await copyDraft.press('Enter');
+  await canvasFilename.waitFor();
+  assert.ok(await canvasFilename.evaluate(element =>
+    element === document.activeElement && element.selectionStart === 0 && element.selectionEnd === element.value.length),
+  'Opening the copy field focuses it with the proposed name selected.');
+  await captureZoomed('-workspace-canvas-copy-focus');
+  await canvasFilename.press('Escape');
+  await canvasFilename.waitFor({ state: 'detached' });
+  assert.ok(await copyDraft.evaluate(element => element === document.activeElement),
+    'Escape cancels only naming and returns focus to the copy action.');
+  assert.equal(await continuation.count(), 0, 'Canceling the copy never opens the draft discard confirmation.');
+  assert.equal(await editor.inputValue(), edited + '// canvas\n');
+  await copyDraft.press('Enter');
   assert.ok(await narrowNamingToolbar(130, false), 'The narrow copy prompt fits the filename and both labeled rows.');
   await canvasFilename.fill('release-check.js');
   await canvasFilename.press('Enter');
   await saveAlert.filter({ hasText: /^同名文件已存在，请换一个文件名。$/ }).waitFor();
   assert.equal(await readFile(join(workspace, 'release-check.js'), 'utf8'), longCode.replaceAll('\n', '\r\n'));
   assert.equal(await canvasFilename.inputValue(), 'release-check.js');
+  assert.ok(await canvasFilename.evaluate(element => element === document.activeElement),
+    'A name conflict leaves the copy field focused for the next attempt.');
   await canvasFilename.fill('runner-copy.js');
   await canvasFilename.press('Enter');
   await preview.getByRole('status').getByText('已保存', { exact: true }).waitFor();
   assert.equal(await canvasFilename.count(), 0);
+  assert.deepEqual(await editor.evaluate(element =>
+    [element === document.activeElement, element.selectionStart, element.selectionEnd]), [true, ...copySelection],
+  'Finishing the copy by keyboard resumes editing with the previous draft selection.');
   assert.match(await readFile(join(workspace, 'runner-copy.js'), 'utf8'), /\/\/ canvas\r\n$/);
   await grip.dblclick();
   await page.waitForFunction(width => document.querySelector('#file-preview').offsetWidth === width, standardPaneWidth);
@@ -2658,18 +2737,26 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await open('workspace-history.js');
   await wrap.press('Enter');
   const sourceLine = source.locator('[data-line="240"]');
-  const highlightedLine = sourceLine.locator('.hljs-keyword');
-  await highlightedLine.waitFor();
+  const highlightedSource = preview.locator('.code-file[data-wrap][data-syntax-highlighted]');
+  await highlightedSource.waitFor();
   const positionSourceLine = () => scrollToPreviewBlock(sourceLine);
   await positionSourceLine();
+  await page.waitForFunction(() => {
+    const band = CSS.highlights.get('span-code-keyword');
+    const line = document.querySelector('#file-preview [data-line="240"] span');
+    if (!line || !band || band.size >= 300) return false;
+    return [...band].some(range => range.startContainer === line.firstChild) &&
+      [...band].every(range => Number(range.startContainer.parentElement.parentElement.dataset.line) > 1);
+  });
   const parkedWidth = await codeReader.evaluate(reader => reader.clientWidth);
   const elements = await source.evaluate(code => code.querySelectorAll('*').length);
-  assert.ok(elements > 2000);
+  assert.equal(elements, 1100, 'Wrapped syntax retains one row and one text wrapper per line.');
   assert.equal(await readingLine(), 240);
-  const originalLine = await highlightedLine.elementHandle();
+  const originalLine = await sourceLine.elementHandle();
   try {
     await page.getByRole('button', { name: '返回会话', exact: true }).press('Enter');
     await page.locator('#file-preview[hidden] .preview-content > .code-file').waitFor({ state: 'attached' });
+    await page.waitForFunction(() => !CSS.highlights.has('span-code-keyword'));
     await delay(5500);
     assert.ok(await originalLine.evaluate(element => element.isConnected));
     await app.evaluate(({ BrowserWindow }, size) => {
@@ -2679,7 +2766,12 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     }, wideSize);
     await page.locator('.workspace-area:not([data-preview-overlay])').waitFor();
     await page.getByRole('button', { name: '继续预览', exact: true }).press('Enter');
-    assert.ok(await highlightedLine.evaluate((element, prior) => element === prior, originalLine));
+    assert.ok(await sourceLine.evaluate((element, prior) => element === prior, originalLine));
+    await page.waitForFunction(() => {
+      const line = document.querySelector('#file-preview [data-line="240"] span');
+      return line && [...(CSS.highlights.get('span-code-keyword') ?? [])]
+        .some(range => range.startContainer === line.firstChild);
+    });
   } finally {
     await originalLine.dispose();
   }
@@ -2689,8 +2781,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await readingLine(), 240, 'Resuming at a different width preserves the first visible source line.');
   console.log(`Reused ${elements} highlighted preview elements and restored the source line at a different pane width.`);
 
-  const codeReadingOffset = () => highlightedLine.evaluate(mark => {
-    const row = mark.closest('[data-line]');
+  const codeReadingOffset = () => sourceLine.evaluate(row => {
     const reader = row.closest('.canvas-rendered, .preview-content');
     return row.getBoundingClientRect().top - reader.getBoundingClientRect().top;
   });
@@ -2800,6 +2891,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     }
   }
   const readOnlyOffset = await codeReadingOffset();
+  await verifyReaderScrollMeasurement(preview.locator('.preview-content'));
   await narrowCodePane(readOnlyOffset);
   const bounds = await grip.boundingBox();
   const dividerX = bounds.x + bounds.width / 2;
@@ -2855,15 +2947,15 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   await editInCanvas.press('Enter');
   await verifyWrappedCodeReuse(page, async () => {
     await showCanvasReader.press('Enter');
-    await highlightedLine.waitFor();
+    await highlightedSource.waitFor();
     assert.equal(await readingLine(), 240);
-  }, () => resumeCanvas(highlightedLine));
+  }, () => resumeCanvas(sourceLine));
   assert.equal(await readingLine(), 240, 'Resuming a Canvas preview preserves its first visible source line.');
   const canvasOffset = await codeReadingOffset();
   await narrowCodePane(canvasOffset);
   await grip.dblclick();
   await expectCodeReadingPosition(canvasOffset);
-  await verifyCanvasScrollMeasurement(canvasReader);
+  await verifyReaderScrollMeasurement(canvasReader);
   await measureNativeResize('canvas-code', sourceLine, 240);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
 
@@ -2943,7 +3035,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
   assert.equal(await firstVisibleBlock(canvasReader), historyHeading);
   await verifyFootnotes(canvasReader);
   await scrollToPreviewBlock(heading);
-  await verifyCanvasScrollMeasurement(canvasReader);
+  await verifyReaderScrollMeasurement(canvasReader);
   await measureNativeResize('canvas-markdown', heading, historyHeading);
   await preview.getByRole('button', { name: '关闭画布', exact: true }).click();
   await open('说明.docx');

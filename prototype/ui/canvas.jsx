@@ -246,6 +246,9 @@ export const CanvasEditor = memo(function CanvasEditor({ tab, position, update, 
   const editor = useRef(null);
   const rendered = useRef(null);
   const filename = useRef(null);
+  const copyButton = useRef(null);
+  const focusCopyName = useRef(false);
+  const returnAfterNaming = useRef(false);
   const continueButton = useRef(null);
   const editFocusFrom = useRef(null);
   const [draft, setDraft] = useState(() => tab.content.text);
@@ -258,6 +261,14 @@ export const CanvasEditor = memo(function CanvasEditor({ tab, position, update, 
   const canSave = !tab.saving && (chooseName || dirty);
   const markdown = markdownPath.test(name);
   const wrapCode = !markdown && tab.wrapCode;
+  const attachFilename = useCallback(input => {
+    filename.current = input;
+    if (!input) return;
+    return () => {
+      returnAfterNaming.current = input === input.ownerDocument.activeElement;
+      filename.current = null;
+    };
+  }, []);
   // Reattach after resuming or wrapping so the new layout can restore the reading position.
   const restoreReading = useCallback(body => {
     if (body && !parked && position.rendered) restorePreviewPosition(body.parentElement, position.rendered);
@@ -285,6 +296,29 @@ export const CanvasEditor = memo(function CanvasEditor({ tab, position, update, 
   useLayoutEffect(() => {
     if (confirmingClose && !parked) continueButton.current?.focus({ preventScroll: true });
   }, [confirmingClose, parked]);
+  useLayoutEffect(() => {
+    if (parked) return;
+    if (tab.copy && focusCopyName.current) {
+      focusCopyName.current = false;
+      filename.current?.focus({ preventScroll: true });
+      filename.current?.select();
+    }
+    if (!chooseName && returnAfterNaming.current) {
+      returnAfterNaming.current = false;
+      const reader = editor.current ?? rendered.current;
+      if (reader && reader.ownerDocument.activeElement === reader.ownerDocument.body) reader.focus({ preventScroll: true });
+    }
+  }, [chooseName, parked, tab.copy]);
+  function toggleCopy() {
+    if (tab.saving) return;
+    if (tab.copy) {
+      copyButton.current?.focus({ preventScroll: true });
+      update(tab.id, { copy: false });
+    } else {
+      focusCopyName.current = true;
+      update(tab.id, { copy: true, copyName: tab.path.replace(/(\.[^/.]+)?$/, ' 副本$1') });
+    }
+  }
   function continueEditing() {
     cancelClose();
     (editor.current ?? rendered.current)?.focus({ preventScroll: true });
@@ -302,6 +336,12 @@ export const CanvasEditor = memo(function CanvasEditor({ tab, position, update, 
       event.preventDefault();
       event.stopPropagation();
       continueEditing();
+      return;
+    }
+    if (event.key === 'Escape' && tab.copy) {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleCopy();
       return;
     }
     if (event.altKey || event.shiftKey ||
@@ -325,16 +365,13 @@ export const CanvasEditor = memo(function CanvasEditor({ tab, position, update, 
           update(tab.id, { wrapCode: !wrapCode });
         }} />}
       </div>
-      {chooseName && <input ref={filename} aria-label="文件名" value={name} title={name} placeholder="文件名或工作区相对路径"
+      {chooseName && <input ref={attachFilename} aria-label="文件名" value={name} title={name} placeholder="文件名或工作区相对路径"
         onChange={event => update(tab.id, { [tab.copy ? 'copyName' : 'name']: event.target.value, error: null })}
         onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) saveDraft(); }} />}
       <div className="canvas-actions">
-        {tab.path && <button type="button" className="icon-button canvas-copy" disabled={tab.saving}
+        {tab.path && <button type="button" ref={copyButton} className="icon-button canvas-copy" disabled={tab.saving}
           aria-label={tab.copy ? '取消另存' : '另存副本'} title={tab.copy ? '取消另存' : '另存副本'}
-          onClick={() => {
-            update(tab.id, { copy: !tab.copy, copyName: tab.path.replace(/(\.[^/.]+)?$/, ' 副本$1') });
-            if (!tab.copy) requestAnimationFrame(() => filename.current?.select());
-          }}>{tab.copy ? <X size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>}
+          onClick={toggleCopy}>{tab.copy ? <X size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>}
         <div className="canvas-save-slot">
           <button type="button" className={saveStatus ? 'canvas-save-status' : 'canvas-save'}
             aria-label={saveStatus || '保存'} title={saveStatus || '保存 (Ctrl+S)'}

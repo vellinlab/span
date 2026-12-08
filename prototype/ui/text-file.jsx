@@ -1,8 +1,11 @@
 import { lazy, memo, Suspense } from 'react';
 import { WrapText } from 'lucide-react';
+import { BackgroundCodeFile } from './code-layout.jsx';
+import { previewScrollViewport } from './preview-scroll.js';
 
 const CodeFile = lazy(() => import('./code-file.jsx'));
 const maxHighlightedText = 64 * 1024;
+const backgroundHighlightThreshold = 24 * 1024;
 const scrollPositions = new WeakMap();
 const languages = {
   bash: 'bash', c: 'c', cc: 'cpp', cmake: 'cmake', cpp: 'cpp', cs: 'csharp', css: 'css', cxx: 'cpp',
@@ -43,13 +46,13 @@ function fittedPdfHeight(reader) {
     ? reader.querySelector('.pdf-paper > canvas')?.getBoundingClientRect().height : undefined;
 }
 
-export function previewPosition(reader) {
+export function previewPosition(reader, scrollEvent) {
   const { scrollTop: top, scrollLeft: left } = reader;
   const position = { top, left };
   if (!top) return position;
   const pdfHeight = fittedPdfHeight(reader);
   if (pdfHeight) return { ...position, pdfHeight };
-  const viewport = reader.getBoundingClientRect();
+  const viewport = scrollEvent ? previewScrollViewport(scrollEvent) : reader.getBoundingClientRect();
   const width = reader.clientWidth;
   const source = reader.firstElementChild;
   if (source?.classList.contains('plain-text')) {
@@ -83,7 +86,7 @@ export function previewPosition(reader) {
 export function previewScrollPosition(event) {
   const measured = scrollPositions.get(event);
   if (measured) return measured;
-  const position = previewPosition(event.target);
+  const position = previewPosition(event.target, event);
   scrollPositions.set(event, position);
   return position;
 }
@@ -153,6 +156,9 @@ export const TextFile = memo(function TextFile({ path = '', text, wrap, onReady 
   const highlight = Boolean(language && text.length <= maxHighlightedText);
   const plain = <pre ref={onReady} className="plain-text">{text}</pre>;
   if (!highlight) return plain;
+  if (text.length >= backgroundHighlightThreshold) {
+    return <BackgroundCodeFile language={language} text={text} wrap={wrap} onReady={onReady} />;
+  }
   return <Suspense fallback={plain}>
     <CodeFile language={language} text={text} wrap={wrap} onReady={onReady} />
   </Suspense>;
