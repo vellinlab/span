@@ -437,20 +437,23 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     'xl/worksheets/sheet2.xml': sheetData('第二张工作表', rows),
   });
   const longCell = '交付记录'.repeat(4500);
+  const smallJpegName = '普通照片.jpeg';
   const largeJpegName = '大幅竖向照片.jpeg';
-  const largeJpeg = Buffer.from(await page.evaluate(() => {
+  const [smallJpeg, largeJpeg] = (await page.evaluate(() => {
     const surface = document.createElement('canvas');
-    surface.width = 4096;
-    surface.height = 3072;
-    const context = surface.getContext('2d');
-    context.fillStyle = '#b6d3a3';
-    context.fillRect(0, 0, 2048, 3072);
-    context.fillStyle = '#507d9a';
-    context.fillRect(2048, 0, 2048, 3072);
-    const jpeg = surface.toDataURL('image/jpeg').split(',')[1];
+    const images = [[640, 480], [4096, 3072]].map(([width, height]) => {
+      surface.width = width;
+      surface.height = height;
+      const context = surface.getContext('2d');
+      context.fillStyle = '#b6d3a3';
+      context.fillRect(0, 0, width / 2, height);
+      context.fillStyle = '#507d9a';
+      context.fillRect(width / 2, 0, width / 2, height);
+      return surface.toDataURL('image/jpeg').split(',')[1];
+    });
     surface.width = 0;
-    return jpeg;
-  }), 'base64');
+    return images;
+  })).map(base64 => Buffer.from(base64, 'base64'));
   const rotateJpeg = Buffer.from('ffe100224578696600004d4d002a00000008000101120003000000010006000000000000', 'hex');
   const textWorkbook = makeWorkbook([2, 3].map(row =>
     `<row r="${row}"><c r="A${row}" t="inlineStr"><is><t>${longCell}</t></is></c></row>`).join(''));
@@ -479,6 +482,7 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     writeFile(join(workspace, '数据.xlsx'), makeWorkbook()),
     writeFile(join(workspace, '长文本数据.xlsx'), textWorkbook),
     writeFile(join(workspace, '截图.PNG'), samplePng),
+    writeFile(join(workspace, smallJpegName), smallJpeg),
     writeFile(join(workspace, largeJpegName), Buffer.concat([largeJpeg.subarray(0, 2), rotateJpeg, largeJpeg.subarray(2)])),
     writeFile(join(workspace, 'workspace-history.js'), Array.from({ length: 550 }, (_, index) => {
       // Vary the line widths so even the smaller Windows desktop rewraps part of the file.
@@ -520,10 +524,32 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
     snapshot: () => image.evaluate(node => [node.src, node.naturalWidth, node.naturalHeight,
       node.style.zoom, node.parentElement.scrollTop, node.parentElement.scrollLeft]),
   });
-  await open(largeJpegName);
+  const jpegReadMeter = await page.evaluateHandle(() => {
+    const read = Blob.prototype.arrayBuffer;
+    const sizes = [];
+    Blob.prototype.arrayBuffer = function () {
+      if (this.type === 'image/jpeg') sizes.push(this.size);
+      return read.call(this);
+    };
+    return { sizes, restore() { Blob.prototype.arrayBuffer = read; } };
+  });
   const jpegImage = preview.getByRole('img', { name: largeJpegName, exact: true });
   const jpegDimensions = preview.getByText('3072 × 4096 px', { exact: true });
-  await jpegDimensions.waitFor();
+  try {
+    await open(smallJpegName);
+    await preview.getByText('640 × 480 px', { exact: true }).waitFor();
+    const photo = preview.getByRole('img', { name: smallJpegName, exact: true });
+    assert.ok(await photo.evaluate(image => image instanceof HTMLImageElement && image.naturalWidth === 640));
+    assert.deepEqual(await jpegReadMeter.evaluate(meter => meter.sizes), [],
+      'The ordinary JPEG should enter the native image path without copying the Blob.');
+    await open(largeJpegName);
+    await jpegDimensions.waitFor();
+    assert.deepEqual(await jpegReadMeter.evaluate(meter => meter.sizes), [largeJpeg.byteLength + rotateJpeg.byteLength],
+      'A fitted JPEG should copy the Blob only when passing the source to the image decoder.');
+  } finally {
+    await jpegReadMeter.evaluate(meter => meter.restore());
+    await jpegReadMeter.dispose();
+  }
   const fitted = await jpegImage.elementHandle();
   const jpegRaster = await fitted.evaluate(canvas => {
     const top = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 4, 1, 1).data;

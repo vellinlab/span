@@ -13,7 +13,7 @@ import { canvasDirty, CanvasEditor, CanvasTabs, useCanvas } from './canvas.jsx';
 import { memberName } from './agent-members.jsx';
 import { AttachmentReference, FileReferenceName, WorkspaceFileIcon } from './file-reference-name.jsx';
 import { imageFileName, maxFileReferences } from './file-references.js';
-import { FittedJpeg } from './fitted-jpeg.jsx';
+import { fittedJpegSize, FittedJpeg } from './fitted-jpeg.jsx';
 import { Interactions } from './interactions.jsx';
 import { FileMarkdown, prepareMarkdown } from './markdown.jsx';
 import { PreviewGrip, splitLimits, splitWorkspaceWidth } from './preview-split.jsx';
@@ -76,7 +76,7 @@ const ComposerInput = memo(function ComposerInput({ input, value, placeholder, s
   </div>;
 });
 
-const PreviewImage = memo(function PreviewImage({ blob, name, scale, onLoad, onError }) {
+const PreviewImage = memo(function PreviewImage({ blob, jpegSize, name, scale, onLoad, onError }) {
   const [original, setOriginal] = useState(null);
   const attach = useCallback(image => {
     if (!image) return;
@@ -84,8 +84,8 @@ const PreviewImage = memo(function PreviewImage({ blob, name, scale, onLoad, onE
     image.src = url;
     return () => URL.revokeObjectURL(url);
   }, [blob]);
-  if (!scale && blob.type === 'image/jpeg' && original !== blob && typeof ImageDecoder === 'function') {
-    return <FittedJpeg blob={blob} name={name} onLoad={onLoad} onFallback={setOriginal} />;
+  if (!scale && jpegSize && original !== blob) {
+    return <FittedJpeg blob={blob} source={jpegSize} name={name} onLoad={onLoad} onFallback={setOriginal} />;
   }
   return <img ref={attach} alt={name} style={scale ? { zoom: scale / 100 } : undefined} data-preview-image=""
     onLoad={event => { const image = event.currentTarget; onLoad(image, image.naturalWidth, image.naturalHeight); }}
@@ -552,7 +552,10 @@ function App() {
         const { kind, data, mime } = result;
         const binary = kind === 'image' || documentKinds.has(kind);
         const decoded = binary && typeof data === 'string' ? Uint8Array.fromBase64(data) : data;
-        const content = kind === 'image' ? { blob: new Blob([decoded], { type: mime }) } : { data: decoded };
+        const content = kind === 'image' ? {
+          blob: new Blob([decoded], { type: mime }),
+          jpegSize: mime === 'image/jpeg' && typeof ImageDecoder === 'function' ? fittedJpegSize(decoded) : undefined,
+        } : { data: decoded };
         previewTrigger.current = request.trigger;
         if (attachment || (request.focus && (document.activeElement === request.trigger || document.activeElement === document.body))) {
           previewFocus.current = 'content';
@@ -1665,7 +1668,7 @@ function App() {
               discard={closingCanvas ? () => closePreview(true) : undefined} />
               : preview.kind === 'loading' ? <p className="preview-resuming" role="status">正在打开文件…</p>
               : preview.kind === 'image' ? preview.imageError ? <p role="status">无法显示这张图片。</p>
-              : !preview.parked && <PreviewImage name={preview.path} blob={preview.blob} scale={imageScale}
+              : !preview.parked && <PreviewImage name={preview.path} blob={preview.blob} jpegSize={preview.jpegSize} scale={imageScale}
                 onLoad={onPreviewImageLoad} onError={onPreviewImageError} />
               : preview.kind === 'markdown' ? <FileMarkdown text={preview.data} parked={Boolean(preview.parked)}
                 preserveSelection={preview.preserveSelection} onBodyReady={restorePreviewBodyPosition} />
