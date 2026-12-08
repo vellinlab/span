@@ -1711,15 +1711,30 @@ export async function verifyWorkspaceCanvas(app, page, sidebar, preview, workspa
       const first = CSS.highlights.get('span-code-keyword')?.values().next().value;
       return first?.startContainer === code.firstChild && first.endContainer === code.firstChild &&
         code.firstChild.data.slice(first.startOffset, first.endOffset) === 'const';
-    }), 'The first keyword is colored on the original source text.');
+    }), 'The visible keyword is colored on the original source text.');
     assert.equal(await page.evaluate(() => document.getSelection().toString()), 'const operation1');
     await history.evaluate(code => code.ownerDocument.getSelection().removeAllRanges());
     assert.ok(await history.evaluate((code, original) => code === original, readableSource),
       'The code layout stays mounted as the first syntax colors arrive.');
-    await readableSource.dispose();
     assert.ok(await codeReader.evaluate((reader, top) =>
       reader === document.activeElement && reader.scrollTop === top, bookmark),
     'Highlighting leaves the visible source and keyboard focus at the reading position.');
+    await codeReader.evaluate(reader => { reader.scrollTop = reader.scrollHeight; });
+    await page.waitForFunction(code => {
+      const node = code.firstChild;
+      const target = node.data.lastIndexOf('const operation550');
+      const ranges = [...(CSS.highlights.get('span-code-keyword') ?? [])]
+        .filter(range => range.startContainer === node);
+      return ranges.some(range => range.startOffset === target)
+        && ranges.every(range => range.startOffset > 0);
+    }, readableSource);
+    assert.ok(await history.evaluate(code => {
+      const reader = code.closest('.preview-content');
+      const lineHeight = parseFloat(getComputedStyle(code.parentElement).lineHeight);
+      return CSS.highlights.get('span-code-keyword').size < Math.ceil((reader.clientHeight + 480) / lineHeight) + 4
+        && code.textContent.startsWith('const operation1') && code.textContent.includes('const operation550');
+    }), 'The bottom keywords are colored with a bounded number of ranges on the complete source.');
+    await readableSource.dispose();
 
     await syntaxReply.evaluate(reply => reply.reset());
     await open('runner.js');

@@ -99,16 +99,21 @@ function registerRanges(view, append) {
     const name = syntaxHighlights[color];
     let highlight = CSS.highlights.get(name);
     if (!highlight) {
-      highlight = new Highlight();
+      highlight = new Highlight(...batch);
       CSS.highlights.set(name, highlight);
+    } else {
+      for (const range of batch) highlight.add(range);
     }
-    for (const range of batch) highlight.add(range);
     installed.push({ name, highlight, batch });
   });
   return () => {
     for (const { name, highlight, batch } of installed) {
-      for (const range of batch) highlight.delete(range);
-      if (!highlight.size && CSS.highlights.get(name) === highlight) CSS.highlights.delete(name);
+      if (CSS.highlights.get(name) !== highlight) continue;
+      if (highlight.size === batch.length) {
+        CSS.highlights.delete(name);
+      } else {
+        for (const range of batch) highlight.delete(range);
+      }
     }
   };
 }
@@ -124,28 +129,56 @@ function firstAfter(length, before) {
   return first;
 }
 
-function paintWrappedRanges(pre, code, ranges, text) {
-  const view = pre.ownerDocument.defaultView;
-  const reader = pre.parentElement;
-  const rows = code.children;
+function lineOffsets(text, endings = /\r\n?|\n/g) {
   const position = [0];
-  for (const ending of text.matchAll(/\r\n?|\n/g)) position.push(ending.index + ending[0].length);
-  const overscan = 240;
-  const margin = 48;
-  let first = -1;
-  let last = -1;
+  for (const ending of text.matchAll(endings)) position.push(ending.index + ending[0].length);
+  return position;
+}
+
+const overscan = 240;
+const margin = 48;
+
+function observeHighlightViewport(reader, paint) {
   let frame = 0;
   let scrollEvent;
+  const update = event => paint(reader.clientHeight
+    ? (event ? previewScrollViewport(event) : reader.getBoundingClientRect()) : null);
+  const schedule = event => {
+    scrollEvent = event;
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const pending = scrollEvent;
+      scrollEvent = undefined;
+      update(pending);
+    });
+  };
+  update();
+  const resize = new ResizeObserver(() => update());
+  resize.observe(reader);
+  reader.addEventListener('scroll', schedule, { passive: true });
+  return () => {
+    resize.disconnect();
+    reader.removeEventListener('scroll', schedule);
+    cancelAnimationFrame(frame);
+  };
+}
+
+function paintWrappedRanges(pre, code, ranges, text) {
+  const view = pre.ownerDocument.defaultView;
+  const rows = code.children;
+  const position = lineOffsets(text);
+  let first = -1;
+  let last = -1;
   let clear;
 
-  function paint(event) {
-    if (!reader.clientHeight) {
+  const stop = observeHighlightViewport(pre.parentElement, viewport => {
+    if (!viewport) {
       clear?.();
       clear = undefined;
       first = last = -1;
       return;
     }
-    const viewport = event ? previewScrollViewport(event) : reader.getBoundingClientRect();
     if (first >= 0 &&
       (first === 0 || rows[first - 1].getBoundingClientRect().bottom <= viewport.top - margin) &&
       (last === rows.length || rows[last].getBoundingClientRect().top >= viewport.bottom + margin)) return;
@@ -168,40 +201,58 @@ function paintWrappedRanges(pre, code, ranges, text) {
         }
       }
     });
-  }
-
-  const schedule = event => {
-    scrollEvent = event;
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      const pending = scrollEvent;
-      scrollEvent = undefined;
-      paint(pending);
-    });
-  };
-  paint();
-  const resize = new ResizeObserver(() => paint());
-  resize.observe(reader);
-  reader.addEventListener('scroll', schedule, { passive: true });
+  });
   return () => {
-    resize.disconnect();
-    reader.removeEventListener('scroll', schedule);
-    cancelAnimationFrame(frame);
+    stop();
+    clear?.();
+  };
+}
+
+function paintUnwrappedRanges(pre, code, ranges, text) {
+  const view = pre.ownerDocument.defaultView;
+  // Chromium lays out lone carriage returns inside the same preformatted line.
+  const position = lineOffsets(text, /\n/g);
+  const node = code.firstChild;
+  const height = parseFloat(view.getComputedStyle(pre).lineHeight);
+  const boundedLine = line => Math.max(0, Math.min(position.length, line));
+  let first = -1;
+  let last = -1;
+  let clear;
+
+  const stop = observeHighlightViewport(pre.parentElement, viewport => {
+    if (!viewport) {
+      clear?.();
+      clear = undefined;
+      first = last = -1;
+      return;
+    }
+    const top = code.getBoundingClientRect().top;
+    const upper = viewport.top - top;
+    const lower = viewport.bottom - top;
+    if (first >= 0 && first <= boundedLine(Math.floor((upper - margin) / height))
+      && last >= boundedLine(Math.ceil((lower + margin) / height))) return;
+    first = boundedLine(Math.floor((upper - overscan) / height));
+    last = boundedLine(Math.ceil((lower + overscan) / height));
+    const start = position[first] ?? text.length;
+    const end = position[last] ?? text.length;
+    clear?.();
+    clear = registerRanges(view, add => {
+      let index = firstAfter(ranges.length / 3, token => ranges[token * 3 + 1] <= start) * 3;
+      for (; index < ranges.length && ranges[index] < end; index += 3) {
+        add(ranges[index + 2], node, Math.max(start, ranges[index]), Math.min(end, ranges[index + 1]));
+      }
+    });
+  });
+  return () => {
+    stop();
     clear?.();
   };
 }
 
 function paintRanges(pre, ranges, text, wrap) {
   const code = pre.querySelector(':scope > code');
-  const view = pre.ownerDocument.defaultView;
-  const clear = wrap ? paintWrappedRanges(pre, code, ranges, text) :
-    registerRanges(view, add => {
-      const node = code.firstChild;
-      for (let index = 0; index < ranges.length; index += 3) {
-        add(ranges[index + 2], node, ranges[index], ranges[index + 1]);
-      }
-    });
+  const paint = wrap ? paintWrappedRanges : paintUnwrappedRanges;
+  const clear = paint(pre, code, ranges, text);
   pre.setAttribute('data-syntax-highlighted', '');
   return () => {
     pre.removeAttribute('data-syntax-highlighted');
